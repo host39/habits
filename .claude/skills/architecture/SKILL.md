@@ -26,7 +26,7 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/middleware` (`habits-middleware`) | CORS, auth guard, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
 | `packages/logger` (`habits-logger`) | tracing subscriber setup | database, `sqlx` |
 | `apps/api` (`habits-api`) | Composition root, OpenAPI routes, entrypoints | (may use every crate above) |
-| `apps/web` (`@habits/web`) | API clients, pages, components | anything but `@habits/contracts`; reaches the API over HTTP only |
+| `apps/web` (`@habits/web`) | API clients, pages, components | backend packages other than `@habits/contracts` and the pinned `@rsauth/contracts`. API access is HTTP only |
 
 `boundaries.config.mjs` encodes these rules; `make boundaries` checks them against `cargo metadata`. Read each rule's `comment` when unsure.
 

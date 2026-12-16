@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Monorepo starter: Rust (axum) API + Rsbuild/React web on clean/DDD layering. Health-check endpoints only; the structure is the product.
+Habits runs locally or with a hosted account. The Rust (axum) API serves RSAuth, account-owned habits, completions and device sync. The React web app also runs inside the Tauri clients.
 
 ## Commands
 
@@ -46,7 +46,7 @@ After bumping `@biomejs/biome` in the catalog, run `pnpm biome migrate --write` 
 | `packages/core` | Domain entities, services, repository traits (ports), `DomainError` |
 | `packages/database` | Postgres pool, env parsing, sqlx migrations, seed, repository implementations, `migrate` and `seed` binaries |
 | `packages/contracts` | Shared DTOs: Rust structs (source of truth, OpenAPI schemas) + generated TS types + Zod schemas |
-| `packages/middleware` | CORS, auth guard (real authentication comes from rsauth: [ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger, `JsonBody` extractor |
+| `packages/middleware` | CORS, auth guard (authentication comes from RSAuth per [ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger, `JsonBody` extractor |
 | `packages/logger` | tracing subscriber setup |
 
 ## Non-Negotiables
@@ -56,7 +56,7 @@ After bumping `@biomejs/biome` in the catalog, run `pnpm biome migrate --write` 
 - Services fail with `DomainError` variants carrying human-readable messages; HTTP mapping lives in `habits-middleware` (`HttpError`). Infrastructure failures use `DomainError::internal("<dotted.key>", error)`.
 - Wire services in the composition root (`ApiContext::create` / `create_app`), store them in `AppState`, and never construct repositories in handlers.
 - Contracts are for the API and the web app; core does not depend on contracts. After changing a contract struct, run `make contracts` and update the Zod schema in `packages/contracts/ts/index.ts` (it must `satisfies` the generated type).
-- `apps/web` only imports `@habits/contracts` and talks to the API over HTTP.
+- `apps/web` uses `@habits/contracts` for app data and the pinned `@rsauth/contracts` for accounts. It talks to the API over HTTP.
 - `apps/` holds only runnable apps, one folder per platform; shared code lives in `packages/`, and packages never depend on apps (`make boundaries`). Tauri shells keep their files at the folder root: no `src-tauri`.
 - Log with `tracing` macros and dotted keys; no `println!` / `eprintln!` / `dbg!` (Clippy denies them) and no `console.*` outside `apps/web/src/logging.ts` (Biome denies it).
 - TypeScript uses alias imports only (no `./` or `../`); Rust uses `crate::` paths (no `super::` outside test modules).

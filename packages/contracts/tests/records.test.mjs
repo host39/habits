@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { habitSchema, syncRequestSchema, syncResponseSchema } from "@habits/contracts";
+import {
+  habitSchema,
+  scheduleSchema,
+  syncRequestSchema,
+  syncResponseSchema,
+} from "@habits/contracts";
 
 const habit = {
   id: "h",
@@ -23,6 +28,33 @@ test("habit data excludes completion history and malformed links", () => {
     }).success,
     false
   );
+});
+
+test("schedule rules match the API's canonical cadence, interval and weekday order", () => {
+  const [daily] = habit.schedules;
+  for (const [fields, rule] of [
+    [{ cadence: "daily" }, "FREQ=DAILY"],
+    [{ cadence: "alternate" }, "FREQ=DAILY;INTERVAL=2"],
+    [{ cadence: "weekly", target: 3 }, "FREQ=WEEKLY"],
+    [{ cadence: "custom", interval: 1 }, "FREQ=DAILY"],
+    [{ cadence: "custom", interval: 365 }, "FREQ=DAILY;INTERVAL=365"],
+    [{ cadence: "days", days: [0, 5, 1] }, "FREQ=WEEKLY;BYDAY=MO,FR,SU"],
+  ]) {
+    const schedule = { ...daily, ...fields, rule };
+    assert.deepEqual(scheduleSchema.parse(schedule), schedule);
+    assert.equal(scheduleSchema.safeParse({ ...schedule, rule: "FREQ=MONTHLY" }).success, false);
+  }
+  for (const fields of [
+    { cadence: "daily", rule: "FREQ=WEEKLY" },
+    { cadence: "alternate", rule: "FREQ=DAILY" },
+    { cadence: "custom", rule: "FREQ=DAILY;INTERVAL=undefined" },
+    { cadence: "custom", interval: 1, rule: "FREQ=DAILY;INTERVAL=1" },
+    { cadence: "custom", interval: 3, rule: "FREQ=DAILY;INTERVAL=2" },
+    { cadence: "days", days: [0, 1], rule: "FREQ=WEEKLY;BYDAY=SU,MO" },
+    { cadence: "days", days: [1], rule: "FREQ=WEEKLY;BYDAY=MO,TU" },
+  ]) {
+    assert.equal(scheduleSchema.safeParse({ ...daily, ...fields }).success, false);
+  }
 });
 
 test("a push identifies its record and deletes only with explicit null", () => {
