@@ -6,17 +6,17 @@
 
 # Habits
 
-[![Status](https://img.shields.io/badge/status-planning-lightgrey)](https://github.com/host39/habits/issues)
+[![Status](https://img.shields.io/badge/status-frontend%20MVP-47735c)](https://github.com/host39/habits/issues)
 
 </div>
 
-Habits is a self-hosted habit tracker. Habits can be daily, a few times a week, or on their own cadence, and every day shows up in a success calendar: done, partly done, missed, or today. It is planned to link with [Taskies](https://github.com/host39/taskies) and [Milestones](https://github.com/host39/milestones), with a web app and Android and iOS clients.
+Habits tracks daily routines, selected weekdays, repeating intervals and flexible weekly goals. The web interface and Tauri v2 shells share the same calendar and [statistics](docs/product/metrics.md).
 
 ---
 
 ## Status
 
-Habits is in early development. The repository contains a starter API, web app, and native shells; the roadmap is in the [issues](https://github.com/host39/habits/issues).
+The frontend stores habits and settings on this device. Use Settings to download completion events as CSV or a profile as JSON before clearing site data. Reminders appear while Habits is open. Account sync, Taskies and Milestones remain on the [roadmap](docs/roadmap.md).
 
 ---
 
@@ -42,19 +42,16 @@ Started from [Rust Initialization](https://github.com/host39/template-rust-init)
 
 ## Quick Start
 
-```bash
-make setup          # install, copy .env.local files, start Postgres, migrate + seed
-make dev            # Postgres, API on :3000 + web on :4000
-```
-
-Open <http://localhost:4000>; the home page calls the API's `/health` endpoint and shows its status. The OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
-
-For a single app:
+Run the frontend with Node.js 22 and pnpm 10.
 
 ```bash
-make dev-api        # starts Postgres, API only on :3000
-make dev-web        # web only on :4000
+pnpm install --frozen-lockfile
+make dev-web
 ```
+
+Open <http://localhost:4000> and choose **New Habit**. The frontend runs independently of Postgres and the starter API.
+
+For the separate development stack, use `make setup` and `make dev`. The API serves OpenAPI at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
 
 ---
 
@@ -99,7 +96,7 @@ After `make update` or `make update-latest`, run `make check` to catch breaking 
 | Path | Package | Responsibility |
 | --- | --- | --- |
 | `apps/api` | `habits-api` | axum HTTP adapter; composition root, OpenAPI routes, server and Lambda entrypoints |
-| `apps/web` | `@habits/web` | Rsbuild + React Router SPA (minimal placeholder); the UI every Tauri app loads |
+| `apps/web` | `@habits/web` | Responsive React frontend shared by the browser and Tauri apps |
 | `apps/dap` | `habits-dap` + `@habits/dap` | Tauri 2 shell for Linux, Windows, macOS ([README](./apps/dap/README.md)) |
 | `apps/apk` | `habits-apk` + `@habits/apk` | Tauri 2 shell for Android ([README](./apps/apk/README.md)) |
 | `apps/ios` | `habits-ios` + `@habits/ios` | Tauri 2 shell for iOS, builds only on macOS ([README](./apps/ios/README.md)) |

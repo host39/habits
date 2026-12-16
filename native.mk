@@ -7,13 +7,13 @@
 NATIVE := packages/native
 
 desktop:
-	pnpm --filter @habits/web build
+	HABITS_NATIVE=1 pnpm --filter @habits/web build
 	pnpm --filter @habits/dap tauri build
 
 # `tauri android init` writes the Android Studio project to `apps/apk/gen/android` the first time;
 # commit it once you change it (permissions, Kotlin plugins, signing).
 apk:
-	pnpm --filter @habits/web build
+	HABITS_NATIVE=1 pnpm --filter @habits/web build
 	test -d apps/apk/gen/android || pnpm --filter @habits/apk tauri android init --ci
 	pnpm --filter @habits/apk tauri android build --debug --apk --target aarch64
 
