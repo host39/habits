@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [pluginReact()],
   html: {
     title: "Habits",
+    favicon: path.join(import.meta.dirname, "src/assets/images/habits-icon.svg"),
   },
   server: {
     port: 4000,
