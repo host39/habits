@@ -7,12 +7,13 @@ import { setTimeout as wait } from "node:timers/promises";
 import { checkIOS } from "#mobile/ios";
 
 function run(command, args, options = {}) {
-  return execFileSync(command, args, {
+  const output = execFileSync(command, args, {
     encoding: "utf8",
     timeout: 180_000,
     stdio: ["pipe", "pipe", "inherit"],
     ...options,
-  }).trim();
+  });
+  return output?.trim();
 }
 
 function simulator(...args) {
@@ -110,7 +111,11 @@ async function testPhone(app, identifier) {
   const device = createPhone();
   assert.match(device, /^[a-f0-9-]{36}$/i);
   try {
-    simulator("bootstatus", device, "-b");
+    // CoreSimulator migrates system data on the first boot of each new phone.
+    run("xcrun", ["simctl", "bootstatus", device, "-b"], {
+      timeout: 12 * 60_000,
+      stdio: "inherit",
+    });
     simulator("install", device, app);
     await launch(device, identifier, "record");
     simulator("terminate", device, identifier);
