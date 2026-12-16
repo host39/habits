@@ -48,6 +48,9 @@ jobs:
       - name: Type check
         run: pnpm type-check
 
+      - name: Test the Habits frontend
+        run: pnpm --filter @habits/web test
+
       - name: Build web
         run: pnpm --filter @habits/web build
 

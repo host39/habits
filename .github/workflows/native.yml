@@ -155,7 +155,8 @@ jobs:
   ios:
     name: iOS (compile)
     if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    # The shared Arm runner pool repeatedly timed out before checkout. Keep the iOS target on Arm.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
