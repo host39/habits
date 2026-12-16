@@ -95,7 +95,7 @@ Core must **not** depend on contracts; map between entity and DTO in the API.
 - Annotate each handler with `#[utoipa::path(...)]` using contract types for `body`, register with `OpenApiRouter::new().routes(routes!(list, create))`, and merge it in `apps/api/src/routes/mod.rs`.
 - Read bodies with `habits_middleware::JsonBody<T>` (not `axum::Json`) so malformed JSON gets the shared `400` body.
 - Return `Result<Json<DetailsResponse<WidgetDto>>, HttpError>`; `?` converts `DomainError`. Deletes return `StatusCode::NO_CONTENT`.
-- Authenticated callers: read `Extension<UserId>`. Public routes must be added to `PUBLIC_PATHS` in `packages/middleware/src/auth.rs`.
+- Read the verified caller through `habits_middleware::Actor` and scope user records to `actor.id`. Mount protected routes under the RSAuth guard and declare `bearerAuth` in their OpenAPI annotations.
 - Wire the service in the composition root: add a field to `AppState` (`apps/api/src/config/state.rs`) built in `create_app` / `ApiContext::create` from `SqlxWidgetRepository::new(db.clone())`. Handlers never construct repositories.
 
 ### 9. Web

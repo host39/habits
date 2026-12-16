@@ -1,3 +1,4 @@
+use habits_core::records::Records;
 use std::sync::Arc;
 
 use habits_database::DbPool;
@@ -9,4 +10,5 @@ use crate::config::AppConfig;
 pub struct AppState {
     pub config: Arc<AppConfig>,
     pub db: DbPool,
+    pub records: Records,
 }

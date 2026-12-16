@@ -3,6 +3,13 @@ import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
 
 export default defineConfig({
+  source: {
+    define: {
+      "import.meta.env.HABITS_SERVER": JSON.stringify(
+        process.env.HABITS_SERVER === "1" && !process.env.HABITS_NATIVE
+      ),
+    },
+  },
   plugins: [pluginReact()],
   html: {
     title: "Habits",
@@ -23,6 +30,9 @@ export default defineConfig({
                 "http-equiv": "Content-Security-Policy",
                 content: [
                   "default-src 'self'",
+                  process.env.HABITS_SERVER === "1"
+                    ? "script-src 'self' 'wasm-unsafe-eval'"
+                    : "script-src 'self'",
                   "style-src 'self' 'unsafe-inline'",
                   "img-src 'self' data: blob:",
                   "frame-src 'none'",

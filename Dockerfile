@@ -1,0 +1,29 @@
+FROM mirror.gcr.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS web
+WORKDIR /build
+RUN npm install --global --no-fund --no-audit pnpm@10.33.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/
+COPY packages/contracts/package.json packages/contracts/
+RUN pnpm --filter @habits/web... install --frozen-lockfile --ignore-scripts
+COPY tsconfig.json ./
+COPY apps/web apps/web
+COPY packages/contracts/tsconfig.json packages/contracts/
+COPY packages/contracts/ts packages/contracts/ts
+RUN HABITS_SERVER=1 pnpm --filter @habits/web build && chmod -R a+rX apps/web/dist
+
+FROM mirror.gcr.io/library/rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS api
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY apps/api apps/api
+COPY packages packages
+RUN cargo build --locked --release --bin server --bin migrate --bin opaque-setup
+
+FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+WORKDIR /app
+COPY --chmod=0444 LICENSE ./
+COPY --from=api --chmod=0555 /build/target/release/server /build/target/release/migrate /build/target/release/opaque-setup /usr/local/bin/
+COPY --from=web /build/apps/web/dist web
+ENV ENVIRONMENT=production HOST=0.0.0.0 PORT=3000 WEB_ROOT=/app/web
+USER 65532:65532
+EXPOSE 3000
+CMD ["server"]

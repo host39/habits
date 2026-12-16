@@ -1,3 +1,5 @@
+import type { Account } from "@web/auth/AccountGate";
+import type { hosted } from "@web/habits/hosted";
 import type { Habit } from "@web/habits/model";
 import { createSaveGate } from "@web/habits/save-gate";
 import { load, type SaveResult, save, key as storageKey } from "@web/habits/storage";
@@ -23,8 +25,12 @@ function saveFailure(result: SaveResult): string | undefined {
   return messages[result];
 }
 
-export function useHabits() {
-  const [state, setState] = useState(initialHabits);
+export function useHabits(account: Account) {
+  const remote = useRef<ReturnType<typeof hosted> | null>(null);
+  const [state, setState] = useState(() =>
+    account ? { habits: [] as Habit[], revision: null, error: "" } : initialHabits()
+  );
+  const [loading, setLoading] = useState(Boolean(account));
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveGate] = useState(createSaveGate);
@@ -42,6 +48,34 @@ export function useHabits() {
     focus.current = null;
   }, [saving]);
   useEffect(() => {
+    if (!account) return;
+    let cancelled = false;
+    async function start(user: NonNullable<Account>) {
+      try {
+        const { hosted } = await import("@web/habits/hosted");
+        const store = hosted(user);
+        const { habits } = await store.load();
+        if (cancelled) return;
+        remote.current = store;
+        setState({ habits, revision: null, error: "" });
+      } catch {
+        if (!cancelled)
+          setState({
+            habits: [],
+            revision: null,
+            error: "Unable to load your habits. Sign in again to retry.",
+          });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void start(account);
+    return () => {
+      cancelled = true;
+    };
+  }, [account]);
+  useEffect(() => {
+    if (account) return;
     function sync(event: StorageEvent) {
       if (event.key !== storageKey && event.key !== null) return;
       try {
@@ -56,46 +90,74 @@ export function useHabits() {
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [account]);
+  async function saveRemote(next: Habit[]) {
+    if (!remote.current) return false;
+    try {
+      const { habits, rejected } = await remote.current.save(state.habits, next);
+      setState({ habits, revision: null, error: "" });
+      setNotice(
+        rejected ? "Some changes were not saved. Review the latest data before retrying." : ""
+      );
+      return !rejected;
+    } catch {
+      // Never retry an uncertain completion with a new event ID.
+      setState((previous) => ({
+        ...previous,
+        error: "Could not confirm the save. Sign in again to check your data.",
+      }));
+      return false;
+    }
+  }
+  async function saveLocal(next: Habit[]) {
+    const result = await save(next, state.revision);
+    const failure = saveFailure(result);
+    if (failure) {
+      setNotice(failure);
+      return false;
+    }
+    try {
+      setState({ ...load(), error: "" });
+    } catch {
+      setState((previous) => ({
+        ...previous,
+        error: "Saved data could not be read. Changes are disabled to protect it.",
+      }));
+      return false;
+    }
+    if (result === "uncertain") {
+      setNotice(
+        "The Save Could Not Be Confirmed. Latest Data Was Reloaded. Please Check It Before Retrying."
+      );
+      return false;
+    }
+    if (result === "conflict") {
+      setNotice(
+        "Habits Changed In Another Tab. The Latest Data Was Loaded. Please Retry Your Change."
+      );
+      return false;
+    }
+    setNotice("");
+    return true;
+  }
   async function update(next: Habit[]): Promise<boolean> {
     if (state.error) return false;
     return saveGate(async () => {
       focus.current = document.activeElement;
       setSaving(true);
       try {
-        const result = await save(next, state.revision);
-        const failure = saveFailure(result);
-        if (failure) {
-          setNotice(failure);
-          return false;
-        }
-        try {
-          setState({ ...load(), error: "" });
-        } catch {
-          setState((previous) => ({
-            ...previous,
-            error: "Saved data could not be read. Changes are disabled to protect it.",
-          }));
-          return false;
-        }
-        if (result === "uncertain") {
-          setNotice(
-            "The Save Could Not Be Confirmed. Latest Data Was Reloaded. Please Check It Before Retrying."
-          );
-          return false;
-        }
-        if (result === "conflict") {
-          setNotice(
-            "Habits Changed In Another Tab. The Latest Data Was Loaded. Please Retry Your Change."
-          );
-          return false;
-        }
-        setNotice("");
-        return true;
+        return await (account ? saveRemote(next) : saveLocal(next));
       } finally {
         setSaving(false);
       }
     });
   }
-  return { habits: state.habits, error: state.error, notice, setNotice, saving, update };
+  return {
+    habits: state.habits,
+    error: state.error,
+    notice,
+    setNotice,
+    saving: saving || loading,
+    update,
+  };
 }

@@ -18,8 +18,14 @@ pub const DB_CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
 pub const READONLY_USER: &str = "readonly";
 
 /// A snapshot of environment variables. Blank values count as unset.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Env(HashMap<String, String>);
+
+impl AsRef<HashMap<String, String>> for Env {
+    fn as_ref(&self) -> &HashMap<String, String> {
+        &self.0
+    }
+}
 
 impl Env {
     /// Reads the process environment.
@@ -58,7 +64,6 @@ pub struct EnvError {
 }
 
 /// Collects values and the names of variables that are missing or invalid.
-#[derive(Debug)]
 pub struct EnvParser<'a> {
     env: &'a Env,
     invalid: Vec<&'static str>,

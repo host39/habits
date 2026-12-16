@@ -1,3 +1,4 @@
+import type { Account } from "@web/auth/AccountGate";
 import type { Habit } from "@web/habits/model";
 import { colours, exportFile, initials, type Preferences } from "@web/habits/preferences";
 import { useState } from "react";
@@ -21,6 +22,7 @@ const alerts = [
 ] as const;
 
 type SettingsProps = {
+  account: Account;
   options: Preferences;
   setOptions: (patch: Partial<Preferences>) => void;
   habits: Habit[];
@@ -148,7 +150,7 @@ function Appearance({ options, setOptions }: Pick<SettingsProps, "options" | "se
   );
 }
 
-export function Settings({ options, setOptions, habits, archived, help }: SettingsProps) {
+export function Settings({ account, options, setOptions, habits, archived, help }: SettingsProps) {
   const [current, setCurrent] = useState("general");
   return (
     <>
@@ -291,25 +293,44 @@ export function Settings({ options, setOptions, habits, archived, help }: Settin
             aria-label="Account"
           >
             <h2 className="wide">Account</h2>
-            <label className="profile-name">
-              <span className="avatar" aria-hidden="true">
-                {initials(options.name)}
-              </span>
-              <span>
-                <input
-                  type="text"
-                  placeholder="Local Profile"
-                  aria-label="Display Name"
-                  value={options.name}
-                  maxLength={60}
-                  onChange={(event) => setOptions({ name: event.target.value })}
-                />
-                <small>Stored On This Device Only</small>
-              </span>
-            </label>
-            <button className="wide" type="button" onClick={help}>
-              Help
-            </button>
+            {account ? (
+              <div className="profile-name">
+                <span className="avatar" aria-hidden="true">
+                  {initials(account.displayName)}
+                </span>
+                <span className="signed-in">
+                  <strong>{account.displayName}</strong>
+                  <small>Signed In As {account.username}</small>
+                </span>
+              </div>
+            ) : (
+              <label className="profile-name">
+                <span className="avatar" aria-hidden="true">
+                  {initials(options.name)}
+                </span>
+                <span>
+                  <input
+                    type="text"
+                    placeholder="Local Profile"
+                    aria-label="Display Name"
+                    value={options.name}
+                    maxLength={60}
+                    onChange={(event) => setOptions({ name: event.target.value })}
+                  />
+                  <small>Stored On This Device Only</small>
+                </span>
+              </label>
+            )}
+            <div className="actions">
+              {account && (
+                <button type="button" onClick={account.signOut}>
+                  Sign Out
+                </button>
+              )}
+              <button className="wide" type="button" onClick={help}>
+                Help
+              </button>
+            </div>
           </section>
           <button className="phone" type="button" onClick={help}>
             Help

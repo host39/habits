@@ -16,11 +16,14 @@
   },
   "dependencies": {
     "@habits/contracts": "workspace:*",
+    "@rsauth/contracts": "github:host39/rsauth#9b3a8e187cadc9b148e68a0ab4687b00a2aead47&path:packages/contracts",
+    "@serenity-kit/opaque": "1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

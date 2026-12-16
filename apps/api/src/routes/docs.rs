@@ -1,8 +1,7 @@
-//! OpenAPI document (`/doc`) and Swagger UI (`/ui`). See `docs/openapi.md`.
+//! OpenAPI document (`/doc`). See `docs/openapi.md`.
 
 use std::sync::Arc;
 
-use axum::response::Html;
 use axum::routing::get;
 use axum::{Json, Router};
 use habits_contracts::ErrorResponse;
@@ -16,43 +15,22 @@ use crate::config::AppState;
     info(
         title = "Habits API",
         version = "0.0.0",
-        description = "HTTP API built from the Habits starter."
+        description = "Habits and account management."
     ),
-    tags((name = "health", description = "Liveness and readiness checks")),
+    tags((name = "health", description = "Liveness and readiness checks"), (name="habits"), (name="completions"), (name="sync")),
     components(schemas(ErrorResponse))
 )]
 pub struct ApiDoc;
 
-/// Swagger UI loads its assets from a CDN; only the spec is served by the API.
-const SWAGGER_UI: &str = r##"<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Habits API</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css" />
-  </head>
-  <body>
-    <div id="swagger-ui"></div>
-    <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" crossorigin></script>
-    <script>
-      window.ui = SwaggerUIBundle({ url: "/doc", dom_id: "#swagger-ui" });
-    </script>
-  </body>
-</html>
-"##;
-
 pub fn router(openapi: OpenApiDocument) -> Router<AppState> {
     let openapi = Arc::new(openapi);
-    Router::new()
-        .route(
-            "/doc",
-            get(move || {
-                let openapi = Arc::clone(&openapi);
-                async move { Json(openapi) }
-            }),
-        )
-        .route("/ui", get(|| async { Html(SWAGGER_UI) }))
+    Router::new().route(
+        "/doc",
+        get(move || {
+            let openapi = Arc::clone(&openapi);
+            async move { Json(openapi) }
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -63,7 +41,7 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_openapi_document() {
-        let response = get(app(), "/doc").await;
+        let response = get(app().await, "/doc").await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body["info"]["title"], "Habits API");
         assert_eq!(
@@ -71,11 +49,12 @@ mod tests {
             "PolyForm-Noncommercial-1.0.0"
         );
         assert!(response.body["paths"]["/health/ready"].is_object());
+        let paths = &response.body["paths"];
+        assert!(paths["/api/auth/setup"]["get"].is_object());
+        assert!(paths["/api/auth/opaque/login/start"]["post"].is_object());
+        assert!(paths["/api/admin/users"]["get"].is_object());
+        assert!(paths.get("/api/auth/vault").is_none());
+        assert!(response.body["components"]["securitySchemes"]["bearerAuth"].is_object());
         assert!(response.body["components"]["schemas"]["ErrorResponse"].is_object());
-    }
-
-    #[tokio::test]
-    async fn serves_swagger_ui() {
-        assert_eq!(get(app(), "/ui").await.status, StatusCode::OK);
     }
 }

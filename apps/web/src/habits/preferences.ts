@@ -41,9 +41,9 @@ function isDayEnd(hour: unknown): hour is number {
 function isColour(value: unknown): value is keyof typeof colours {
   return typeof value === "string" && Object.hasOwn(colours, value);
 }
-export function preferences(): Preferences {
+export function preferences(key = preferenceKey): Preferences {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!saved || typeof saved !== "object") return defaults;
     const values = saved as Record<string, unknown>;
     const result = { ...defaults };

@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{baseUrl}}/
+  url: {{baseUrl}}/api
   body: none
   auth: none
 }
@@ -18,7 +18,7 @@ assert {
 }
 
 docs {
-  **Endpoint:** `GET /`
+  **Endpoint:** `GET /api`
 
   **This test verifies:** API info and the generated `X-Request-Id` response header.
 }

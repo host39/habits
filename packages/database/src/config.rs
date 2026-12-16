@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use sqlx::ConnectOptions;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 
 use crate::types::{DbConfig, DbSsl};
@@ -14,7 +15,8 @@ pub fn connect_options(config: &DbConfig) -> PgConnectOptions {
         .port(config.port)
         .database(&config.database)
         .username(&config.username)
-        .password(&config.password);
+        .password(&config.password)
+        .disable_statement_logging();
 
     match &config.ssl {
         DbSsl::Disabled => options.ssl_mode(PgSslMode::Disable),

@@ -8,6 +8,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+rsauth = { workspace = true, features = ["migrate"] }
 habits-core = { workspace = true }
 habits-logger = { workspace = true }
 sqlx = { workspace = true, features = [

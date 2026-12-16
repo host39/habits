@@ -21,7 +21,12 @@ name = "lambda"
 path = "src/bin/lambda.rs"
 required-features = ["lambda"]
 
+[[bin]]
+name = "opaque-setup"
+path = "src/bin/opaque-setup.rs"
+
 [dependencies]
+tower-http = { workspace = true, features = ["fs"] }
 axum = { workspace = true }
 lambda_http = { workspace = true, optional = true }
 habits-contracts = { workspace = true }
@@ -29,6 +34,7 @@ habits-core = { workspace = true }
 habits-database = { workspace = true }
 habits-logger = { workspace = true }
 habits-middleware = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -37,6 +43,8 @@ utoipa-axum = { workspace = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }
+rsauth = { workspace = true, features = ["testing"] }
+sqlx = { workspace = true, features = ["postgres"] }
 tower = { workspace = true, features = ["util"] }
 
 [lints]

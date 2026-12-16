@@ -4,23 +4,36 @@ The API uses [`utoipa`](https://docs.rs/utoipa) and [`utoipa-axum`](https://docs
 
 ## Viewing the Spec
 
-With the API running locally:
+The public OpenAPI JSON is at <http://localhost:3000/doc>. It includes the RSAuth and Habits operations. `GET /api` returns API status and environment. `GET /health` checks liveness and `GET /health/ready` checks PostgreSQL readiness.
 
-- **OpenAPI JSON**: <http://localhost:3000/doc>
-- **Swagger UI**: <http://localhost:3000/ui> (assets load from the jsDelivr CDN)
+## Authentication and Records
 
-Both endpoints are public (no token required).
+RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. After signing in, send `Authorization: Bearer <session-token>` with every protected request. All record operations use the authenticated account's own data.
+
+| Method | Path | Operation |
+| --- | --- | --- |
+| GET, POST | `/api/v1/habits` | List or create habits |
+| GET, PUT, DELETE | `/api/v1/habits/{id}` | Read, replace or delete a habit |
+| GET, POST | `/api/v1/habits/{id}/completions` | List completions or record an event |
+| DELETE | `/api/v1/habits/{id}/completions/{eventId}` | Delete a completion |
+| POST | `/api/v1/sync` | Push and pull account records using the Taskies sync envelope |
+
+List routes default to 25 records and accept `limit` from 1 to 100 and a nonnegative `offset`. The request limit is 2 MiB. Each record can contain up to 32 KiB of compact JSON. Use 1–200 URL-safe characters for record IDs (letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Dates run from 1900 through 2100.
+
+The sync route accepts a JSON object with `cursor` and `push`. Start with `{"cursor":0,"push":[]}`. Include up to 500 changes per request using the `habits` and `completions` kinds. Each change includes `id`, `updatedAt` in Unix milliseconds, and `data`. Use `data: null` to delete and `base` for the last known record sequence, if any.
+
+The response is the raw object `{cursor, accepted, rejected, pull, more}`. Apply the returned changes and use the returned cursor for the next pull. While `more` is true, keep pulling with an empty push list. See `/doc` for the record schemas and per-change rejection reasons.
 
 ## Adding a Documented Route
 
-1. Define request and response DTOs in `packages/contracts` with `ToSchema` (see [ADR-004](./adr/004-contracts-and-type-sharing.md)).
+1. Define request and response DTOs in `packages/contracts` with `ToSchema`. See [ADR-004](./adr/004-contracts-and-type-sharing.md).
 2. Annotate the handler and register it with `routes!`:
 
    ```rust
    use axum::Json;
    use axum::extract::{Path, State};
    use habits_contracts::{DetailsResponse, WidgetDto};
-   use habits_middleware::HttpError;
+   use habits_middleware::{Actor, HttpError};
    use utoipa_axum::router::OpenApiRouter;
    use utoipa_axum::routes;
 
@@ -32,25 +45,28 @@ Both endpoints are public (no token required).
 
    #[utoipa::path(
        get,
-       path = "/api/v1/widgets/{widgetId}",
+       path = "/widgets/{widgetId}",
        tag = "widgets",
+       security(("bearerAuth" = [])),
        params(("widgetId" = String, Path, description = "Widget id")),
        responses(
            (status = OK, body = DetailsResponse<WidgetDto>),
+           (status = UNAUTHORIZED, body = habits_contracts::ErrorResponse),
            (status = NOT_FOUND, body = habits_contracts::ErrorResponse)
        )
    )]
    pub async fn get(
        State(state): State<AppState>,
+       actor: Actor,
        Path(widget_id): Path<String>,
    ) -> Result<Json<DetailsResponse<WidgetDto>>, HttpError> {
-       let widget = state.widgets.get(&widget_id).await?;
+       let widget = state.widgets.get(actor.id, &widget_id).await?;
        Ok(Json(DetailsResponse { data: widget.into() }))
    }
    ```
 
-3. Merge the router in `apps/api/src/routes/mod.rs` (`.merge(widgets::router())`) and add a tag to `ApiDoc` in `apps/api/src/routes/docs.rs`.
-4. Restart the API and refresh `/ui` to see the new operation.
+3. Merge the router into the protected router before applying the RSAuth guard in `apps/api/src/routes/mod.rs`. Add its tag to `ApiDoc` in `apps/api/src/routes/docs.rs`.
+4. Restart the API and refresh `/doc` to see the new operation.
 
 Routes registered with `routes!` share one handler function per path and method, and `split_for_parts` turns the collected router into the axum `Router` plus the OpenAPI document.
 

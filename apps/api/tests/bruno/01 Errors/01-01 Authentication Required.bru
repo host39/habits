@@ -1,0 +1,20 @@
+meta {
+  name: 01-01 Authentication Required
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/habits
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.code: eq UNAUTHORIZED
+  res.body.requestId: isDefined
+  res.headers["www-authenticate"]: eq Bearer
+  res.headers["cache-control"]: eq no-store
+  res.headers["x-content-type-options"]: eq nosniff
+}

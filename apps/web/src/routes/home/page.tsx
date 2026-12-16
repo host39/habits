@@ -1,3 +1,4 @@
+import { type Account, AccountGate } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { dateKey, done, due, type Habit, record, undo, weekday } from "@web/habits/model";
 import {
@@ -98,8 +99,9 @@ function OptionsDialog({
             Future days stay locked.
           </p>
           <p>
-            Habits are saved on this device. You can export a copy from Settings. Clearing browser
-            or app data removes local habits.
+            {import.meta.env.HABITS_SERVER
+              ? "Your habits are saved to your account. You can export a copy from Settings."
+              : "Habits are saved on this device. You can export a copy from Settings. Clearing browser or app data removes local habits."}
           </p>
         </div>
       ) : (
@@ -238,8 +240,17 @@ function StorageError({ error, notify }: { error: string; notify: (message: stri
 }
 
 export default function HomePage() {
-  const { habits, error, notice, setNotice, saving, update } = useHabits();
-  const [options, setPreferences] = useState(preferences);
+  return (
+    <AccountGate>
+      {(account) => <Home key={account?.id ?? "local"} account={account} />}
+    </AccountGate>
+  );
+}
+
+function Home({ account }: { account: Account }) {
+  const { habits, error, notice, setNotice, saving, update } = useHabits(account);
+  const key = account ? `${preferenceKey}.${account.id}` : preferenceKey;
+  const [options, setPreferences] = useState(() => preferences(key));
   const [now, setNow] = useState(() => new Date());
   const [phone, setPhone] = useState(() => matchMedia("(max-width: 700px)").matches);
   const [modal, setModal] = useState<Modal>(null);
@@ -263,7 +274,7 @@ export default function HomePage() {
       setNow(new Date());
     }
     function sync(event: StorageEvent) {
-      if (event.key === preferenceKey || event.key === null) setPreferences(preferences());
+      if (event.key === key || event.key === null) setPreferences(preferences(key));
     }
     const timer = window.setInterval(tick, 30000);
     media.addEventListener("change", resize);
@@ -275,7 +286,7 @@ export default function HomePage() {
       window.removeEventListener("storage", sync);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, []);
+  }, [key]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !modal && !phone) {
@@ -294,7 +305,7 @@ export default function HomePage() {
     const next = { ...options, ...patch };
     setPreferences(next);
     try {
-      localStorage.setItem(preferenceKey, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {
       setNotice("Preferences Could Only Be Applied For This Session.");
     }
@@ -424,7 +435,7 @@ export default function HomePage() {
                 year: phone ? undefined : "numeric",
               })}
             </p>
-            <h1>{phone ? "Today" : greeting(now, options.name)}</h1>
+            <h1>{phone ? "Today" : greeting(now, account?.displayName ?? options.name)}</h1>
           </div>
           {phone ? (
             <button
@@ -500,6 +511,7 @@ export default function HomePage() {
     if (view === "settings")
       return (
         <Settings
+          account={account}
           habits={habits}
           options={options}
           setOptions={setOptions}
@@ -531,7 +543,8 @@ export default function HomePage() {
           view={view}
           phone={phone}
           active={active}
-          name={options.name}
+          account={account}
+          name={account?.displayName ?? options.name}
           group={group}
           query={query}
           go={go}
@@ -554,7 +567,16 @@ export default function HomePage() {
             </div>
           )}
           {error ? (
-            <StorageError error={error} notify={setNotice} />
+            account ? (
+              <div className="error-banner" role="alert">
+                <p>{error}</p>
+                <button type="button" onClick={account.signOut}>
+                  Sign Out
+                </button>
+              </div>
+            ) : (
+              <StorageError error={error} notify={setNotice} />
+            )
           ) : (
             <>
               <Reminders active={active} now={now} today={today} options={options} />

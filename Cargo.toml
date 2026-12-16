@@ -20,7 +20,10 @@ habits-logger = { path = "packages/logger" }
 habits-middleware = { path = "packages/middleware" }
 
 # External crates
+rsauth = { git = "https://github.com/host39/rsauth", rev = "9b3a8e187cadc9b148e68a0ab4687b00a2aead47", default-features = false }
 async-trait = "0.1.89"
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+url = "2.5.9"
 axum = "0.8.9"
 http-body-util = "0.1.3"
 lambda_http = "1.3.2"
@@ -60,9 +63,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# An application that adds password hashing (rsauth's Argon2) should also compile `argon2` and
-# `blake2` with `opt-level = 3` here: unoptimised, every hash in tests and dev sign-ins runs
-# about 17 times slower.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # Release builds drop their symbols, which makes the binaries markedly smaller.
 [profile.release]

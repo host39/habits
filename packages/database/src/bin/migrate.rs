@@ -25,8 +25,8 @@ async fn main() -> ExitCode {
 
     match run(&env).await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            tracing::error!(error = %error, source = ?error.source(), "database.migrate.failed");
+        Err(_) => {
+            tracing::error!("database.migrate.failed");
             ExitCode::FAILURE
         }
     }

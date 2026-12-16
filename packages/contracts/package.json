@@ -8,6 +8,7 @@
     ".": "./ts/index.ts"
   },
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

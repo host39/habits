@@ -1,0 +1,465 @@
+//! Exercise the mounted guard, HTTP contracts and Postgres adapters together.
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::Request;
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
+use habits_api::{AppConfig, AppDependencies, create_app};
+use habits_database::Env;
+use habits_database::config::{connect_options, pool_options};
+use habits_middleware::{REQUEST_ID_HEADER, RsAuth};
+use rsauth::testing::{FakeOpaque, Fakes};
+use rsauth::{AuthConfig, ClientInfo, SessionToken, Signups};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const SETUP: &str = "test-only-setup-token";
+const HABITS: &str = "/api/v1/habits";
+const HABIT: &str = "/api/v1/habits/walk";
+const EVENTS: &str = "/api/v1/habits/walk/completions";
+const EVENT: &str = "/api/v1/habits/walk/completions/first";
+const SYNC: &str = "/api/v1/sync";
+
+struct Client {
+    app: Router,
+    token: Option<SessionToken>,
+}
+
+async fn register(auth: &RsAuth, name: &str, setup: Option<&str>) -> SessionToken {
+    let opaque = auth.opaque().expect("password provider");
+    let registration = opaque
+        .register_start(name, &FakeOpaque::request())
+        .await
+        .expect("registration");
+    opaque
+        .register_finish(
+            registration.token.expose(),
+            name,
+            setup,
+            &FakeOpaque::upload("test passphrase"),
+            &ClientInfo::default(),
+        )
+        .await
+        .expect("test account")
+        .token
+}
+
+async fn clients() -> (Client, Client) {
+    let config = AppConfig::parse(&Env::load()).expect("API environment");
+    // One session owns all fixture objects. LIKE copies checks and keys, never
+    // account data or references to auth.users. Even a reconnect excludes public.
+    let db = pool_options(&config.db)
+        .max_connections(1)
+        .connect_with(connect_options(&config.db).options([("search_path", "pg_temp")]))
+        .await
+        .expect("test database");
+    sqlx::raw_sql(
+        "CREATE TEMP SEQUENCE habit_changes;
+         CREATE TEMP TABLE habits (LIKE public.habits INCLUDING CONSTRAINTS INCLUDING INDEXES);
+         CREATE TEMP TABLE completions (
+             LIKE public.completions INCLUDING CONSTRAINTS INCLUDING INDEXES,
+             FOREIGN KEY (owner_id, habit_id) REFERENCES habits (owner_id, id) ON DELETE CASCADE
+         );
+         ALTER TABLE pg_temp.habits ALTER seq SET DEFAULT nextval('pg_temp.habit_changes');
+         ALTER TABLE pg_temp.completions ALTER seq SET DEFAULT nextval('pg_temp.habit_changes');",
+    )
+    .execute(&db)
+    .await
+    .expect("temporary tables using the migrated schema");
+
+    let settings = AuthConfig::builder()
+        .registration(Signups::Open)
+        .setup_token(SETUP)
+        .opaque_setup(Fakes::SETUP)
+        .build()
+        .expect("test settings");
+    let auth = RsAuth::builder()
+        .ports(Fakes::new().ports())
+        .config(settings)
+        .build()
+        .await
+        .expect("test provider");
+    let admin = register(&auth, "admin_test", Some(SETUP)).await;
+    let user = register(&auth, "user_test", None).await;
+    let app = create_app(AppDependencies { config, db, auth });
+    let client = |token| Client {
+        app: app.clone(),
+        token: Some(token),
+    };
+    (client(admin), client(user))
+}
+
+impl Client {
+    async fn send(&self, method: &str, path: &str, body: impl Into<Body>, status: u16) -> Value {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(CONTENT_TYPE, "application/json");
+        if let Some(token) = &self.token {
+            request = request.header(AUTHORIZATION, format!("Bearer {}", token.expose()));
+        }
+        let response = self
+            .app
+            .clone()
+            .oneshot(request.body(body.into()).expect("request"))
+            .await
+            .expect("router");
+        let (parts, body) = response.into_parts();
+        let bytes = to_bytes(body, 2 * 1024 * 1024)
+            .await
+            .expect("response body");
+        assert_eq!(
+            parts.status,
+            status,
+            "{method} {path}: {}",
+            String::from_utf8_lossy(&bytes)
+        );
+        if status == 204 {
+            assert!(bytes.is_empty());
+            return Value::Null;
+        }
+        let result: Value = serde_json::from_slice(&bytes).expect("JSON response");
+        if status == 401 {
+            assert_eq!(parts.headers[WWW_AUTHENTICATE], "Bearer");
+        }
+        if status >= 400 {
+            assert!(result["error"].is_string());
+            assert_eq!(
+                result["requestId"],
+                parts.headers[REQUEST_ID_HEADER]
+                    .to_str()
+                    .expect("request ID")
+            );
+        }
+        result
+    }
+
+    async fn post(&self, path: &str, data: &Value, status: u16) -> Value {
+        self.send("POST", path, data.to_string(), status).await
+    }
+
+    async fn get(&self, path: &str, status: u16) -> Value {
+        self.send("GET", path, Body::empty(), status).await
+    }
+
+    async fn sync(&self, request: Value) -> Value {
+        self.post(SYNC, &request, 200).await
+    }
+}
+
+fn habit(name: &str) -> Value {
+    json!({
+        "id": "walk", "name": name, "group": "Health", "archived": false,
+        "schedules": [{
+            "starts": "2024-02-29", "cadence": "daily", "days": [],
+            "target": 1, "perDay": 2, "rule": "FREQ=DAILY"
+        }],
+        "links": [
+            {"app":"taskies", "server":"https://tasks.example.test", "id":"t1"},
+            {"app":"milestones", "server":"https://example.test/goals", "id":"g2"}
+        ]
+    })
+}
+
+fn event(id: &str) -> Value {
+    json!({
+        "id": id, "habitId": "walk", "day": "2024-02-29",
+        "recordedAt": "2024-03-01T02:15:00Z"
+    })
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn accounts_own_their_records() {
+    let (other, owner) = clients().await;
+    let walk = habit("Walk");
+    let first = event("first");
+    assert_eq!(owner.post(HABITS, &walk, 201).await["data"], walk);
+    assert_eq!(owner.post(EVENTS, &first, 201).await["data"], first);
+
+    // Even the setup administrator has no access to another user's records.
+    assert_eq!(other.get(HABITS, 200).await, json!({"items":[], "total":0}));
+    assert_eq!(other.sync(json!({})).await["pull"], json!([]));
+    for path in [HABIT, EVENTS] {
+        assert_eq!(other.get(path, 404).await["code"], "ENTITY_NOT_FOUND");
+    }
+    other.send("PUT", HABIT, walk.to_string(), 404).await;
+    other.post(EVENTS, &first, 404).await;
+    for path in [EVENT, HABIT] {
+        other.send("DELETE", path, Body::empty(), 404).await;
+    }
+
+    let separate = habit("Another walk");
+    other.post(HABITS, &separate, 201).await;
+    assert_eq!(other.get(EVENTS, 200).await["total"], 0);
+    other.send("DELETE", EVENT, Body::empty(), 404).await;
+    let mut later = event("first");
+    later["day"] = json!("2024-03-01");
+    other.post(EVENTS, &later, 201).await;
+
+    assert_eq!(owner.get(HABIT, 200).await["data"], walk);
+    let updated = habit("Long walk");
+    assert_eq!(
+        owner.send("PUT", HABIT, updated.to_string(), 200).await["data"],
+        updated
+    );
+    assert_eq!(
+        owner.get(HABITS, 200).await,
+        json!({"items":[updated], "total":1})
+    );
+    assert_eq!(
+        owner.get(EVENTS, 200).await,
+        json!({"items":[first], "total":1})
+    );
+    let before = owner.sync(json!({})).await;
+    assert_eq!(before["pull"].as_array().expect("changes").len(), 2);
+    assert_eq!(before["pull"][1]["data"], updated);
+    owner.send("DELETE", HABIT, Body::empty(), 204).await;
+    owner.get(HABIT, 404).await;
+    owner.get(EVENTS, 404).await;
+    let deleted = owner.sync(json!({"cursor":before["cursor"]})).await;
+    let changes = deleted["pull"].as_array().expect("tombstones");
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[0]["kind"], "completions");
+    assert_eq!(changes[1]["kind"], "habits");
+    assert!(
+        changes
+            .iter()
+            .all(|change| change.get("data") == Some(&Value::Null))
+    );
+    assert_eq!(other.get(HABIT, 200).await["data"], separate);
+    assert_eq!(other.get(EVENTS, 200).await["items"], json!([later]));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn completion_replay_is_idempotent() {
+    let (owner, _) = clients().await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    let first = event("first");
+    owner.post(EVENTS, &first, 201).await;
+    let initial = owner.sync(json!({})).await;
+    assert_eq!(owner.post(EVENTS, &first, 201).await["data"], first);
+    let mut changed = first.clone();
+    changed["day"] = json!("2024-03-01");
+    assert_eq!(
+        owner.post(EVENTS, &changed, 422).await["code"],
+        "DUPLICATE_ID"
+    );
+    assert_eq!(owner.sync(json!({})).await, initial);
+
+    let second = event("second");
+    owner.post(EVENTS, &second, 201).await;
+    assert_eq!(
+        owner
+            .get("/api/v1/habits/walk/completions?limit=1&offset=1", 200)
+            .await,
+        json!({"items":[second], "total":2})
+    );
+    owner.send("DELETE", EVENT, Body::empty(), 204).await;
+    assert_eq!(
+        owner.post(EVENTS, &first, 422).await["code"],
+        "DUPLICATE_ID"
+    );
+    assert_eq!(
+        owner.get(EVENTS, 200).await,
+        json!({"items":[second], "total":1})
+    );
+    let delta = owner.sync(json!({"cursor":initial["cursor"]})).await;
+    assert_eq!(delta["pull"][0]["data"], second);
+    assert_eq!(delta["pull"][1]["id"], "first");
+    assert_eq!(delta["pull"][1].get("data"), Some(&Value::Null));
+    assert_eq!(delta["cursor"], delta["pull"][1]["seq"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn sync_resolves_stale_writes() {
+    let (owner, other) = clients().await;
+    let walk = habit("Walk");
+    let create = json!({"kind":"habits", "id":"walk", "data":walk, "updatedAt":100, "base":null});
+    let initial = owner.sync(json!({"push":[create]})).await;
+    let base = initial["cursor"].as_i64().expect("cursor");
+    assert!(base > 0);
+    assert_eq!(
+        initial,
+        json!({
+            "cursor":base, "accepted":[{"kind":"habits", "id":"walk", "seq":base}],
+            "rejected":[], "pull":[], "more":false
+        })
+    );
+    let first = event("first");
+    let completion = json!({"kind":"completions", "id":"first", "data":first, "updatedAt":110});
+    let orphan = other.sync(json!({"push":[completion]})).await;
+    assert_eq!(orphan["rejected"][0]["reason"], "invalid");
+    assert_eq!(orphan["pull"], json!([]));
+
+    // A matching base accepts an edit despite clock skew.
+    let edited = habit("Walk uphill");
+    let edit = json!({"kind":"habits","id":"walk","data":edited,"updatedAt":90,"base":base});
+    let saved = owner
+        .sync(json!({"push":[edit,completion], "cursor":base}))
+        .await;
+    let seq = saved["accepted"][0]["seq"].as_i64().expect("new sequence");
+    assert!(seq > base);
+    assert_eq!(saved["accepted"][1]["seq"], saved["cursor"]);
+    assert_eq!(saved["pull"], json!([]));
+    assert_eq!(owner.get(HABIT, 200).await["data"], edited);
+    assert_eq!(owner.get(EVENTS, 200).await["items"], json!([first]));
+
+    let mut stale = json!({"kind":"habits", "id":"walk", "data":null, "base":base, "updatedAt":90});
+    let conflict = owner.sync(json!({"cursor":base, "push":[stale]})).await;
+    assert_eq!(
+        conflict["rejected"],
+        json!([{
+            "id":"walk", "kind":"habits", "reason":"conflict",
+            "current":{"seq":seq,"data":edited,"updatedAt":90}
+        }])
+    );
+    assert_eq!(conflict["pull"][0]["data"], edited);
+    assert_eq!(conflict["pull"][1]["data"], first);
+    assert_eq!(conflict["cursor"], saved["cursor"]);
+
+    stale["updatedAt"] = json!(91);
+    let removed = owner
+        .sync(json!({"cursor":saved["cursor"],"push":[stale]}))
+        .await;
+    assert_eq!(removed["accepted"][0]["id"], "walk");
+    assert_eq!(removed["pull"][0]["kind"], "completions");
+    assert_eq!(removed["pull"][0].get("data"), Some(&Value::Null));
+    assert_eq!(removed["cursor"], removed["accepted"][0]["seq"]);
+    let caught_up = owner.sync(json!({"cursor":removed["cursor"]})).await;
+    assert_eq!(caught_up["pull"], json!([]));
+    assert_eq!(caught_up["cursor"], removed["cursor"]);
+    owner.get(HABIT, 404).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn requests_require_authentication() {
+    let (mut client, _) = clients().await;
+    client
+        .send("POST", "/api/auth/logout", Body::empty(), 204)
+        .await;
+    client.post(SYNC, &json!({}), 401).await;
+    client.token = None;
+    for (method, path) in [
+        ("GET", HABITS),
+        ("POST", HABITS),
+        ("GET", HABIT),
+        ("PUT", HABIT),
+        ("DELETE", HABIT),
+        ("POST", EVENTS),
+        ("GET", EVENTS),
+        ("DELETE", EVENT),
+        ("POST", SYNC),
+    ] {
+        let response = client.send(method, path, Body::empty(), 401).await;
+        assert_eq!(response["code"], "UNAUTHORIZED");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn rejects_invalid_requests() {
+    let (owner, _) = clients().await;
+    for path in [HABITS, EVENTS, SYNC] {
+        assert_eq!(
+            owner.send("POST", path, "{", 400).await["code"],
+            "VALIDATION_ERROR"
+        );
+    }
+    let oversized = " ".repeat(2 * 1024 * 1024 + 1);
+    assert_eq!(
+        owner.send("POST", SYNC, oversized, 413).await["code"],
+        "PAYLOAD_TOO_LARGE"
+    );
+    let delete = json!({"kind":"habits","id":"walk","data":null,"updatedAt":1});
+    let batch = json!({"push":vec![delete;501]});
+    assert_eq!(
+        owner.post(SYNC, &batch, 413).await["code"],
+        "TOO_MANY_CHANGES"
+    );
+    assert_eq!(
+        owner.post(SYNC, &json!({"cursor":-1}), 400).await["field"],
+        "cursor"
+    );
+    owner.get("/api/v1/habits?limit=101", 400).await;
+    let mut invalid = habit("Walk");
+    invalid["links"][0]["server"] = json!("file:///tmp/taskies");
+    assert_eq!(owner.post(HABITS, &invalid, 400).await["field"], "links");
+    let mut spoofed = habit("Walk");
+    spoofed["ownerId"] = json!("someone");
+    owner.post(HABITS, &spoofed, 400).await;
+    let mut wrong = event("first");
+    wrong["habitId"] = json!("different");
+    assert_eq!(owner.post(EVENTS, &wrong, 400).await["field"], "habitId");
+    assert_eq!(owner.sync(json!({})).await["pull"], json!([]));
+
+    let valid = habit("Walk");
+    let partial = owner
+        .sync(json!({"push":[
+            {"kind":"habits","id":"bad","data":invalid,"updatedAt":1},
+            {"kind":"habits","id":"walk","data":valid,"updatedAt":1},
+            {"kind":"unknown","id":"unknown","data":null,"updatedAt":1},
+            {"kind":"habits","id":"big","data":{"id":"big","name":"x".repeat(32768)},"updatedAt":1}
+        ]}))
+        .await;
+    assert_eq!(partial["accepted"][0]["id"], "walk");
+    let rejected = partial["rejected"].as_array().expect("rejected changes");
+    assert_eq!(rejected.len(), 3);
+    for (change, field) in rejected.iter().zip(["data.id", "kind", "data"]) {
+        assert_eq!(change["reason"], "invalid");
+        assert!(change["message"].as_str().expect("reason").contains(field));
+    }
+    assert_eq!(
+        owner.get(HABITS, 200).await,
+        json!({"items":[valid], "total":1})
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn cursor_preserves_unseen_changes() {
+    let (owner, _) = clients().await;
+    let deleted = |index| json!({"kind":"completions", "id":format!("event-{index}"), "data":null, "updatedAt":10});
+    let mut cursor = json!(0);
+    for start in [0, 500] {
+        let push: Vec<_> = (start..start + 500).map(deleted).collect();
+        let response = owner.sync(json!({"cursor":cursor, "push":push})).await;
+        assert_eq!(
+            response["accepted"].as_array().expect("accepted").len(),
+            500
+        );
+        cursor = response["cursor"].clone();
+    }
+    owner.post(HABITS, &habit("Walk"), 201).await;
+
+    // A second device pushes while more than one page behind. Advancing
+    // straight to its own accepted sequence would skip the intervening habit.
+    let page = owner.sync(json!({"push":[deleted(1000)]})).await;
+    assert_eq!(page["more"], true);
+    assert_eq!(page["pull"].as_array().expect("first page").len(), 1000);
+    assert_eq!(page["cursor"], cursor);
+    let next = owner.sync(json!({"cursor":page["cursor"]})).await;
+    assert_eq!(next["pull"][0]["id"], "walk");
+    assert_eq!(next["more"], false);
+    assert_eq!(next["cursor"], page["accepted"][0]["seq"]);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn sync_checks_the_winning_parent_before_the_event() {
+    let (owner, _) = clients().await;
+    let event = json!({"kind":"completions","id":"first","data":event("first"),"updatedAt":50});
+    let create = json!({"kind":"habits","id":"walk","data":habit("Walk"),"updatedAt":50});
+    let saved = owner.sync(json!({"push":[event,create]})).await;
+    assert_eq!(saved["rejected"], json!([]));
+    assert_eq!(saved["accepted"][0]["id"], "first");
+    assert_eq!(owner.get(EVENTS, 200).await["total"], 1);
+    let tombstone = json!({"kind":"habits","id":"walk","data":null,"updatedAt":100});
+    let removed = owner.sync(json!({"push":[event,tombstone]})).await;
+    assert_eq!(removed["accepted"].as_array().unwrap().len(), 1);
+    assert_eq!(removed["accepted"][0]["id"], "walk");
+    owner.get(EVENTS, 404).await;
+}

@@ -49,7 +49,7 @@ jobs:
         run: pnpm type-check
 
       - name: Test the Habits frontend
-        run: pnpm --filter @habits/web test
+        run: pnpm test
 
       - name: Build web
         run: pnpm --filter @habits/web build
@@ -106,7 +106,7 @@ jobs:
           cargo fetch --locked
 
       - name: Prepare API env for CI
-        run: cp apps/api/.env.sample apps/api/.env.local
+        run: bash scripts/setup-env.sh
 
       - name: Run migrations
         run: make migrate
@@ -124,7 +124,7 @@ jobs:
         run: make boundaries
 
       - name: Run unit tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
 
       - name: Run database tests
         run: make test-db
@@ -140,3 +140,40 @@ jobs:
 
       - name: Run Bruno smoke tests
         run: make test-bruno
+
+  hosted:
+    name: Hosted sign-in and persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the self-hosted image
+        run: docker build -t habits:local .
+
+      - name: Test a fresh installation in Chrome
+        timeout-minutes: 5
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          export DB_PASSWORD="$(openssl rand -hex 32)"
+          export AUTH_NAME_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
+          export AUTH_SETUP_TOKEN="$(openssl rand -hex 32)"
+          export AUTH_OPAQUE_SETUP="$(docker run --rm --log-driver=none habits:local opaque-setup)"
+          docker compose -f compose.example.yml up -d --wait
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/health/ready
+          HABITS_TEST_SETUP="$AUTH_SETUP_TOKEN" node scripts/test-hosted.mjs
