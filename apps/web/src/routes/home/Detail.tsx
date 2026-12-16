@@ -1,5 +1,4 @@
 import {
-  bestStreak,
   count,
   done,
   frequencies,
@@ -201,7 +200,7 @@ export function Detail({
   open,
   change,
 }: DetailProps) {
-  const current = run(habit, today);
+  const stats = run(habit, today);
   const week = weekProgress([habit], today);
   const next = nextDue(habit, today);
   const schedule = habit.schedules[habit.schedules.length - 1];
@@ -267,11 +266,11 @@ export function Detail({
         </div>
         <div className="card stat">
           <span>Current Streak</span>
-          <strong>{quantity(current.value, current.unit)}</strong>
+          <strong>{quantity(stats.current, stats.unit)}</strong>
         </div>
         <div className="card stat">
           <span>Best Streak</span>
-          <strong>{quantity(bestStreak(habit, today), current.unit)}</strong>
+          <strong>{quantity(stats.best, stats.unit)}</strong>
         </div>
         <div className="card stat">
           <span>Total</span>

@@ -15,4 +15,4 @@ The Tauri 2 app for Android: the `apps/web` build in a system web view, with the
 | `make apk` | Builds a debug APK for 64-bit ARM phones into `gen/android/app/build/outputs/apk/` (needs the Android SDK, the NDK in `NDK_HOME`, and Java 21) |
 | `pnpm --filter @habits/apk tauri android dev` | Runs the app on a connected phone or emulator |
 
-CI builds the debug APK on pull requests that touch the apps. It is signed with a debug key: fine for trying the app, not for the Play Store. Keep the identifier and your release key the same between versions so installs update in place.
+CI builds a debug APK for ARM64 phones and the x86_64 emulator. It records the same daily habit in Chrome and an Android 15 emulator, then checks the completion, history, success and streaks after reopening each app. The APK uses a debug key for testing.

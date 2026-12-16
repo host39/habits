@@ -6,7 +6,7 @@ import {
   period,
   scheduleAt,
   shiftDay,
-  streak,
+  streaks,
 } from "@web/habits/model";
 
 export const groups: Group[] = ["Health", "Mind", "Home"];
@@ -40,12 +40,11 @@ export function cadence(habit: Habit, day?: string) {
 }
 export function run(habit: Habit, today: string) {
   const weekly = scheduleAt(habit, today)?.cadence === "weekly";
-  const value = streak(habit, today);
   return {
-    value,
+    ...streaks(habit, today),
     unit: weekly ? "Week" : "Day",
     short: weekly ? "Wk" : "D",
-    length: value * (weekly ? 7 : 1),
+    daysPerUnit: weekly ? 7 : 1,
   };
 }
 export function weekProgress(habits: Habit[], today: string) {

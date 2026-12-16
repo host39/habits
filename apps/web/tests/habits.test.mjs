@@ -9,8 +9,7 @@ const {
   description,
   slot,
   due,
-  streak,
-  bestStreak,
+  streaks,
   success,
   weeklyCount,
   record,
@@ -49,9 +48,9 @@ const habit = {
 };
 
 test("streaks skip unscheduled days and break only on a missed scheduled day", () => {
-  assert.equal(streak(habit, "2026-12-13"), 3);
-  assert.equal(streak(habit, "2026-12-15"), 0);
-  assert.equal(bestStreak(habit, "2026-12-15"), 3);
+  assert.equal(streaks(habit, "2026-12-13").current, 3);
+  assert.equal(streaks(habit, "2026-12-15").current, 0);
+  assert.equal(streaks(habit, "2026-12-15").best, 3);
   assert.equal(nextDue(habit, "2026-12-11"), "2026-12-14");
   assert.equal(success(habit, "2026-12-15"), 75);
   assert.equal(scheduled({ ...habit, archived: true }, "2026-12-11"), true);
@@ -80,9 +79,9 @@ test("cadence and daily target changes take effect from their start date", () =>
   assert.equal(description(changed), "Daily");
   const once = record(changed, "2026-12-14", "2026-12-14");
   assert.equal(count(once, "2026-12-14"), 1);
-  assert.equal(streak(once, "2026-12-14"), 3);
+  assert.equal(streaks(once, "2026-12-14").current, 3);
   const twice = record(once, "2026-12-14", "2026-12-14");
-  assert.equal(streak(twice, "2026-12-14"), 4);
+  assert.equal(streaks(twice, "2026-12-14").current, 4);
   assert.equal(count(undo(twice, "2026-12-14", "2026-12-14"), "2026-12-14"), 1);
   assert.equal(count(record(twice, "2026-12-15", "2026-12-14"), "2026-12-15"), 0);
 });
@@ -112,10 +111,10 @@ test("weekly streaks run in weeks and survive an unfinished week", () => {
   assert.equal(weeklyCount(weekly, "2026-12-16"), 2);
   assert.equal(due(weekly, "2026-12-16"), false);
   assert.equal(nextDue(weekly, "2026-12-16"), "2026-12-21");
-  assert.equal(streak(weekly, "2026-12-16"), 1);
-  assert.equal(streak(weekly, "2026-12-27"), 1);
-  assert.equal(streak(weekly, "2026-12-28"), 0);
-  assert.equal(bestStreak(weekly, "2026-12-28"), 1);
+  assert.equal(streaks(weekly, "2026-12-16").current, 1);
+  assert.equal(streaks(weekly, "2026-12-27").current, 1);
+  assert.equal(streaks(weekly, "2026-12-28").current, 0);
+  assert.equal(streaks(weekly, "2026-12-28").best, 1);
   assert.deepEqual(period(weekly, "2026-12-01", "2026-12-16"), {
     completions: 2,
     expected: 4,
@@ -141,9 +140,9 @@ test("weekly goals credit distinct days only after each daily goal is met", () =
     complete: 2,
     success: 100,
   });
-  assert.equal(streak(corrected, "2026-12-14"), 1);
+  assert.equal(streaks(corrected, "2026-12-14").current, 1);
   const reverted = undo(undo(corrected, "2026-12-09", "2026-12-14"), "2026-12-11", "2026-12-14");
-  assert.equal(streak(reverted, "2026-12-14"), 0);
+  assert.equal(streaks(reverted, "2026-12-14").current, 0);
   assert.equal(success(reverted, "2026-12-14"), 50);
 });
 
@@ -183,7 +182,7 @@ test("a smaller target preserves expired slots and accepts a still-needed credit
   });
   assert.equal(due(completed, "2026-12-11"), false);
   assert.equal(nextDue(completed, "2026-12-11"), "2026-12-14");
-  assert.equal(streak(completed, "2026-12-14"), 0);
+  assert.equal(streaks(completed, "2026-12-14").current, 0);
   const earned = record(reduced, "2026-12-07", "2026-12-10");
   assert.equal(due(earned, "2026-12-10"), false);
   assert.equal(nextDue(earned, "2026-12-10"), "2026-12-14");
@@ -199,12 +198,12 @@ test("raising a target late keeps prior streaks and only claims dates still avai
       { ...quota, starts: "2026-12-12", target: 7 },
     ],
   };
-  assert.equal(streak(increased, "2026-12-11"), 1);
+  assert.equal(streaks(increased, "2026-12-11").current, 1);
   assert.equal(period(increased, "2026-12-07", "2026-12-11").expected, 1);
   assert.equal(nextDue(increased, "2026-12-10"), "2026-12-12");
   assert.equal(period(increased, "2026-12-07", "2026-12-13").expected, 3);
   const met = record(record(increased, "2026-12-12", "2026-12-13"), "2026-12-13", "2026-12-13");
-  assert.equal(streak(met, "2026-12-13"), 1);
+  assert.equal(streaks(met, "2026-12-13").current, 1);
   assert.equal(success(met, "2026-12-13"), 100);
 });
 
@@ -266,8 +265,8 @@ test("starting late caps weekly targets and a cadence switch isolates daily cred
     success: 60,
   });
   const met = record(record(weekly, "2026-12-12", "2026-12-13"), "2026-12-13", "2026-12-13");
-  assert.equal(streak(met, "2026-12-13"), 1);
-  assert.equal(bestStreak(met, "2026-12-13"), 1);
+  assert.equal(streaks(met, "2026-12-13").current, 1);
+  assert.equal(streaks(met, "2026-12-13").best, 1);
 });
 
 test("RRULE values use a stable weekday order and custom intervals use calendar dates", () => {
@@ -526,7 +525,7 @@ test("exercise history, corrections and totals agree on multi-completion days", 
     [2, 1, 2]
   );
   assert.deepEqual(summarize(tracked), { completions: 5, expected: 3, complete: 2, success: 67 });
-  assert.equal(streak(tracked, today), 1);
+  assert.equal(streaks(tracked, today).current, 1);
   const corrected = record(tracked, days[1], today);
   assert.deepEqual(summarize(corrected), {
     completions: 6,
@@ -534,7 +533,7 @@ test("exercise history, corrections and totals agree on multi-completion days", 
     complete: 3,
     success: 100,
   });
-  assert.equal(streak(corrected, today), 3);
+  assert.equal(streaks(corrected, today).current, 3);
   assert.equal(nextDue(corrected, today), "2026-12-14");
   assert.deepEqual(undo(corrected, days[1], today), tracked);
   assert.equal(record(tracked, "2026-12-14", today), tracked);

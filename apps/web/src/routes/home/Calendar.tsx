@@ -1,11 +1,11 @@
 import { type Habit, monday, scheduleAt, shiftDay } from "@web/habits/model";
 import { Activity, Correction } from "@web/routes/home/Activity";
 import { type Change, cadence, format } from "@web/routes/home/display";
-import { useState } from "react";
 
 export function Calendar({
   today,
-  initial,
+  selected,
+  setDate,
   habits,
   open,
   change,
@@ -13,15 +13,14 @@ export function Calendar({
   phone,
 }: {
   today: string;
-  initial: string;
+  selected: string;
+  setDate: (day: string) => void;
   habits: Habit[];
   open: (habit: Habit) => void;
   change: Change;
   sunday: boolean;
   phone: boolean;
 }) {
-  const [date, setDate] = useState(initial);
-  const selected = date > today ? today : date;
   const week = sunday ? shiftDay(monday(shiftDay(today, 1)), -1) : monday(today);
   const start = shiftDay(week, phone ? -119 : -175);
   const eligible = habits.filter((habit) => scheduleAt(habit, selected));
