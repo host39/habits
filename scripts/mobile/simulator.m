@@ -1,4 +1,4 @@
-// Simulator test entry point. The shipping app calls the same Tauri entry point without the observer.
+// Simulator test entry point. The shipping app calls the same Tauri entry point without the UI check.
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
@@ -13,32 +13,51 @@ static WKWebView *webView(UIView *view) {
     return nil;
 }
 
-static void finish(NSString *phase, NSString *result) {
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:phase];
+static void report(NSString *phase, NSString *result) {
+    NSString *documents = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+    NSString *path = [documents stringByAppendingPathComponent:phase];
     NSError *error = nil;
     if (![result writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
         NSLog(@"Could not report simulator result: %@", error);
     }
 }
 
-static void check(UIWindow *window, NSString *phase, int attempts) {
-    WKWebView *view = webView(window);
+static WKWebView *habitsPage(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            WKWebView *view = webView(window);
+            if (view && !window.hidden) return view;
+        }
+    }
+    return nil;
+}
+
+static void check(NSString *phase, int attempts) {
+    WKWebView *view = habitsPage();
     if (!view || view.loading || ![view.URL.scheme isEqualToString:@"tauri"] ||
         ![view.URL.host isEqualToString:@"localhost"]) {
-        if (!attempts) return finish(phase, @"Embedded Habits page did not load");
+        if (!attempts) {
+            report(phase, view ? @"Embedded Habits page did not load" : @"No visible Habits WebView");
+            return;
+        }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
-            check(window, phase, attempts - 1);
+            check(phase, attempts - 1);
         });
         return;
     }
 
     NSString *path = [NSBundle.mainBundle pathForResource:@"scenario" ofType:@"js"];
     NSString *script = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    if (!script) return finish(phase, @"Missing simulator scenario");
+    if (!script) {
+        report(phase, @"Missing simulator scenario");
+        return;
+    }
+    report(phase, @"Waiting for the rendered controls");
     [view callAsyncJavaScript:script arguments:@{@"phase": phase} inFrame:nil
                inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
-        if (error) finish(phase, error.description);
-        else finish(phase, [result isEqual:@"passed"] ? @"passed" : @"Unexpected scenario result");
+        if (error) report(phase, error.description);
+        else report(phase, [result isEqual:@"passed"] ? @"passed" : @"Unexpected scenario result");
     }];
 }
 
@@ -46,14 +65,11 @@ int main(void) {
     @autoreleasepool {
         NSString *phase = NSProcessInfo.processInfo.environment[@"HABITS_PHASE"];
         if (![phase isEqual:@"record"] && ![phase isEqual:@"verify"]) return 1;
-        __block id observer;
-        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        observer = [center addObserverForName:UIWindowDidBecomeKeyNotification object:nil
-                                       queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *event) {
-            [NSNotificationCenter.defaultCenter removeObserver:observer];
-            observer = nil;
-            check(event.object, phase, 240);
-        }];
+        report(phase, @"Waiting for the Tauri event loop");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            report(phase, @"Waiting for the embedded page");
+            check(phase, 240);
+        });
         start_app();
     }
     return 0;

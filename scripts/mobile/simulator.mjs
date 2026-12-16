@@ -26,6 +26,7 @@ function bundle(directory, { identifier, productName, version }) {
   mkdirSync(app);
   const info = {
     CFBundleName: productName,
+    LSRequiresIPhoneOS: true,
     CFBundleIdentifier: identifier,
     CFBundleExecutable: productName,
     CFBundlePackageType: "APPL",
@@ -35,6 +36,7 @@ function bundle(directory, { identifier, productName, version }) {
     MinimumOSVersion: "15.0",
     UIDeviceFamily: [1, 2],
     UILaunchScreen: {},
+    UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false },
   };
   run("plutil", ["-convert", "xml1", "-o", join(app, "Info.plist"), "-"], {
     input: JSON.stringify(info),
@@ -101,16 +103,22 @@ async function launch(device, identifier, phase) {
     env: { ...process.env, SIMCTL_CHILD_HABITS_PHASE: phase },
     timeout: 5 * 60_000,
   });
-  const file = join(simulator("get_app_container", device, identifier, "data"), "tmp", phase);
+  const file = join(simulator("get_app_container", device, identifier, "data"), "Documents", phase);
+  let progress;
   for (let attempt = 0; attempt < 240; attempt++) {
     if (existsSync(file)) {
-      assert.equal(readFileSync(file, "utf8"), "passed");
-      console.log(`iOS ${phase} passed`);
-      return;
+      const status = readFileSync(file, "utf8");
+      if (!status.startsWith("Waiting for ")) {
+        assert.equal(status, "passed");
+        console.log(`iOS ${phase} passed`);
+        return;
+      }
+      if (progress !== status) console.log(status);
+      progress = status;
     }
     await wait(500);
   }
-  throw new Error(`iOS ${phase} timed out`);
+  throw new Error(`iOS ${phase} timed out. ${progress ?? "No result from the simulator host"}`);
 }
 
 async function testPhone(app, identifier) {

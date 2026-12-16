@@ -240,3 +240,22 @@ jobs:
       - name: Check completion, history and statistics across an iOS restart
         timeout-minutes: 30
         run: node scripts/mobile/simulator.mjs
+
+      - name: Report simulator crash location
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          reports = Path.home() / "Library/Logs/DiagnosticReports"
+          for path in sorted(reports.glob("Habits-*.ips"))[-2:]:
+              with path.open() as report:
+                  next(report)
+                  data = json.load(report)
+              print(data.get("exception", {}).get("type"), data.get("termination", {}).get("namespace"))
+              for thread in data.get("threads", []):
+                  if thread.get("triggered"):
+                      for frame in thread["frames"][:15]:
+                          print(frame.get("symbol", "Unknown frame"))
+          PY
