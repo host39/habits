@@ -69,11 +69,12 @@ async function checkCalendar(page) {
   const calendar = page.getByRole("heading", { level: 1, name: "Calendar", exact: true });
   const date = page.getByLabel("Select Date", { exact: true });
   await calendar.waitFor();
-  await page
+  const cell = page
     .getByRole("group", { name: /^Activity By Day/ })
     .getByRole("button")
-    .and(page.locator(`[data-date="${day}"]`))
-    .tap();
+    .and(page.locator(`[data-date="${day}"]`));
+  await cell.tap();
+  await cell.and(page.getByRole("button", { pressed: true })).waitFor();
   assert.equal(await date.inputValue(), day, "Expected the tapped Calendar date");
   await page
     .getByRole("button")
