@@ -15,13 +15,15 @@ import {
   type Schedule,
   scheduleAt,
   scheduled,
+  secureId,
   shiftDay,
   streak,
   success,
   undo,
   weeklyCount,
 } from "@web/habits/model";
-import { load, save } from "@web/habits/storage";
+import { createSaveGate } from "@web/habits/save-gate";
+import { load, type SaveResult, save, key as storageKey } from "@web/habits/storage";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -183,11 +185,13 @@ function HabitForm({
   create,
   today,
   editing,
+  notice,
 }: {
   close: () => void;
   create: (habit: Habit) => void;
   today: string;
   editing: Habit | null;
+  notice: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(editing?.name ?? "");
@@ -223,7 +227,7 @@ function HabitForm({
       });
     } else {
       create({
-        id: crypto.randomUUID(),
+        id: secureId(),
         name: name.trim(),
         group,
         schedules: [schedule],
@@ -252,6 +256,11 @@ function HabitForm({
           </button>
         </header>
         <div className="dialog-body">
+          {notice && (
+            <div role="alert" className="error-banner">
+              {notice}
+            </div>
+          )}
           <div className="form-grid">
             <label>
               Name
@@ -507,10 +516,11 @@ function DueRow({
 }
 function initialHabits() {
   try {
-    return { habits: load(), error: "" };
+    return { ...load(), error: "" };
   } catch {
     return {
       habits: [] as Habit[],
+      revision: null as string | null,
       error: "Your saved data could not be read. Changes are disabled to protect it.",
     };
   }
@@ -545,6 +555,13 @@ function toggleHabit(habit: Habit, id: string, day: string, today: string): Habi
   if (habit.id !== id) return habit;
   return done(habit, day) ? undo(habit, day, today) : record(habit, day, today);
 }
+function saveFailure(result: SaveResult): string | undefined {
+  const messages: Partial<Record<SaveResult, string>> = {
+    unavailable: "This Browser Cannot Safely Coordinate Tabs. Habits Are Read-Only Here.",
+    error: "Unable To Save On This Device. Your Changes Were Not Saved.",
+  };
+  return messages[result];
+}
 function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -570,16 +587,63 @@ function HomePage() {
       habit.name.toLowerCase().includes(query.toLowerCase())
   );
   const best = Math.max(0, ...active.map((habit) => streak(habit, today) ?? 0));
-  function update(next: Habit[]) {
-    if (state.error) return;
-    if (!save(next)) {
-      setState((previous) => ({
-        ...previous,
-        error: "Unable to save on this device. Your changes were not saved.",
-      }));
-      return;
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveGate] = useState(createSaveGate);
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key !== storageKey && event.key !== null) return;
+      try {
+        setState({ ...load(), error: "" });
+        setNotice("Changes From Another Tab Were Loaded.");
+      } catch {
+        setState((previous) => ({
+          ...previous,
+          error: "Saved data could not be read. Changes are disabled to protect it.",
+        }));
+      }
     }
-    setState({ habits: next, error: "" });
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  async function update(next: Habit[]): Promise<boolean> {
+    if (state.error) return false;
+    return saveGate(async () => {
+      setSaving(true);
+      try {
+        const result = await save(next, state.revision);
+        const failure = saveFailure(result);
+        if (failure) {
+          setNotice(failure);
+          return false;
+        }
+        try {
+          setState({ ...load(), error: "" });
+        } catch {
+          setState((previous) => ({
+            ...previous,
+            error: "Saved data could not be read. Changes are disabled to protect it.",
+          }));
+          return false;
+        }
+        if (result === "uncertain") {
+          setNotice(
+            "The Save Could Not Be Confirmed. Latest Data Was Reloaded; Please Check It Before Retrying."
+          );
+          return false;
+        }
+        if (result === "conflict") {
+          setNotice(
+            "Habits Changed In Another Tab. The Latest Data Was Loaded; Please Retry Your Change."
+          );
+          return false;
+        }
+        setNotice("");
+        return true;
+      } finally {
+        setSaving(false);
+      }
+    });
   }
   function toggle(id: string, day: string) {
     update(habits.map((habit) => toggleHabit(habit, id, day, today)));
@@ -819,7 +883,9 @@ function HomePage() {
           <Heatmap habits={active} today={today} selected={selectedDay} onDay={setSelectedDay} />
           <div className="day-info">
             <strong>{format(selectedDay)}</strong>
-            <span>{active.filter((habit) => done(habit, selectedDay)).length} Completions</span>
+            <span>
+              {active.reduce((sum, habit) => sum + count(habit, selectedDay), 0)} Completions
+            </span>
           </div>
           {active
             .filter((habit) => !!scheduleAt(habit, selectedDay))
@@ -867,13 +933,13 @@ function HomePage() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                update(
+              onClick={async () => {
+                const saved = await update(
                   habits.map((habit) =>
                     habit.id === current.id ? { ...habit, archived: !habit.archived } : habit
                   )
                 );
-                navigate(current.archived ? "/all" : "/archived");
+                if (saved) navigate(current.archived ? "/all" : "/archived");
               }}
             >
               {current.archived ? "Restore" : "Archive"}
@@ -1002,7 +1068,9 @@ function HomePage() {
           <h2>Recent Completions</h2>
           {current.completions.length ? (
             [...current.completions]
-              .sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at))
+              .sort(
+                (a, b) => b.day.localeCompare(a.day) || b.recordedAt.localeCompare(a.recordedAt)
+              )
               .slice(0, 8)
               .map((event) => (
                 <div className="recent-row" key={event.id}>
@@ -1014,7 +1082,7 @@ function HomePage() {
                       year: "numeric",
                     })}
                   </span>
-                  <span>Done</span>
+                  <span>Recorded {new Date(event.recordedAt).toLocaleString()}</span>
                 </div>
               ))
           ) : (
@@ -1099,139 +1167,163 @@ function HomePage() {
     );
   }
   return (
-    <div className="app" style={{ "--accent": accent } as React.CSSProperties}>
-      <aside className="sidebar">
-        <button type="button" className="brand" onClick={() => openView("/")}>
-          <img src={logo} alt="" />
-          <span>Habits</span>
-        </button>
-        <label className="sidebar-search">
-          <Icon name="search" />
-          <span className="sr-only">Search Habits</span>
-          <input
-            placeholder="Search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              if (path !== "/all") navigate("/all");
-            }}
-          />
-        </label>
-        <nav className="side-nav" aria-label="Main Navigation">
-          <button
-            type="button"
-            className={view === "home" ? "active" : ""}
-            onClick={() => openView("/")}
-          >
-            <Icon name="home" /> Home
+    <div className="app" aria-busy={saving} style={{ "--accent": accent } as React.CSSProperties}>
+      {saving && (
+        <span role="status" className="sr-only">
+          Saving Changes
+        </span>
+      )}
+      <fieldset disabled={saving} className="save-guard">
+        <legend className="sr-only">Habits Controls</legend>
+        <aside className="sidebar">
+          <button type="button" className="brand" onClick={() => openView("/")}>
+            <img src={logo} alt="" />
+            <span>Habits</span>
           </button>
-          <button
-            type="button"
-            className={view === "calendar" ? "active" : ""}
-            onClick={() => openView("/calendar")}
-          >
-            <Icon name="calendar" /> Calendar
-          </button>
-          <p>Groups</p>
-          {groups.map((item, index) => (
+          <label className="sidebar-search">
+            <Icon name="search" />
+            <span className="sr-only">Search Habits</span>
+            <input
+              placeholder="Search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                if (path !== "/all") navigate("/all");
+              }}
+            />
+          </label>
+          <nav className="side-nav" aria-label="Main Navigation">
             <button
               type="button"
-              key={item}
-              onClick={() => {
-                setGroup(item);
-                navigate("/all");
-              }}
+              className={view === "home" ? "active" : ""}
+              onClick={() => openView("/")}
             >
-              <i className={`dot dot-${index}`} />
-              {item}
-              <span>{active.filter((habit) => habit.group === item).length}</span>
+              <Icon name="home" /> Home
+            </button>
+            <button
+              type="button"
+              className={view === "calendar" ? "active" : ""}
+              onClick={() => openView("/calendar")}
+            >
+              <Icon name="calendar" /> Calendar
+            </button>
+            <p>Groups</p>
+            {groups.map((item, index) => (
+              <button
+                type="button"
+                key={item}
+                onClick={() => {
+                  setGroup(item);
+                  navigate("/all");
+                }}
+              >
+                <i className={`dot dot-${index}`} />
+                {item}
+                <span>{active.filter((habit) => habit.group === item).length}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="side-bottom">
+            {menu && (
+              <div className="side-menu">
+                <button type="button" onClick={() => openView("/settings")}>
+                  Settings
+                </button>
+                <button type="button" onClick={() => openView("/archived")}>
+                  Archived
+                </button>
+                <button type="button" disabled>
+                  Help (Unavailable)
+                </button>
+                <button type="button" disabled>
+                  Sign Out (Unavailable)
+                </button>
+              </div>
+            )}
+            <div className="profile">
+              <span className="avatar">H</span>
+              <span>Local Profile</span>
+              <button
+                type="button"
+                aria-label="Open Account Menu"
+                aria-expanded={menu}
+                onClick={() => setMenu(!menu)}
+              >
+                •••
+              </button>
+            </div>
+          </div>
+        </aside>
+        <main className="content">
+          <div className="local-banner">
+            Your Habits Are Stored On This Device. Sync Is Not Connected.
+          </div>
+          {notice && (
+            <div role="status" className="error-banner">
+              {notice}
+            </div>
+          )}
+          {state.error && (
+            <div role="alert" className="error-banner">
+              {state.error}
+            </div>
+          )}
+          {view === "home" && renderHome()}
+          {(view === "all" || view === "archived") && renderAll()}
+          {view === "calendar" && renderCalendar()}
+          {view === "detail" && current && renderDetail(current)}
+          {view === "settings" && renderSettings()}
+        </main>
+        <button
+          type="button"
+          className="primary floating mobile"
+          onClick={() => {
+            setEditing(null);
+            setDialog(true);
+          }}
+        >
+          <Icon name="plus" /> New Habit
+        </button>
+        <nav className="bottom-nav mobile" aria-label="Mobile Navigation">
+          {nav.map(([name, label, target]) => (
+            <button
+              type="button"
+              key={target}
+              className={view === name || (name === "home" && view === "home") ? "active" : ""}
+              onClick={() => openView(target)}
+            >
+              <Icon name={name} />
+              <span>{label}</span>
             </button>
           ))}
         </nav>
-        <div className="side-bottom">
-          {menu && (
-            <div className="side-menu">
-              <button type="button" onClick={() => openView("/settings")}>
-                Settings
-              </button>
-              <button type="button" onClick={() => openView("/archived")}>
-                Archived
-              </button>
-              <button type="button" disabled>
-                Help (Unavailable)
-              </button>
-              <button type="button" disabled>
-                Sign Out (Unavailable)
-              </button>
-            </div>
-          )}
-          <div className="profile">
-            <span className="avatar">H</span>
-            <span>Local Profile</span>
-            <button
-              type="button"
-              aria-label="Open Account Menu"
-              aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              •••
-            </button>
-          </div>
-        </div>
-      </aside>
-      <main className="content">
-        <div className="local-banner">
-          Your Habits Are Stored On This Device. Sync Is Not Connected.
-        </div>
-        {state.error && (
-          <div role="alert" className="error-banner">
-            {state.error}
-          </div>
+        {dialog && (
+          <HabitForm
+            today={today}
+            editing={editing}
+            notice={notice}
+            close={() => setDialog(false)}
+            create={async (habit) => {
+              if (
+                editing &&
+                JSON.stringify(habits.find((item) => item.id === editing.id)) !==
+                  JSON.stringify(editing)
+              ) {
+                setNotice(
+                  "This Habit Changed In Another Tab. Close And Reopen The Editor To Review It."
+                );
+                return;
+              }
+              const saved = await update(
+                editing
+                  ? habits.map((item) => (item.id === habit.id ? habit : item))
+                  : [...habits, habit]
+              );
+              if (saved) setDialog(false);
+            }}
+          />
         )}
-        {view === "home" && renderHome()}
-        {view === "all" || (view === "archived" && renderAll())}
-        {view === "calendar" && renderCalendar()}
-        {view === "detail" && current && renderDetail(current)}
-        {view === "settings" && renderSettings()}
-      </main>
-      <button
-        type="button"
-        className="primary floating mobile"
-        onClick={() => {
-          setEditing(null);
-          setDialog(true);
-        }}
-      >
-        <Icon name="plus" /> New Habit
-      </button>
-      <nav className="bottom-nav mobile" aria-label="Mobile Navigation">
-        {nav.map(([name, label, target]) => (
-          <button
-            type="button"
-            key={target}
-            className={view === name || (name === "home" && view === "home") ? "active" : ""}
-            onClick={() => openView(target)}
-          >
-            <Icon name={name} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav>
-      {dialog && (
-        <HabitForm
-          today={today}
-          editing={editing}
-          close={() => setDialog(false)}
-          create={(habit) => {
-            update(
-              editing
-                ? habits.map((item) => (item.id === habit.id ? habit : item))
-                : [...habits, habit]
-            );
-            setDialog(false);
-          }}
-        />
-      )}
+      </fieldset>
     </div>
   );
 }

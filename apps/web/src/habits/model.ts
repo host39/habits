@@ -1,3 +1,8 @@
+export function secureId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export type Cadence = "daily" | "alternate" | "days" | "weekly";
 export type Group = "Health" | "Mind" | "Home";
 export type Schedule = {
@@ -7,7 +12,7 @@ export type Schedule = {
   target: number;
   perDay: number;
 };
-export type Completion = { id: string; day: string; at: string };
+export type Completion = { id: string; day: string; recordedAt: string };
 export type Habit = {
   id: string;
   name: string;
@@ -116,7 +121,7 @@ export function record(habit: Habit, day: string, today: string): Habit {
     ...habit,
     completions: [
       ...habit.completions,
-      { id: crypto.randomUUID(), day, at: new Date().toISOString() },
+      { id: secureId(), day, recordedAt: new Date().toISOString() },
     ],
   };
 }

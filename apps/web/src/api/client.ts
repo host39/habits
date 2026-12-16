@@ -1,5 +1,6 @@
 import { errorResponseSchema, REQUEST_ID_HEADER } from "@habits/contracts";
 import { API_URL } from "@web/config";
+import { secureId } from "@web/habits/model";
 import { log } from "@web/logging";
 
 type ResponseSchema<T> = {
@@ -27,7 +28,7 @@ async function readError(res: Response): Promise<ApiError> {
 
 export async function apiFetch<T>(path: string, schema?: ResponseSchema<T>): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
-    headers: { [REQUEST_ID_HEADER]: crypto.randomUUID() },
+    headers: { [REQUEST_ID_HEADER]: secureId() },
   });
 
   if (!res.ok) {

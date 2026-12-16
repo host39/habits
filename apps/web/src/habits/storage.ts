@@ -52,24 +52,92 @@ function isHabit(value: unknown): value is Habit {
     return (
       typeof completion.id === "string" &&
       validDate(completion.day) &&
-      typeof completion.at === "string" &&
-      !Number.isNaN(Date.parse(completion.at))
+      typeof completion.recordedAt === "string" &&
+      !Number.isNaN(Date.parse(completion.recordedAt))
     );
   });
 }
-export function load(): Habit[] {
+export const key = storageKey;
+export type Snapshot = { habits: Habit[]; revision: string | null };
+export function load(): Snapshot {
   const raw = localStorage.getItem(storageKey);
-  if (!raw) return [];
+  if (!raw) return { habits: [], revision: raw };
   const value: unknown = JSON.parse(raw);
   if (!Array.isArray(value) || value.length > 1000 || !value.every(isHabit))
     throw new Error("Invalid habit data");
-  return value;
+  return { habits: value, revision: raw };
 }
-export function save(habits: Habit[]): boolean {
+export type SaveResult = "saved" | "conflict" | "unavailable" | "error" | "uncertain";
+/** IndexedDB read-write transactions serialize all writers, including WebViews without Web Locks. */
+function transaction(habits: Habit[], expected: string | null): Promise<SaveResult> {
+  return new Promise((resolve) => {
+    if (!globalThis.indexedDB) {
+      resolve("unavailable");
+      return;
+    }
+    let blocked = false;
+    const open = indexedDB.open("habits.coordination", 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore("lock");
+    };
+    open.onblocked = () => {
+      blocked = true;
+      resolve("unavailable");
+    };
+    open.onerror = () => {
+      blocked = true;
+      resolve("unavailable");
+    };
+    open.onsuccess = () => {
+      const db = open.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
+      let result: SaveResult = "error";
+      let wrote = false;
+      try {
+        const tx = db.transaction("lock", "readwrite");
+        const request = tx.objectStore("lock").get("writer");
+        request.onsuccess = () => {
+          try {
+            if (localStorage.getItem(storageKey) !== expected) result = "conflict";
+            else {
+              localStorage.setItem(storageKey, JSON.stringify(habits));
+              wrote = true;
+              result = "saved";
+            }
+          } catch {
+            result = "error";
+          }
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve(wrote ? "uncertain" : "error");
+        };
+        tx.onabort = () => {
+          db.close();
+          resolve(wrote ? "uncertain" : "error");
+        };
+      } catch {
+        db.close();
+        resolve("unavailable");
+      }
+    };
+  });
+}
+export async function save(habits: Habit[], expected: string | null): Promise<SaveResult> {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(habits));
-    return true;
+    if (navigator.locks)
+      return await navigator.locks.request(storageKey, { mode: "exclusive" }, () =>
+        transaction(habits, expected)
+      );
+    return await transaction(habits, expected);
   } catch {
-    return false;
+    return "error";
   }
 }
