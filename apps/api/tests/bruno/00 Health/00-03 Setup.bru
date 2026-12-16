@@ -1,0 +1,18 @@
+meta {
+  name: 00-03 Setup
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/auth/setup
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.needsSetup: isBoolean
+  res.body.data.methods: isArray
+  res.headers["cache-control"]: eq no-store
+}

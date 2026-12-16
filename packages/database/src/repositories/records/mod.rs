@@ -1,0 +1,222 @@
+//! One account lock covers sequence allocation through commit. Readers cannot
+//! advance past an earlier uncommitted write by another device of that account.
+mod sync;
+
+use async_trait::async_trait;
+use habits_core::records::{Push, RecordRepository};
+use habits_core::{DomainError, DomainResult};
+use serde_json::Value;
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::DbPool;
+
+pub struct PostgresRecords {
+    pool: DbPool,
+}
+
+fn failure(error: sqlx::Error) -> DomainError {
+    DomainError::internal("database.records.query.failed", error)
+}
+
+impl PostgresRecords {
+    pub fn new(pool: DbPool) -> Self {
+        Self { pool }
+    }
+
+    async fn begin(&self, owner: Uuid) -> DomainResult<Transaction<'_, Postgres>> {
+        let mut tx = self.pool.begin().await.map_err(failure)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
+            .bind(owner)
+            .execute(&mut *tx)
+            .await
+            .map_err(failure)?;
+        Ok(tx)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Stored {
+    id: String,
+    seq: i64,
+    updated_at: i64,
+    data: Option<Value>,
+    habit_id: Option<String>,
+}
+
+async fn current(
+    db: &mut PgConnection,
+    owner: Uuid,
+    event: bool,
+    id: &str,
+) -> DomainResult<Option<Stored>> {
+    let query = if event {
+        "SELECT id,seq,updated_at,data,habit_id FROM completions WHERE owner_id=$1 AND id=$2"
+    } else {
+        "SELECT id,seq,updated_at,data,NULL::text AS habit_id FROM habits WHERE owner_id=$1 AND id=$2"
+    };
+    sqlx::query_as(query)
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(db)
+        .await
+        .map_err(failure)
+}
+
+async fn live(db: &mut PgConnection, owner: Uuid, id: &str) -> DomainResult<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM habits WHERE owner_id=$1 AND id=$2 AND data IS NOT NULL)",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .map_err(failure)
+}
+
+/// Delete events as tombstones too, so every device learns about a deleted habit.
+async fn persist(
+    db: &mut PgConnection,
+    owner: Uuid,
+    event: bool,
+    id: &str,
+    data: Option<&Value>,
+    time: i64,
+) -> DomainResult<i64> {
+    if event {
+        let parent = data.and_then(|value| value["habitId"].as_str());
+        return sqlx::query_scalar(
+            "INSERT INTO completions(owner_id,id,habit_id,data,updated_at) VALUES($1,$2,$3,$4,$5)
+             ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,
+                habit_id=COALESCE(EXCLUDED.habit_id,completions.habit_id),data=EXCLUDED.data
+             RETURNING seq",
+        )
+        .bind(owner)
+        .bind(id)
+        .bind(parent)
+        .bind(data)
+        .bind(time)
+        .fetch_one(db)
+        .await
+        .map_err(failure);
+    }
+    if data.is_none() {
+        sqlx::query(
+            "UPDATE completions SET data=NULL,seq=nextval('habit_changes'),updated_at=$3
+             WHERE owner_id=$1 AND habit_id=$2 AND data IS NOT NULL",
+        )
+        .bind(owner)
+        .bind(id)
+        .bind(time)
+        .execute(&mut *db)
+        .await
+        .map_err(failure)?;
+    }
+    sqlx::query_scalar(
+        "INSERT INTO habits(owner_id,id,data,updated_at) VALUES($1,$2,$3,$4)
+         ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,data=EXCLUDED.data
+         RETURNING seq")
+        .bind(owner).bind(id).bind(data).bind(time).fetch_one(db).await.map_err(failure)
+}
+
+#[async_trait]
+impl RecordRepository for PostgresRecords {
+    async fn get(&self, owner: Uuid, id: &str) -> DomainResult<Value> {
+        sqlx::query_scalar(
+            "SELECT data FROM habits WHERE owner_id=$1 AND id=$2 AND data IS NOT NULL",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(failure)?
+        .ok_or_else(|| DomainError::not_found("Habit", id))
+    }
+
+    async fn list(
+        &self,
+        owner: Uuid,
+        parent: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> DomainResult<(Vec<Value>, u64)> {
+        let (items, total): (Vec<Value>, i64) = if let Some(id) = parent {
+            let items=sqlx::query_scalar(
+                "SELECT data FROM completions WHERE owner_id=$1 AND habit_id=$2 AND data IS NOT NULL
+                 ORDER BY data->>'day',id LIMIT $3 OFFSET $4")
+                 .bind(owner).bind(id).bind(i64::from(limit)).bind(i64::from(offset));
+            let count=sqlx::query_scalar(
+                "SELECT (SELECT count(*) FROM completions WHERE owner_id=$1 AND habit_id=$2 AND data IS NOT NULL)
+                 FROM habits WHERE owner_id=$1 AND id=$2 AND data IS NOT NULL").bind(owner).bind(id);
+            let (rows, count) = tokio::try_join!(
+                items.fetch_all(&self.pool),
+                count.fetch_optional(&self.pool)
+            )
+            .map_err(failure)?;
+            (
+                rows,
+                count.ok_or_else(|| DomainError::not_found("Habit", id))?,
+            )
+        } else {
+            let items=sqlx::query_scalar(
+                "SELECT data FROM habits WHERE owner_id=$1 AND data IS NOT NULL ORDER BY id LIMIT $2 OFFSET $3")
+                .bind(owner).bind(i64::from(limit)).bind(i64::from(offset));
+            let count = sqlx::query_scalar(
+                "SELECT count(*) FROM habits WHERE owner_id=$1 AND data IS NOT NULL",
+            )
+            .bind(owner);
+            tokio::try_join!(items.fetch_all(&self.pool), count.fetch_one(&self.pool))
+                .map_err(failure)?
+        };
+        Ok((items, total as u64))
+    }
+
+    async fn write(
+        &self,
+        owner: Uuid,
+        parent: Option<&str>,
+        id: &str,
+        data: Option<&Value>,
+        create: bool,
+    ) -> DomainResult<()> {
+        let mut tx = self.begin(owner).await?;
+        let event = parent.is_some();
+        if let Some(habit) = parent
+            && !live(&mut tx, owner, habit).await?
+        {
+            return Err(DomainError::not_found("Habit", habit));
+        }
+        let stored = current(&mut tx, owner, event, id).await?;
+        if create {
+            if let Some(row) = stored {
+                if event && row.data.as_ref() == data {
+                    return Ok(());
+                }
+                return Err(DomainError::business_rule(
+                    "Record ID already used.",
+                    "DUPLICATE_ID",
+                ));
+            }
+        } else if !stored.is_some_and(|row| row.data.is_some() && row.habit_id.as_deref() == parent)
+        {
+            return Err(DomainError::not_found(
+                if event { "Completion" } else { "Habit" },
+                id,
+            ));
+        }
+        let time: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(failure)?;
+        persist(&mut tx, owner, event, id, data, time).await?;
+        tx.commit().await.map_err(failure)
+    }
+
+    async fn sync(&self, owner: Uuid, cursor: i64, push: Vec<Push>) -> DomainResult<Value> {
+        let mut tx = self.begin(owner).await?;
+        let result = sync::exchange(&mut tx, owner, cursor, push).await?;
+        tx.commit().await.map_err(failure)?;
+        Ok(result)
+    }
+}

@@ -6,7 +6,7 @@ use sqlx::PgPool;
 /// Connection pool shared by repositories.
 pub type DbPool = PgPool;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct DbConfig {
     pub host: String,
     pub port: u16,
@@ -29,8 +29,20 @@ pub enum DbSsl {
 }
 
 /// Credentials for the `readonly` role that `migrate` creates and grants.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct ReadonlyConfig {
     pub username: String,
     pub password: String,
+}
+
+impl std::fmt::Debug for DbConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DbConfig").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for ReadonlyConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadonlyConfig").finish_non_exhaustive()
+    }
 }

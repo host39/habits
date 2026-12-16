@@ -1,6 +1,6 @@
 # AWS Lambda Deployment (Optional)
 
-This template ships an optional Lambda entrypoint for serverless API deployment. The default workflow uses the long-running `server` binary (see [deployment-container.md](./deployment-container.md)).
+Habits ships an optional Lambda entrypoint for serverless API deployment. The default workflow uses the long-running `server` binary (see [deployment-container.md](./deployment-container.md)).
 
 ## When to Use Lambda
 
@@ -29,11 +29,16 @@ Use the same variables as the local API. See [env.md](./env.md).
 
 | Variable | Lambda note |
 | --- | --- |
-| `ENVIRONMENT=production` | Turns database SSL on and requires `AUTH_DISABLED=false` |
+| `ENVIRONMENT=production` | Enables database TLS by default |
 | `DB_*` | Point at your RDS / Aurora / external Postgres; set `DB_SSL_ROOT_CERT` to the provider's CA bundle when it is not in the Mozilla roots |
+| `AUTH_NAME_KEY`, `AUTH_SETUP_TOKEN`, `AUTH_OPAQUE_SETUP` | Required for RSAuth OPAQUE sign-in and identical across instances |
 | `LOG_LEVEL` | Use `info` or `warn` in production; logs are JSON |
 
-Inject `DB_PASSWORD` from Secrets Manager or SSM through your deploy tooling; the template does not read AWS secret stores itself.
+Inject the database password and RSAuth secrets from Secrets Manager or SSM through the deployment tooling.
+
+## Session Cleanup
+
+The container server purges expired RSAuth sessions and OPAQUE state hourly. A Lambda-only installation needs a separate scheduled job. Use an hourly EventBridge schedule for an operator-managed worker that loads the same RSAuth configuration and database, calls `auth.service().purge().await` once, and closes the pool. Monitor failures without logging session data.
 
 ## Connection Pooling
 
@@ -44,7 +49,7 @@ A warm Lambda container reuses the pool created in `ApiContext::create()` (`DB_P
 
 ## Migrations
 
-Run the `migrate` binary as a separate step before deploying new code (a CI job with network access to the database, a one-off container task, or a small Lambda that wraps `habits_database::operations::migrate::run`). See [ADR-002](./adr/002-database-migrations-and-seed.md).
+Run the `migrate` binary as a separate step before deploying new code (a CI job with network access to the database, a one-off container task, or a small Lambda that wraps `habits_database::operations::migrate::run`). It applies the RSAuth schema before the Habits schema. See [ADR-002](./adr/002-database-migrations-and-seed.md).
 
 ## API Gateway
 
@@ -52,7 +57,11 @@ Expose the function through an HTTP API or REST API:
 
 | Route | Purpose |
 | --- | --- |
+| `GET /api` | API info |
+| `GET /doc` | OpenAPI JSON |
+| `/api/auth/*`, `/api/admin/*` | RSAuth account operations |
+| `/api/v1/*` | Protected habit, completion and sync operations |
 | `GET /health` | Liveness probe |
 | `GET /health/ready` | Readiness probe (checks Postgres) |
 
-Map stage paths to the integration. No path prefix is required unless API Gateway adds one.
+Preserve these paths in the integration and forward bearer authorization. The handler reads the client IP from API Gateway request metadata for RSAuth rate limiting.

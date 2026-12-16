@@ -2,7 +2,10 @@
 
 pub mod docs;
 pub mod health;
+pub mod records;
+pub mod web;
 
+use habits_middleware::{RsAuth, not_found};
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
@@ -10,7 +13,93 @@ use crate::config::AppState;
 use crate::routes::docs::ApiDoc;
 
 /// Every documented route, collected into one router plus the OpenAPI document.
-pub fn router() -> OpenApiRouter<AppState> {
-    // utoipa fills `info.license` from the workspace `license` in Cargo.toml.
-    OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router())
+pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
+    let protected = records::router().fallback(not_found).layer(auth.guard());
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(health::router())
+        .nest("/api", auth.router())
+        .nest("/api/v1", protected)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
+    use axum::http::{Method, Request, StatusCode};
+    use habits_middleware::REQUEST_ID_HEADER;
+    use rsauth::ClientInfo;
+    use rsauth::testing::FakeOpaque;
+    use serde_json::json;
+
+    use crate::helpers::testing::{SETUP_TOKEN, app, auth, config, get, send};
+    use crate::{AppDependencies, create_app};
+
+    #[tokio::test]
+    async fn setup_is_public_and_password_only() {
+        let response = get(app().await, "/api/auth/setup").await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.body["data"]["needsSetup"], true);
+        assert_eq!(response.body["data"]["methods"], json!(["password"]));
+        assert_eq!(response.body["data"]["registration"], "off");
+    }
+
+    #[tokio::test]
+    async fn account_and_habit_routes_require_a_session() {
+        let app = app().await;
+        for path in ["/api/auth/me", "/api/admin/users", "/api/v1/habits"] {
+            let response = get(app.clone(), path).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{path}");
+            assert_eq!(response.headers[WWW_AUTHENTICATE], "Bearer");
+            assert_eq!(response.body["code"], "UNAUTHORIZED");
+            assert_eq!(
+                response.body["requestId"],
+                response.headers[REQUEST_ID_HEADER]
+                    .to_str()
+                    .expect("request id")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn logout_revokes_access_immediately() {
+        let auth = auth().await;
+        let opaque = auth.opaque().expect("password provider");
+        let registration = opaque
+            .register_start("test_user", &FakeOpaque::request())
+            .await
+            .expect("registration");
+        let signed = opaque
+            .register_finish(
+                registration.token.expose(),
+                "Test User",
+                Some(SETUP_TOKEN),
+                &FakeOpaque::upload("test passphrase"),
+                &ClientInfo::default(),
+            )
+            .await
+            .expect("first administrator");
+
+        let config = config();
+        let db = habits_database::create_pool(&config.db);
+        let app = create_app(AppDependencies { config, db, auth });
+        let request = |method, path: &'static str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(AUTHORIZATION, format!("Bearer {}", signed.token.expose()))
+                .body(Body::empty())
+                .expect("request")
+        };
+        let protected = || request(Method::GET, "/api/v1/missing");
+        assert_eq!(
+            send(app.clone(), protected()).await.status,
+            StatusCode::NOT_FOUND
+        );
+        let logout = send(app.clone(), request(Method::POST, "/api/auth/logout")).await;
+        assert_eq!(logout.status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            send(app, protected()).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }

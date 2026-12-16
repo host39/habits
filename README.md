@@ -6,7 +6,7 @@
 
 # Habits
 
-[![Status](https://img.shields.io/badge/status-frontend%20MVP-47735c)](https://github.com/host39/habits/issues)
+[![Status](https://img.shields.io/badge/status-in%20development-47735c)](https://github.com/host39/habits/issues)
 
 </div>
 
@@ -16,7 +16,7 @@ Habits tracks daily routines, selected weekdays, repeating intervals and flexibl
 
 ## Status
 
-The frontend stores habits and settings on this device. Use Settings to download completion events as CSV or a profile as JSON before clearing site data. Reminders appear while Habits is open. Account sync, Taskies and Milestones remain on the [roadmap](docs/roadmap.md).
+The standalone web and native apps store habits and settings on the device. Use Settings to download completion events as CSV or a profile as JSON before clearing site data. Reminders appear while Habits is open. The hosted web app uses RSAuth sign-in and stores account records in PostgreSQL. See the [roadmap](docs/roadmap.md) for Taskies and Milestones integrations.
 
 ---
 
@@ -40,18 +40,22 @@ Started from [Rust Initialization](https://github.com/host39/template-rust-init)
 
 ---
 
+## Self-Hosting
+
+The [Docker Compose guide](docs/deployment-container.md) covers installation, first administrator setup, upgrades, backup and restore.
+
 ## Quick Start
 
-Run the frontend with Node.js 22 and pnpm 10.
+Run the standalone frontend with Node.js 22 and pnpm 10.
 
 ```bash
 pnpm install --frozen-lockfile
 make dev-web
 ```
 
-Open <http://localhost:4000> and choose **New Habit**. The frontend runs independently of Postgres and the starter API.
+Open <http://localhost:4000> and choose **New Habit**. The frontend runs independently of Postgres and the API.
 
-For the separate development stack, use `make setup` and `make dev`. The API serves OpenAPI at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
+For the separate development stack, use `make setup` and `make dev`. API info is at <http://localhost:3000/api> and OpenAPI JSON is at <http://localhost:3000/doc>.
 
 ---
 
@@ -62,11 +66,11 @@ For the separate development stack, use `make setup` and `make dev`. The API ser
 | `make install` | Install pnpm and Cargo dependencies |
 | `make update` | Update dependencies within semver ranges |
 | `make update-latest` | Update pnpm dependencies to latest stable; bump Cargo versions in `Cargo.toml` by hand |
-| `make setup` | Install, copy env, start DB, migrate, seed |
+| `make setup` | Install, generate local env and auth secrets, start DB, migrate, seed |
 | `make dev` | Start Postgres, then run API + web in parallel |
 | `make dev-api` | Start Postgres, then run the API only |
 | `make dev-web` | Run the web dev server only |
-| `make migrate` | Apply migrations + readonly grants |
+| `make migrate` | Apply RSAuth and Habits migrations, then readonly grants |
 | `make seed` | Apply local SQL seed files |
 | `make migrations` | Scaffold a migration pair (`name=create_widgets`) |
 | `make contracts` | Regenerate TypeScript bindings from the Rust contracts |
@@ -103,7 +107,7 @@ After `make update` or `make update-latest`, run `make check` to catch breaking 
 | `packages/native` | `habits-native` | Shared Rust for the Tauri shells; root of their own Cargo workspace ([README](./packages/native/README.md)) |
 | `packages/core` | `habits-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `habits-database` | Postgres pool, env, migrations, seed, sqlx repositories |
-| `packages/middleware` | `habits-middleware` | CORS, auth guard (real authentication: rsauth, [ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
+| `packages/middleware` | `habits-middleware` | CORS, RSAuth integration, error handler, request ID and request logger |
 | `packages/logger` | `habits-logger` | tracing subscriber (readable locally, JSON elsewhere) |
 | `packages/contracts` | `habits-contracts` + `@habits/contracts` | Shared DTOs: OpenAPI schemas, TypeScript bindings, Zod schemas |
 
@@ -111,7 +115,7 @@ After `make update` or `make update-latest`, run `make check` to catch breaking 
 
 ## Environment Variables
 
-See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `apps/api/.env.sample` to `apps/api/.env.local` and `apps/web/.env.example` to `apps/web/.env.local`.
+See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates the required auth secrets when creating `apps/api/.env.local` and copies `apps/web/.env.example` to `apps/web/.env.local` if missing.
 
 ---
 
@@ -121,9 +125,9 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
 - **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)
 - **Migrations and seed**: [docs/adr/002-database-migrations-and-seed.md](./docs/adr/002-database-migrations-and-seed.md)
-- **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (use rsauth, never hand-rolled auth)
+- **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (RSAuth OPAQUE)
 - **Environment variables**: [docs/env.md](./docs/env.md)
-- **OpenAPI / Swagger**: [docs/openapi.md](./docs/openapi.md)
+- **OpenAPI and API Routes**: [docs/openapi.md](./docs/openapi.md)
 - **Deployment**: [container](./docs/deployment-container.md) or [AWS Lambda](./docs/deployment-lambda.md)
 - **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/host39/template-rust-init/blob/main/docs/template/README.md)
 - **Claude Code**: [CLAUDE.md](./CLAUDE.md)

@@ -1,120 +1,117 @@
-//! Authentication guard backed by the core `TokenVerifier` port.
-//!
-//! Wire it with `axum::middleware::from_fn_with_state(verifier, auth)`. Paths in [`PUBLIC_PATHS`]
-//! skip verification; every other request must pass the verifier or gets a `401`.
-//!
-//! Projects that need real authentication use rsauth's router and guard in place of this module,
-//! with one adapter here for the caller and error mapping (`docs/adr/005-authentication-with-rsauth.md`).
+//! RSAuth configuration and the verified identity passed to Habits handlers.
 
-use std::sync::Arc;
+use std::collections::HashMap;
 
-use axum::Json;
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::http::header::AUTHORIZATION;
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
-use habits_contracts::ErrorResponse;
-use habits_core::TokenVerifier;
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+pub use rsauth::opaque::generate_setup;
+use rsauth::{AuthConfig, AuthError, AuthMethod, AuthUser, ConfigError};
+pub use rsauth::{HttpError as AuthRejection, RsAuth};
+use uuid::Uuid;
 
-use crate::request_id;
+use crate::HttpError;
 
-/// Routes that never require a token.
-pub const PUBLIC_PATHS: [&str; 5] = ["/", "/health", "/health/ready", "/doc", "/ui"];
-
-/// The verified caller, available to handlers as `Extension<UserId>`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UserId(pub String);
-
-pub async fn auth(
-    State(verifier): State<Arc<dyn TokenVerifier>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    if PUBLIC_PATHS.contains(&request.uri().path()) {
-        return next.run(request).await;
+pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigError> {
+    let config = AuthConfig::parse(env)?;
+    let mut fields = Vec::new();
+    // Without a configured token RSAuth generates one and writes it to the startup log.
+    if config.setup_token().is_none() {
+        fields.push("AUTH_SETUP_TOKEN");
     }
+    if config.names().is_none() {
+        fields.push("AUTH_NAME_KEY");
+    }
+    if config.methods() != [AuthMethod::Password] {
+        fields.push("AUTH_METHODS");
+    }
+    if config.mfa().is_some() {
+        fields.push("AUTH_MFA");
+    }
+    if config.vault() {
+        fields.push("AUTH_VAULT");
+    }
+    if fields.is_empty() {
+        Ok(config)
+    } else {
+        Err(ConfigError { fields })
+    }
+}
 
-    let header = request
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
+impl From<AuthError> for HttpError {
+    fn from(error: AuthError) -> Self {
+        Self::Auth(Box::new(error.into()))
+    }
+}
 
-    match verifier.verify(header.as_deref()).await {
-        Ok(principal) => {
-            request.extensions_mut().insert(UserId(principal.user_id));
-            next.run(request).await
-        }
-        Err(error) => {
-            tracing::warn!(
-                path = request.uri().path(),
-                reason = %error,
-                request_id = request_id::current().as_deref(),
-                "middleware.auth.rejected"
-            );
-            let body = ErrorResponse {
-                request_id: request_id::current(),
-                ..ErrorResponse::new("Unauthorized", "UNAUTHORIZED")
-            };
-            (StatusCode::UNAUTHORIZED, Json(body)).into_response()
-        }
+/// Account identity reloaded by the RSAuth guard for this request.
+#[derive(Debug)]
+pub struct Actor {
+    pub id: Uuid,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Actor {
+    type Rejection = HttpError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state)
+            .await
+            .map_err(|error| HttpError::Auth(Box::new(error)))?;
+        Ok(Self {
+            id: user.user_id.as_uuid(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::Router;
-    use axum::body::Body;
-    use axum::routing::get;
-    use habits_core::{NoopTokenVerifier, RejectingTokenVerifier};
-    use tower::ServiceExt;
-
     use super::*;
 
-    fn app(verifier: Arc<dyn TokenVerifier>) -> Router {
-        Router::new()
-            .route("/health", get(|| async { "ok" }))
-            .route(
-                "/private",
-                get(|axum::Extension(user): axum::Extension<UserId>| async move { user.0 }),
-            )
-            .layer(axum::middleware::from_fn_with_state(verifier, auth))
+    use axum::http::{StatusCode, header::WWW_AUTHENTICATE};
+    use axum::response::IntoResponse;
+    use rsauth::{Principal, Role, SessionId, UserId, Username};
+
+    #[test]
+    fn requires_secrets_and_rejects_the_vault() {
+        let mut env = HashMap::from([("AUTH_OPAQUE_SETUP".to_owned(), generate_setup())]);
+        let error = auth_config(&env).expect_err("missing setup token and name key");
+        assert_eq!(error.fields, ["AUTH_SETUP_TOKEN", "AUTH_NAME_KEY"]);
+        env.insert("AUTH_SETUP_TOKEN".into(), "test-only-setup-token".into());
+        env.insert("AUTH_NAME_KEY".into(), rsauth::base64url::encode(&[7; 32]));
+        auth_config(&env).expect("valid password configuration");
+        env.insert("AUTH_VAULT".into(), "true".into());
+        assert_eq!(
+            auth_config(&env).expect_err("vault disabled").fields,
+            ["AUTH_VAULT"]
+        );
     }
 
-    async fn status(verifier: Arc<dyn TokenVerifier>, uri: &str) -> StatusCode {
-        let request = Request::builder()
-            .uri(uri)
-            .body(Body::empty())
-            .expect("request");
-        app(verifier)
-            .oneshot(request)
+    #[tokio::test]
+    async fn extracts_only_the_guarded_account() {
+        let (mut parts, _) = axum::http::Request::new(()).into_parts();
+        let rejection = Actor::from_request_parts(&mut parts, &())
             .await
-            .expect("response")
-            .status()
+            .expect_err("guard required");
+        assert_eq!(
+            rejection.into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        let id = UserId::generate();
+        parts.extensions.insert(AuthUser::new(Principal::new(
+            id,
+            Username::new("test_user").expect("username"),
+            Role::User,
+            SessionId::generate(),
+        )));
+        let actor = Actor::from_request_parts(&mut parts, &())
+            .await
+            .expect("actor");
+        assert_eq!(actor.id, id.as_uuid());
     }
 
-    #[tokio::test]
-    async fn public_paths_skip_the_verifier() {
-        assert_eq!(
-            status(Arc::new(RejectingTokenVerifier), "/health").await,
-            StatusCode::OK
-        );
-    }
-
-    #[tokio::test]
-    async fn rejects_when_the_verifier_fails() {
-        assert_eq!(
-            status(Arc::new(RejectingTokenVerifier), "/private").await,
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[tokio::test]
-    async fn passes_the_user_to_handlers() {
-        assert_eq!(
-            status(Arc::new(NoopTokenVerifier), "/private").await,
-            StatusCode::OK
-        );
+    #[test]
+    fn preserves_the_provider_challenge() {
+        let response = HttpError::from(AuthError::Unauthorized).into_response();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[WWW_AUTHENTICATE], "Bearer");
     }
 }

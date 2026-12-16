@@ -17,7 +17,38 @@ pub struct TableDoc {
     pub omitted_columns: &'static [OmittedColumn],
 }
 
-pub const SCHEMA_OVERVIEW: &str =
-    "Register tables in SCHEMA_TABLES as domains are added so readonly grants stay in sync.";
+pub const SCHEMA_OVERVIEW: &str = "Account-owned schedules and completion history.";
 
-pub const SCHEMA_TABLES: &[TableDoc] = &[];
+const OWNER: OmittedColumn = OmittedColumn {
+    name: "owner_id",
+    reason: "Account identity",
+};
+const ID: OmittedColumn = OmittedColumn {
+    name: "id",
+    reason: "Private client identifier",
+};
+const DATA: OmittedColumn = OmittedColumn {
+    name: "data",
+    reason: "Private account content",
+};
+
+pub const SCHEMA_TABLES: &[TableDoc] = &[
+    TableDoc {
+        name: "habits",
+        summary: "Recurring habits and schedule revisions",
+        omitted_columns: &[OWNER, ID, DATA],
+    },
+    TableDoc {
+        name: "completions",
+        summary: "Dated completion events",
+        omitted_columns: &[
+            OWNER,
+            ID,
+            DATA,
+            OmittedColumn {
+                name: "habit_id",
+                reason: "Private habit identifier",
+            },
+        ],
+    },
+];

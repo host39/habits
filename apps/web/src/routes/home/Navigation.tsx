@@ -1,4 +1,5 @@
 import logo from "@web/assets/images/habits-icon.svg";
+import type { Account } from "@web/auth/AccountGate";
 import type { Habit } from "@web/habits/model";
 import { initials } from "@web/habits/preferences";
 import { groups } from "@web/routes/home/display";
@@ -15,6 +16,7 @@ export function Navigation({
   view,
   active,
   name,
+  account,
   query,
   group,
   go,
@@ -25,6 +27,7 @@ export function Navigation({
   view: string;
   active: Habit[];
   name: string;
+  account: Account;
   group: string;
   query: string;
   go: (target: string, group?: string) => void;
@@ -32,6 +35,7 @@ export function Navigation({
   help: () => void;
   phone: boolean;
 }) {
+  const displayName = account?.displayName ?? name;
   const [menu, setMenu] = useState(false);
   const profile = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -131,8 +135,10 @@ export function Navigation({
         ))}
       </nav>
       <div ref={profile} className="profile">
-        <span className="avatar">{initials(name)}</span>
-        <span title={name}>{name || "Local Profile"}</span>
+        <span className="avatar" aria-hidden="true">
+          {initials(displayName)}
+        </span>
+        <span title={displayName}>{displayName || "Local Profile"}</span>
         <button
           className="plain"
           type="button"
@@ -172,9 +178,11 @@ export function Navigation({
             <button className="plain" type="button" onClick={() => visit("/archived")}>
               Archived
             </button>
-            <button className="plain" type="button" disabled title="Using A Local Profile">
-              Sign Out
-            </button>
+            {account && (
+              <button className="plain" type="button" onClick={account.signOut}>
+                Sign Out
+              </button>
+            )}
           </div>
         )}
       </div>

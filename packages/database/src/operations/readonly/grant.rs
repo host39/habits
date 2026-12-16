@@ -79,7 +79,7 @@ pub fn statements(
     statements.extend(table_grants);
     statements.extend([
         format!("GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO {role};"),
-        format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {role};"),
+        format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM {role};"),
         format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO {role};"),
         format!("ALTER ROLE {role} SET default_transaction_read_only = on;"),
         format!("ALTER ROLE {role} SET statement_timeout = '{READONLY_STATEMENT_TIMEOUT}';"),

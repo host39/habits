@@ -1,0 +1,252 @@
+import type { SignInResponse } from "@rsauth/contracts";
+import logo from "@web/assets/images/habits-icon.svg";
+import type { Account, AccountProps } from "@web/auth/AccountGate";
+import { AccountError, current, needsSetup, request, signIn, signOut } from "@web/auth/client";
+import { PageTitle } from "@web/components/Layout/PageTitle";
+import { type SubmitEvent, useEffect, useState } from "react";
+import "@web/assets/styles/auth.css";
+
+type Screen =
+  | { page: "loading" | "insecure" | "unavailable" | "leaving" }
+  | { page: "retry"; retry: () => void }
+  | { page: "form"; setup: boolean; message?: string }
+  | { page: "active"; account: NonNullable<Account>; verify: (signal: AbortSignal) => void };
+
+function Credentials({
+  setup,
+  message,
+  open,
+  refresh,
+}: {
+  setup: boolean;
+  message?: string;
+  open: (session: SignInResponse) => void;
+  refresh: () => void;
+}) {
+  const [error, setError] = useState(message);
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = window.setTimeout(() => setWait(0), wait * 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || wait) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError(undefined);
+    setShow(false);
+    try {
+      open(await signIn(fields, setup));
+    } catch (failure) {
+      const issue =
+        failure instanceof AccountError
+          ? failure
+          : new AccountError("Could not sign in. Check your connection and try again.");
+      if (issue.code === "REGISTRATION_CLOSED") return refresh();
+      setWait(issue.wait ?? 0);
+      setError(issue.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form method="post" onSubmit={submit} className="stack">
+      {setup && <p>Use your server’s setup token to create the first administrator.</p>}
+      <label>
+        Username
+        <input
+          name="username"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          maxLength={32}
+          readOnly={busy}
+        />
+      </label>
+      {setup && (
+        <>
+          <label>
+            Display Name
+            <input name="displayName" autoComplete="name" required maxLength={80} readOnly={busy} />
+          </label>
+          <label>
+            Setup Token
+            <input type="password" name="setupToken" autoComplete="off" required readOnly={busy} />
+          </label>
+        </>
+      )}
+      <div>
+        <label htmlFor="password">Password</label>
+        <div className="password-field">
+          <input
+            type={show ? "text" : "password"}
+            name="password"
+            id="password"
+            autoComplete={setup ? "new-password" : "current-password"}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            maxLength={256}
+            readOnly={busy}
+            aria-describedby={setup ? "password-hint" : undefined}
+          />
+          <button
+            type="button"
+            className="plain"
+            aria-controls="password"
+            aria-label={show ? "Hide Password" : "Show Password"}
+            onClick={() => setShow(!show)}
+            disabled={busy}
+          >
+            {show ? "Hide" : "Show"}
+          </button>
+        </div>
+        {setup && <small id="password-hint">Use at least 12 characters.</small>}
+      </div>
+      {error && (
+        <div role="alert" className="error-banner">
+          {error}
+        </div>
+      )}
+      <button type="submit" className="primary" disabled={busy || wait > 0}>
+        {busy ? "Please Wait…" : setup ? "Create Administrator" : "Sign In"}
+      </button>
+    </form>
+  );
+}
+
+export default function Hosted({ children }: AccountProps) {
+  const [screen, setScreen] = useState<Screen>({
+    page: window.isSecureContext ? "loading" : "insecure",
+  });
+  useEffect(() => {
+    if (screen.page !== "loading") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    needsSetup(signal).then(
+      (setup) => {
+        if (!signal.aborted) setScreen({ page: "form", setup });
+      },
+      () => {
+        if (!signal.aborted) setScreen({ page: "unavailable" });
+      }
+    );
+    return () => controller.abort();
+  }, [screen]);
+
+  useEffect(() => {
+    if (screen.page !== "active") return;
+    const { verify } = screen;
+    let check: AbortController | undefined;
+    function resume() {
+      check?.abort();
+      if (document.visibilityState === "visible") {
+        check = new AbortController();
+        verify(check.signal);
+      }
+    }
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      check?.abort();
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [screen]);
+
+  function open({ user, token }: SignInResponse) {
+    const lifetime = new AbortController();
+    function expire() {
+      if (lifetime.signal.aborted) return;
+      lifetime.abort();
+      setScreen({
+        page: "form",
+        setup: false,
+        message: "Could not verify your session. Please sign in again.",
+      });
+    }
+    async function leave() {
+      lifetime.abort();
+      setScreen({ page: "leaving" });
+      try {
+        await signOut(token);
+        setScreen({ page: "form", setup: false });
+      } catch {
+        setScreen({ page: "retry", retry: leave });
+      }
+    }
+    setScreen({
+      page: "active",
+      async verify(signal) {
+        try {
+          const profile = await current(token, signal);
+          if (profile.id !== user.id || profile.disabled || profile.pending) expire();
+        } catch {
+          if (!signal.aborted) expire();
+        }
+      },
+      account: {
+        id: user.id,
+        displayName: user.displayName,
+        username: user.username,
+        signOut: leave,
+        async request(path, init) {
+          const signal = init?.signal
+            ? AbortSignal.any([lifetime.signal, init.signal])
+            : lifetime.signal;
+          const response = await request(path, { ...init, signal }, token);
+          if (response.status === 401) expire();
+          return response;
+        },
+      },
+    });
+  }
+
+  if (screen.page === "active") return children(screen.account);
+  const setup = screen.page === "form" && screen.setup;
+  const leaving = screen.page === "leaving" || screen.page === "retry";
+  const title = leaving ? "Sign Out" : setup ? "Set Up Habits" : "Sign In";
+  function refresh() {
+    setScreen({ page: "loading" });
+  }
+  return (
+    <main className="app account-page" data-theme="Match System" data-accent="Sage">
+      <PageTitle page={title} />
+      <div className="card stack">
+        <div className="brand">
+          <img src={logo} alt="" />
+          Habits
+        </div>
+        <h1>{title}</h1>
+        {screen.page === "form" && (
+          <Credentials setup={setup} message={screen.message} open={open} refresh={refresh} />
+        )}
+        {screen.page === "insecure" && (
+          <p role="alert">Open Habits over HTTPS or on localhost to sign in securely.</p>
+        )}
+        {screen.page === "loading" && <p role="status">Checking account setup…</p>}
+        {screen.page === "leaving" && <p role="status">Signing out…</p>}
+        {screen.page === "unavailable" && (
+          <>
+            <p role="alert">Could not check account setup. Please try again.</p>
+            <button type="button" className="primary" onClick={refresh}>
+              Try Again
+            </button>
+          </>
+        )}
+        {screen.page === "retry" && (
+          <>
+            <p role="alert">Could not confirm sign-out. Check your connection and try again.</p>
+            <button type="button" className="primary" onClick={screen.retry}>
+              Retry Sign Out
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

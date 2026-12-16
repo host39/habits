@@ -5,14 +5,16 @@
 
 pub mod seed;
 
-use sqlx::migrate::{MigrateError, Migrator};
+use habits_core::BoxError;
+use sqlx::migrate::Migrator;
 
 use crate::types::DbPool;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// Applies pending migrations and returns how many the binary embeds in total.
-pub async fn run(pool: &DbPool) -> Result<usize, MigrateError> {
+pub async fn run(pool: &DbPool) -> Result<usize, BoxError> {
+    rsauth::migrate(pool).await?;
     MIGRATOR.run(pool).await?;
     Ok(MIGRATOR.iter().count())
 }

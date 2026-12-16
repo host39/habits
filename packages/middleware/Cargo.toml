@@ -8,9 +8,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+url = { workspace = true }
 axum = { workspace = true }
 habits-contracts = { workspace = true }
 habits-core = { workspace = true }
+rsauth = { workspace = true, features = ["postgres", "axum", "password"] }
 serde = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true, features = ["cors"] }

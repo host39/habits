@@ -9,8 +9,15 @@
 
 pub mod envelopes;
 pub mod error;
+pub mod habits;
 pub mod health;
+pub mod sync;
 
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
+pub use crate::habits::{Cadence, Completion, Group, Habit, Link, LinkApp, Schedule};
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
+pub use crate::sync::{
+    AcceptedChange, PushChange, RecordData, RecordKind, RecordVersion, RejectedChange, SyncRecord,
+    SyncRequest, SyncResponse,
+};

@@ -1,0 +1,62 @@
+name: habits-hosted
+
+x-database: &database
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: habits
+  DB_USER: habits
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+  # Only for the unpublished Postgres service on this Compose network.
+  DB_SSL: "false"
+
+x-habits: &habits
+  image: habits:local
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: mirror.gcr.io/library/postgres:18.1@sha256:1090bc3a8ccfb0b55f78a494d76f8d603434f7e4553543d6e807bc7bd6bbd17f
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: habits
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./scripts/init-hosted.sql:/docker-entrypoint-initdb.d/01-habits.sql:ro
+    healthcheck:
+      # The temporary server during first-time initialization only accepts socket connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "habits", "-d", "habits"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *habits
+    command: ["migrate"]
+    environment: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *habits
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      <<: *database
+      AUTH_NAME_KEY: ${AUTH_NAME_KEY:?Set AUTH_NAME_KEY}
+      AUTH_OPAQUE_SETUP: ${AUTH_OPAQUE_SETUP:?Set AUTH_OPAQUE_SETUP}
+      AUTH_SETUP_TOKEN: ${AUTH_SETUP_TOKEN:?Set AUTH_SETUP_TOKEN}
+      AUTH_TRUSTED_PROXIES: ${AUTH_TRUSTED_PROXIES:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:

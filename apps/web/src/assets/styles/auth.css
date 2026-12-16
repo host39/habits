@@ -1,0 +1,50 @@
+.account-page {
+  --accent: #47735c;
+  display: grid;
+  grid-template-columns: minmax(0, 420px);
+  place-content: center;
+  padding: calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.account-page .card {
+  gap: 18px;
+  padding: clamp(18px, 6vw, 32px);
+  box-shadow: 0 10px 35px #23303a0a;
+}
+
+.account-page .brand { margin: 0; }
+.account-page .brand img { width: 36px; }
+.account-page h1 { margin: 4px 0 0; }
+.account-page p { color: var(--slate); }
+.account-page form { gap: 16px; }
+.account-page label { display: block; font-weight: 500; }
+.account-page input {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  border-color: var(--muted);
+}
+
+.account-page .password-field { position: relative; }
+.account-page .password-field input { padding-right: 70px; }
+.account-page .password-field button {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 62px;
+  text-align: center;
+  color: var(--dark);
+}
+
+.account-page small { display: block; margin-top: 6px; }
+.account-page .error-banner { margin: 0; }
+.account-page .primary { min-height: 46px; margin-top: 4px; }
+.profile-name .signed-in { overflow-wrap: anywhere; }
+.profile-name .signed-in strong { display: block; margin-bottom: 2px; font-weight: 600; }
+.preferences-account .actions { flex-wrap: wrap; }
+
+@media (max-width: 700px) {
+  .preferences-account .actions button { min-height: 44px; width: 100%; margin-bottom: 12px; }
+}

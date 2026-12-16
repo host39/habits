@@ -1,43 +1,71 @@
-# Container Deployment
+# Self-Hosting With Docker Compose
 
-[`apps/api/Dockerfile`](../apps/api/Dockerfile) builds a small Debian image with two binaries: `server` (the API) and `migrate` (migrations + readonly grants). The web app is a static bundle served separately.
+The [Dockerfile](../Dockerfile) packages the web app and API in one image. The [example Compose file](../compose.example.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits. You need Docker with Compose v2.
 
-## Build
+## Install
 
-From the repository root:
-
-```bash
-docker build -f apps/api/Dockerfile -t habits-api .
-```
-
-## Run
-
-Apply migrations first, as a one-off task, then start the API:
+From the repository root, build the image and create a private environment file:
 
 ```bash
-docker run --rm --env-file api.env habits-api migrate
+docker build -t habits:local .
+umask 077
+touch ../habits-hosted.env
+chmod 600 ../habits-hosted.env
 ```
 
-```bash
-docker run -d --env-file api.env -p 3000:3000 habits-api
-```
+Populate `../habits-hosted.env` with the following settings. Run the generators in a private shell and save the values directly to your environment file or secret store. Keep this file out of source control.
 
-The image sets `HOST=0.0.0.0` and `PORT=3000`. Provide the remaining variables from [env.md](./env.md); in production set `ENVIRONMENT=production`, keep `AUTH_DISABLED=false`, and inject `DB_PASSWORD` from your secret store.
-
-Health checks:
-
-| Probe | Path |
+| Variable | Value |
 | --- | --- |
-| Liveness | `GET /health` |
-| Readiness | `GET /health/ready` (`503` while Postgres is unreachable) |
+| `POSTGRES_PASSWORD` | PostgreSQL superuser password. Generate with `openssl rand -hex 32` |
+| `DB_PASSWORD` | Separate password for the `habits` database user. Generate with `openssl rand -hex 32` |
+| `AUTH_NAME_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
+| `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
+| `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
+| `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
+| `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
 
-The server stops accepting connections on `SIGTERM`, finishes in-flight requests, then closes the pool.
-
-## Web App
+The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database.
 
 ```bash
-pnpm install --frozen-lockfile
-PUBLIC_API_URL=https://api.example.com pnpm --filter @habits/web build
+docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait
+curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
-Serve `apps/web/dist` from any static host or CDN with a fallback to `index.html` for client-side routes, and list the web hostname in the API's `CORS_ALLOWED_ORIGINS`.
+For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
+
+## First Administrator
+
+1. Open <http://localhost:3000> on the host, or open your HTTPS URL. The browser needs a secure context for RSAuth OPAQUE. Localhost meets this requirement.
+2. On **Set Up Habits**, enter your username, display name, **Setup Token** and a password of at least 12 characters. Select **Create Administrator**.
+3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. The browser keeps its session token in memory, so refreshing or closing the page requires signing in again.
+
+With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the name key and OPAQUE setup stable.
+
+## Upgrade
+
+1. Read the target version's release notes and make a backup. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
+2. Tag the running image for rollback with `docker image tag habits:local habits:rollback`, then build the target checkout with `docker build -t habits:local .`. Keep the matching backup with the rollback image.
+3. Stop `app` with Compose, then repeat the install command to apply migrations and restart Habits. Preserve the environment file and database volume.
+4. Check `/health/ready`, then sign in and verify that an existing habit and its completion history are present. If a schema change prevents rollback to the old image, restore the matching backup into a fresh database.
+
+## Backup and Restore
+
+Back up the whole Habits database, including the `auth` schema. Store the dump and a separate encrypted copy of the deployment secrets off the host. Keep the image version or source revision with the backup so you can restore to a matching schema.
+
+```bash
+umask 077
+docker compose --env-file ../habits-hosted.env -f compose.example.yml exec -T postgres \
+  pg_dump -U postgres -d habits -Fc > habits.dump
+```
+
+Restore into a fresh volume, such as on a recovery host, using the matching image, Compose file and secrets. Start PostgreSQL alone so it creates the database and role before the restore. Start Habits after the restore command succeeds.
+
+```bash
+docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait postgres
+docker compose --env-file ../habits-hosted.env -f compose.example.yml exec -T postgres \
+  pg_restore -U postgres -d habits --exit-on-error --single-transaction < habits.dump
+docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait
+```
+
+Check readiness, sign in with an existing account and check the restored completion history. See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.

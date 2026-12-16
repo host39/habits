@@ -1,5 +1,6 @@
 //! Long-running HTTP server (the default entrypoint).
 
+use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use habits_api::helpers::bootstrap::ApiContext;
@@ -8,7 +9,7 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let context = match ApiContext::create() {
+    let context = match ApiContext::create().await {
         Ok(context) => context,
         Err(error) => {
             // The logger may not be installed yet, so this is the one place that writes to stderr.
@@ -43,9 +44,15 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
         "api.server.listening"
     );
 
-    axum::serve(listener, context.app.clone())
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let app = context
+        .app
+        .clone()
+        .into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, app).with_graceful_shutdown(shutdown());
+    tokio::select! {
+        result = server => result?,
+        () = context.purge() => {}
+    }
 
     context.close().await;
     tracing::info!("api.server.stopped");
