@@ -6,6 +6,34 @@ export default defineConfig({
   plugins: [pluginReact()],
   html: {
     title: "Habits",
+    template: "./src/index.html",
+    meta: {
+      viewport:
+        "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
+    },
+    // Tauri supplies a platform-specific policy for the native shells.
+    tags:
+      process.env.NODE_ENV === "production" && !process.env.HABITS_NATIVE
+        ? [
+            {
+              tag: "meta",
+              head: true,
+              append: false,
+              attrs: {
+                "http-equiv": "Content-Security-Policy",
+                content: [
+                  "default-src 'self'",
+                  "style-src 'self' 'unsafe-inline'",
+                  "img-src 'self' data: blob:",
+                  "frame-src 'none'",
+                  "object-src 'none'",
+                  "base-uri 'none'",
+                  "form-action 'none'",
+                ].join("; "),
+              },
+            },
+          ]
+        : [],
     favicon: path.join(import.meta.dirname, "src/assets/images/habits-icon.svg"),
   },
   server: {

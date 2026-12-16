@@ -1,16 +1,49 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
 import { indexedDB } from "fake-indexeddb";
 
-const { scheduled, due, streak, success, weeklyCount, record, undo, count, period, frequencies } =
-  await import(new URL("../src/habits/model.ts", import.meta.url));
+const model = new URL("../src/habits/model.ts", import.meta.url);
+const {
+  scheduled,
+  description,
+  slot,
+  due,
+  streak,
+  bestStreak,
+  success,
+  weeklyCount,
+  record,
+  undo,
+  count,
+  period,
+  frequencies,
+  nextDue,
+  recurrence,
+  shiftDay,
+} = await import(model);
+const aliases = registerHooks({
+  resolve(specifier, context, resolve) {
+    return resolve(specifier === "@web/habits/model" ? model.href : specifier, context);
+  },
+});
 const { load, save } = await import(new URL("../src/habits/storage.ts", import.meta.url));
+aliases.deregister();
 const event = (day, id) => ({ day, id, recordedAt: `${day}T12:00:00.000Z` });
 const habit = {
   id: "one",
   name: "Read",
   group: "Mind",
-  schedules: [{ starts: "2026-12-07", cadence: "days", days: [1, 3, 5], target: 3, perDay: 1 }],
+  schedules: [
+    {
+      starts: "2026-12-07",
+      cadence: "days",
+      days: [1, 3, 5],
+      target: 3,
+      perDay: 1,
+      rule: "FREQ=WEEKLY;BYDAY=MO,WE,FR",
+    },
+  ],
   completions: [event("2026-12-07", "a"), event("2026-12-09", "b"), event("2026-12-11", "c")],
   archived: false,
 };
@@ -18,6 +51,8 @@ const habit = {
 test("streaks skip unscheduled days and break only on a missed scheduled day", () => {
   assert.equal(streak(habit, "2026-12-13"), 3);
   assert.equal(streak(habit, "2026-12-15"), 0);
+  assert.equal(bestStreak(habit, "2026-12-15"), 3);
+  assert.equal(nextDue(habit, "2026-12-11"), "2026-12-14");
   assert.equal(success(habit, "2026-12-15"), 75);
   assert.equal(scheduled({ ...habit, archived: true }, "2026-12-11"), true);
 });
@@ -27,11 +62,22 @@ test("cadence and daily target changes take effect from their start date", () =>
     ...habit,
     schedules: [
       ...habit.schedules,
-      { starts: "2026-12-14", cadence: "daily", days: [], target: 1, perDay: 2 },
+      {
+        starts: "2026-12-14",
+        cadence: "daily",
+        days: [],
+        target: 1,
+        perDay: 2,
+        rule: "FREQ=DAILY",
+      },
     ],
   };
   assert.equal(scheduled(changed, "2026-12-12"), false);
   assert.equal(scheduled(changed, "2026-12-14"), true);
+  assert.equal(description(changed, "2026-12-06"), "No Schedule");
+  assert.equal(description(changed, "2026-12-12"), "Mon, Wed, Fri");
+  assert.equal(description(changed, "2026-12-14"), "Daily");
+  assert.equal(description(changed), "Daily");
   const once = record(changed, "2026-12-14", "2026-12-14");
   assert.equal(count(once, "2026-12-14"), 1);
   assert.equal(streak(once, "2026-12-14"), 3);
@@ -49,16 +95,203 @@ test("extra unscheduled completions count in totals but not scheduled success", 
   assert.equal(frequencies(extra)[5], 1);
 });
 
-test("weekly targets do not claim a daily streak or success percentage", () => {
+const quota = {
+  starts: "2026-12-07",
+  cadence: "weekly",
+  days: [],
+  target: 2,
+  perDay: 1,
+  rule: "FREQ=WEEKLY",
+};
+test("weekly streaks run in weeks and survive an unfinished week", () => {
   const weekly = {
     ...habit,
-    schedules: [{ starts: "2026-12-07", cadence: "weekly", days: [], target: 2, perDay: 1 }],
+    schedules: [quota],
     completions: [event("2026-12-14", "x"), event("2026-12-15", "y")],
   };
   assert.equal(weeklyCount(weekly, "2026-12-16"), 2);
   assert.equal(due(weekly, "2026-12-16"), false);
-  assert.equal(streak(weekly, "2026-12-16"), null);
-  assert.equal(period(weekly, "2026-12-01", "2026-12-16").success, null);
+  assert.equal(nextDue(weekly, "2026-12-16"), "2026-12-21");
+  assert.equal(streak(weekly, "2026-12-16"), 1);
+  assert.equal(streak(weekly, "2026-12-27"), 1);
+  assert.equal(streak(weekly, "2026-12-28"), 0);
+  assert.equal(bestStreak(weekly, "2026-12-28"), 1);
+  assert.deepEqual(period(weekly, "2026-12-01", "2026-12-16"), {
+    completions: 2,
+    expected: 4,
+    complete: 2,
+    success: 50,
+  });
+});
+
+test("weekly goals credit distinct days only after each daily goal is met", () => {
+  const weekly = { ...habit, schedules: [{ ...quota, perDay: 2 }] };
+  assert.equal(weeklyCount(weekly, "2026-12-11"), 0);
+  assert.equal(nextDue(weekly, "2026-12-11"), "2026-12-11");
+  const corrected = ["07", "07", "09", "11"].reduce(
+    (edited, day) => record(edited, `2026-12-${day}`, "2026-12-13"),
+    weekly
+  );
+  assert.equal(weeklyCount(corrected, "2026-12-07"), 1);
+  assert.equal(weeklyCount(corrected, "2026-12-13"), 2);
+  assert.equal(slot(corrected, "2026-12-11"), false);
+  assert.deepEqual(period(corrected, "2026-12-07", "2026-12-13"), {
+    completions: 7,
+    expected: 2,
+    complete: 2,
+    success: 100,
+  });
+  assert.equal(streak(corrected, "2026-12-14"), 1);
+  const reverted = undo(undo(corrected, "2026-12-09", "2026-12-14"), "2026-12-11", "2026-12-14");
+  assert.equal(streak(reverted, "2026-12-14"), 0);
+  assert.equal(success(reverted, "2026-12-14"), 50);
+});
+
+test("switching away from a weekly goal cancels pending slots without creating earlier misses", () => {
+  const weekly = { ...habit, completions: [], schedules: [{ ...quota, target: 3 }] };
+  const daily = {
+    ...weekly,
+    schedules: [
+      ...weekly.schedules,
+      { ...quota, starts: "2026-12-10", cadence: "daily", rule: "FREQ=DAILY" },
+    ],
+  };
+  const before = period(weekly, "2026-12-07", "2026-12-09");
+  assert.equal(before.expected, 0);
+  assert.deepEqual(period(daily, "2026-12-07", "2026-12-09"), before);
+  assert.equal(slot(daily, "2026-12-09"), false);
+  assert.equal(period(daily, "2026-12-07", "2026-12-10").expected, 1);
+});
+
+test("a smaller target preserves expired slots and accepts a still-needed credit", () => {
+  const weekly = { ...habit, completions: [], schedules: [{ ...quota, target: 7 }] };
+  const reduced = {
+    ...weekly,
+    schedules: [...weekly.schedules, { ...quota, starts: "2026-12-10", target: 1 }],
+  };
+  const before = period(weekly, "2026-12-07", "2026-12-09");
+  assert.equal(before.expected, 3);
+  assert.deepEqual(period(reduced, "2026-12-07", "2026-12-09"), before);
+  assert.equal(due(reduced, "2026-12-10"), true);
+  assert.equal(nextDue(reduced, "2026-12-10"), "2026-12-10");
+  const completed = record(reduced, "2026-12-10", "2026-12-10");
+  assert.deepEqual(period(completed, "2026-12-07", "2026-12-13"), {
+    completions: 1,
+    expected: 4,
+    complete: 1,
+    success: 25,
+  });
+  assert.equal(due(completed, "2026-12-11"), false);
+  assert.equal(nextDue(completed, "2026-12-11"), "2026-12-14");
+  assert.equal(streak(completed, "2026-12-14"), 0);
+  const earned = record(reduced, "2026-12-07", "2026-12-10");
+  assert.equal(due(earned, "2026-12-10"), false);
+  assert.equal(nextDue(earned, "2026-12-10"), "2026-12-14");
+  assert.equal(period(earned, "2026-12-07", "2026-12-13").expected, 3);
+});
+
+test("raising a target late keeps prior streaks and only claims dates still available", () => {
+  const increased = {
+    ...habit,
+    completions: [event("2026-12-07", "a")],
+    schedules: [
+      { ...quota, target: 1 },
+      { ...quota, starts: "2026-12-12", target: 7 },
+    ],
+  };
+  assert.equal(streak(increased, "2026-12-11"), 1);
+  assert.equal(period(increased, "2026-12-07", "2026-12-11").expected, 1);
+  assert.equal(nextDue(increased, "2026-12-10"), "2026-12-12");
+  assert.equal(period(increased, "2026-12-07", "2026-12-13").expected, 3);
+  const met = record(record(increased, "2026-12-12", "2026-12-13"), "2026-12-13", "2026-12-13");
+  assert.equal(streak(met, "2026-12-13"), 1);
+  assert.equal(success(met, "2026-12-13"), 100);
+});
+
+test("a later target increase only uses remaining days before a cadence change", () => {
+  const revised = {
+    ...habit,
+    schedules: [
+      { ...quota, target: 1 },
+      { ...quota, starts: "2026-12-10", target: 7 },
+      { ...quota, starts: "2026-12-11", cadence: "daily", rule: "FREQ=DAILY" },
+    ],
+  };
+  assert.equal(slot(revised, "2026-12-09"), false);
+  assert.equal(slot(revised, "2026-12-10"), true);
+  assert.deepEqual(period(revised, "2026-12-07", "2026-12-11"), {
+    completions: 3,
+    expected: 3,
+    complete: 2,
+    success: 67,
+  });
+});
+
+test("quota slots belong to exactly one day even across month and year boundaries", () => {
+  const weekly = {
+    ...habit,
+    schedules: [{ ...quota, starts: "2026-12-28", target: 3 }],
+    completions: [event("2026-12-30", "a")],
+  };
+  assert.deepEqual(period(weekly, "2026-12-28", "2026-12-31"), {
+    completions: 1,
+    expected: 1,
+    complete: 1,
+    success: 100,
+  });
+  assert.deepEqual(period(weekly, "2027-01-01", "2027-01-03"), {
+    completions: 0,
+    expected: 2,
+    complete: 0,
+    success: 0,
+  });
+  const dates = Array.from({ length: 7 }, (_, index) => shiftDay("2026-12-28", index));
+  assert.deepEqual(
+    dates.filter((day) => slot(weekly, day)),
+    ["2026-12-30", "2027-01-02", "2027-01-03"]
+  );
+  assert.equal(period(weekly, dates[0], dates[6]).success, 33);
+});
+
+test("starting late caps weekly targets and a cadence switch isolates daily credit", () => {
+  const weekly = {
+    ...habit,
+    schedules: [...habit.schedules, { ...quota, starts: "2026-12-12", target: 5 }],
+  };
+  assert.equal(weeklyCount(weekly, "2026-12-12"), 0);
+  assert.deepEqual(period(weekly, "2026-12-07", "2026-12-13"), {
+    completions: 3,
+    expected: 5,
+    complete: 3,
+    success: 60,
+  });
+  const met = record(record(weekly, "2026-12-12", "2026-12-13"), "2026-12-13", "2026-12-13");
+  assert.equal(streak(met, "2026-12-13"), 1);
+  assert.equal(bestStreak(met, "2026-12-13"), 1);
+});
+
+test("RRULE values use a stable weekday order and custom intervals use calendar dates", () => {
+  assert.equal(
+    recurrence({ ...habit.schedules[0], days: [0, 5, 1] }),
+    "FREQ=WEEKLY;BYDAY=MO,FR,SU"
+  );
+  assert.equal(recurrence(quota), "FREQ=WEEKLY");
+  assert.equal(recurrence({ ...quota, cadence: "alternate" }), "FREQ=DAILY;INTERVAL=2");
+  assert.equal(recurrence({ ...quota, cadence: "daily" }), "FREQ=DAILY");
+  const schedule = {
+    ...quota,
+    cadence: "custom",
+    starts: "2028-02-28",
+    interval: 3,
+    rule: "FREQ=DAILY;INTERVAL=3",
+  };
+  assert.equal(recurrence(schedule), schedule.rule);
+  const custom = { ...habit, schedules: [schedule], completions: [] };
+  assert.equal(nextDue(custom, "2026-01-01"), "2028-02-28");
+  assert.equal(nextDue(custom, "2028-02-29"), "2028-03-02");
+  assert.equal(period(custom, "2028-02-29", "2028-03-01").success, null);
+  assert.equal(nextDue({ ...custom, archived: true }, "2028-02-28"), null);
+  assert.equal(scheduled(custom, "2028-03-05"), true);
 });
 
 test("concurrent tabs cannot overwrite each other without Web Locks", async () => {
@@ -113,6 +346,56 @@ test("local storage validates dates and preserves unreadable data", () => {
   ]);
   assert.throws(() => load());
   assert.match(stored, /2026-02-31/);
+});
+
+test("IDs are nonempty and unique within each profile or habit", async () => {
+  const separate = { ...habit, id: "two" };
+  let stored = JSON.stringify([habit, separate]);
+  globalThis.localStorage = {
+    getItem: () => stored,
+    setItem: () => assert.fail("a rejected ID must not replace saved data"),
+  };
+  assert.deepEqual(load().habits, [habit, separate]);
+  for (const invalid of [
+    [habit, habit],
+    [{ ...habit, id: "" }],
+    [{ ...habit, id: "  " }],
+    [{ ...habit, completions: [event("2026-12-07", "")] }],
+    [{ ...habit, completions: [event("2026-12-07", " ")] }],
+    [{ ...habit, completions: [event("2026-12-07", "same"), event("2026-12-09", "same")] }],
+  ]) {
+    stored = JSON.stringify(invalid);
+    assert.throws(load, /Invalid habit data/);
+    assert.equal(await save(invalid, stored), "error");
+  }
+});
+
+test("storage validates recurrence and reminder fields on both read and write", async () => {
+  const custom = { ...quota, cadence: "custom", interval: 365, rule: "FREQ=DAILY;INTERVAL=365" };
+  const valid = { ...habit, reminder: "23:59", schedules: [custom] };
+  let stored = JSON.stringify([valid]);
+  globalThis.localStorage = {
+    getItem: () => stored,
+    setItem: () => assert.fail("invalid profiles must never overwrite local data"),
+  };
+  assert.deepEqual(load().habits, [valid]);
+  for (const changes of [
+    { reminder: "24:00" },
+    { reminder: "10:60" },
+    { schedules: [{ ...custom, interval: 366, rule: "FREQ=DAILY;INTERVAL=366" }] },
+    { schedules: [{ ...custom, interval: 0, rule: "FREQ=DAILY;INTERVAL=0" }] },
+    { schedules: [{ ...custom, rule: undefined }] },
+    { schedules: [{ ...custom, starts: "0001-01-01" }] },
+    { schedules: [{ ...custom, rule: "FREQ=WEEKLY" }] },
+    { schedules: [{ ...quota, cadence: "days", days: [], rule: "FREQ=WEEKLY;BYDAY=" }] },
+    { schedules: [{ ...quota, cadence: "days", days: [1, 1], rule: "FREQ=WEEKLY;BYDAY=MO" }] },
+    { schedules: [custom, custom] },
+  ]) {
+    const invalid = [{ ...valid, ...changes }];
+    stored = JSON.stringify(invalid);
+    assert.throws(load, /Invalid habit data/);
+    assert.equal(await save(invalid, stored), "error");
+  }
 });
 
 test("missing IndexedDB denies writes instead of risking data", async () => {
@@ -222,4 +505,46 @@ test("one tab ignores a second write while the first save is pending", async () 
     true
   );
   assert.equal(writes, 2);
+});
+
+test("exercise history, corrections and totals agree on multi-completion days", () => {
+  const exercise = {
+    ...habit,
+    name: "Exercise",
+    schedules: [{ ...habit.schedules[0], perDay: 2 }],
+    completions: [],
+  };
+  const today = "2026-12-13";
+  const days = ["2026-12-07", "2026-12-09", "2026-12-11"];
+  const tracked = [days[0], days[0], days[1], days[2], days[2]].reduce(
+    (value, date) => record(value, date, today),
+    exercise
+  );
+  const summarize = (value) => period(value, "2026-12-01", today);
+  assert.deepEqual(
+    days.map((day) => count(tracked, day)),
+    [2, 1, 2]
+  );
+  assert.deepEqual(summarize(tracked), { completions: 5, expected: 3, complete: 2, success: 67 });
+  assert.equal(streak(tracked, today), 1);
+  const corrected = record(tracked, days[1], today);
+  assert.deepEqual(summarize(corrected), {
+    completions: 6,
+    expected: 3,
+    complete: 3,
+    success: 100,
+  });
+  assert.equal(streak(corrected, today), 3);
+  assert.equal(nextDue(corrected, today), "2026-12-14");
+  assert.deepEqual(undo(corrected, days[1], today), tracked);
+  assert.equal(record(tracked, "2026-12-14", today), tracked);
+});
+
+test("a new draft cannot be submitted twice after an uncertain save", async () => {
+  const { draftConflict } = await import(new URL("../src/habits/save-gate.ts", import.meta.url));
+  assert.equal(draftConflict([], null, habit.id), null);
+  assert.equal(draftConflict([habit], null, habit.id), "saved");
+  assert.equal(draftConflict([habit], habit, habit.id), null);
+  assert.equal(draftConflict([{ ...habit, name: "Updated" }], habit, habit.id), "changed");
+  assert.equal(draftConflict([], habit, habit.id), "changed");
 });

@@ -1,6 +1,6 @@
 # Requirements Coverage
 
-The starter and the product requirements are the starting point; the following issues track product behavior, which is not yet implemented.
+The browser implements habit tracking and [statistics](metrics.md) on this device. The Tauri shells load the same interface. See the [roadmap](../roadmap.md) for platform checks and deferred integrations.
 
 | Requirement | Tracking |
 | --- | --- |
@@ -13,5 +13,3 @@ The starter and the product requirements are the starting point; the following i
 | Shared API and persistence | [#11](https://github.com/host39/habits/issues/11) |
 | Authentication and security | [#10](https://github.com/host39/habits/issues/10), [#13](https://github.com/host39/habits/issues/13) |
 | Self-hosted operation | [#14](https://github.com/host39/habits/issues/14) |
-
-The owner requested a Tauri v2 app after the original product requirements were written, so the starter retains its Tauri shells. Backend implementation is deferred while frontend work proceeds.
