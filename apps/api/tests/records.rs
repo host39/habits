@@ -463,3 +463,56 @@ async fn sync_checks_the_winning_parent_before_the_event() {
     assert_eq!(removed["accepted"][0]["id"], "walk");
     owner.get(EVENTS, 404).await;
 }
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn two_devices_replaying_one_occurrence_share_one_event() {
+    let (owner, _) = clients().await;
+    let mut walk = habit("Walk");
+    walk["schedules"][0]["perDay"] = json!(1);
+    owner.post(HABITS, &walk, 201).await;
+    let initial = owner.sync(json!({})).await;
+    assert_eq!(initial["pull"][0]["data"], walk);
+
+    // Both devices saw the same schedule before either one recorded this date.
+    let first = event("t1-2024-02-29");
+    let request = json!({"cursor":initial["cursor"],"push":[{
+        "kind":"completions","id":first["id"],"data":first,"base":null,"updatedAt":100
+    }]});
+    let saved = owner.sync(request.clone()).await;
+    let seq = saved["accepted"][0]["seq"]
+        .as_i64()
+        .expect("accepted event");
+    assert_eq!(saved["cursor"], seq);
+    assert_eq!(saved["pull"], json!([]));
+
+    let replay = owner.sync(request).await;
+    assert_eq!(replay["accepted"], json!([]));
+    assert_eq!(replay["rejected"][0]["reason"], "conflict");
+    assert_eq!(
+        replay["rejected"][0]["current"],
+        json!({"seq":seq,"data":first,"updatedAt":100})
+    );
+    assert_eq!(
+        replay["pull"],
+        json!([{
+            "kind":"completions","id":first["id"],"data":first,"seq":seq,"updatedAt":100
+        }])
+    );
+    assert_eq!(
+        owner.get(EVENTS, 200).await,
+        json!({"items":[first],"total":1})
+    );
+
+    // A completion recorded directly in Habits travels back on the next pull.
+    let mut next = event("second");
+    next["day"] = json!("2024-03-01");
+    next["recordedAt"] = json!("2024-03-01T16:30:00Z");
+    owner.post(EVENTS, &next, 201).await;
+    let delta = owner.sync(json!({"cursor":replay["cursor"]})).await;
+    assert_eq!(delta["pull"].as_array().expect("records").len(), 1);
+    assert_eq!(delta["pull"][0]["data"], next);
+    let caught_up = owner.sync(json!({"cursor":delta["cursor"]})).await;
+    assert_eq!(caught_up["pull"], json!([]));
+    assert_eq!(owner.get(HABIT, 200).await["data"], walk);
+}

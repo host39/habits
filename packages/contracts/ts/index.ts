@@ -119,6 +119,31 @@ export const linkSchema = z.strictObject({
   id: z.string().refine((id) => id.length > 0 && [...id].length <= 200 && !/\p{Cc}/u.test(id)),
 }) satisfies z.ZodType<Link>;
 
+// Mirror the API's canonical RRULE subset. Day indices start on Sunday,
+// while BYDAY lists selected weekdays from Monday through Sunday.
+function matchesRule({ cadence, days, interval, rule }: Schedule): boolean {
+  switch (cadence) {
+    case "daily":
+      return rule === "FREQ=DAILY";
+    case "alternate":
+      return rule === "FREQ=DAILY;INTERVAL=2";
+    case "weekly":
+      return rule === "FREQ=WEEKLY";
+    case "custom":
+      return (
+        interval !== undefined &&
+        rule === (interval === 1 ? "FREQ=DAILY" : `FREQ=DAILY;INTERVAL=${interval}`)
+      );
+    case "days": {
+      const weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+      const selected = [1, 2, 3, 4, 5, 6, 0]
+        .filter((day) => days.includes(day))
+        .map((day) => weekdays[day]);
+      return rule === `FREQ=WEEKLY;BYDAY=${selected.join(",")}`;
+    }
+  }
+}
+
 export const scheduleSchema = z
   .strictObject({
     starts: day,
@@ -130,12 +155,13 @@ export const scheduleSchema = z
     target: z.int().min(1).max(7),
     perDay: z.int().min(1).max(20),
     interval: z.int().min(1).max(365).optional(),
-    rule: z.string().min(1),
+    rule: z.string(),
   })
   .refine((schedule) => schedule.cadence !== "days" || schedule.days.length > 0)
-  .refine(
-    (schedule) => schedule.cadence !== "custom" || schedule.interval !== undefined
-  ) satisfies z.ZodType<Schedule>;
+  .refine(matchesRule, {
+    path: ["rule"],
+    message: "Rule must match the schedule.",
+  }) satisfies z.ZodType<Schedule>;
 
 export const habitSchema = z.strictObject({
   id: recordId,

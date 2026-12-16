@@ -51,16 +51,34 @@ try {
   await page.locator("dialog").waitFor({ state: "detached" });
   await button("Mark Done Exercise").click();
   await ready();
+  const due = page.getByRole("region", { name: "Due Today", exact: true });
+  await due
+    .getByRole("button")
+    .filter({ has: page.getByText("Exercise", { exact: true }) })
+    .click();
+  const detail = page.getByRole("heading", { level: 1, name: "Exercise", exact: true });
+  await detail.waitFor();
+  const link = new URL(page.url());
+  assert.match(link.pathname, /^\/habits\/[a-zA-Z0-9._~-]+$/);
+  assert.equal(link.search + link.hash, "");
   await leave();
+
+  // Opening a saved link while signed out should resume on that habit after sign-in.
+  await page.goto(link.href);
   await credentials();
   await button("Sign In").click();
   await ready();
+  await detail.waitFor();
+  assert.equal(page.url(), link.href);
+  await page.getByRole("heading", { name: "Completions By Month", exact: true }).waitFor();
+  const daily = page.getByRole("group", { name: /^Activity By Day/ });
+  await daily.getByRole("button", { name: /, 1 Completion, 1 Of 1 Scheduled Done$/ }).waitFor();
   await button("Calendar").click();
   await button("Undo Last For Exercise").waitFor();
   await leave();
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sign-out, sign-in, storage isolation and completion persistence passed."
+    "Hosted setup, sign-out, sign-in, storage isolation, deep link and completion persistence passed."
   );
 } finally {
   await browser.close();

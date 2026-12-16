@@ -148,6 +148,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sync_preflight_allows_bearer_json_only_from_configured_origins() {
+        let mut settings = config();
+        settings.cors_allowed_origins = vec!["https://tasks.example.org".into()];
+        let app = app_with(settings).await;
+        for (origin, allowed) in [
+            ("https://tasks.example.org", true),
+            ("https://tasks.example.org:8000", false),
+        ] {
+            let request = Request::builder()
+                .method("OPTIONS")
+                .uri("/api/v1/sync")
+                .header("origin", origin)
+                .header("access-control-request-method", "POST")
+                .header(
+                    "access-control-request-headers",
+                    "authorization,content-type",
+                )
+                .body(Body::empty())
+                .expect("preflight");
+            let response = send(app.clone(), request).await;
+            assert_eq!(response.status, StatusCode::OK);
+            assert_eq!(
+                response
+                    .headers
+                    .get("access-control-allow-origin")
+                    .map(|v| v.to_str().unwrap()),
+                allowed.then_some(origin)
+            );
+            if allowed {
+                let includes = |header: &str, value: &str| {
+                    response.headers[header]
+                        .to_str()
+                        .unwrap()
+                        .split(',')
+                        .any(|item| item.trim().eq_ignore_ascii_case(value))
+                };
+                assert!(includes("access-control-allow-methods", "POST"));
+                assert!(includes("access-control-allow-headers", "authorization"));
+                assert!(includes("access-control-allow-headers", "content-type"));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn echoes_the_incoming_request_id() {
         let request = Request::builder()
             .uri("/health")
