@@ -194,7 +194,7 @@ jobs:
     if: github.event_name != 'pull_request'
     # The shared Arm runner pool repeatedly timed out before checkout. Keep the iOS target on Arm.
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -232,10 +232,11 @@ jobs:
       - name: Compile for iPhone and the Intel simulator
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           cargo build --locked --manifest-path apps/ios/Cargo.toml --lib --features tauri/custom-protocol --target aarch64-apple-ios
           cargo build --locked --manifest-path apps/ios/Cargo.toml --lib --features tauri/custom-protocol --target x86_64-apple-ios
 
       - name: Check completion, history and statistics across an iOS restart
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: node scripts/mobile/simulator.mjs

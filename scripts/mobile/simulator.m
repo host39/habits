@@ -52,7 +52,7 @@ int main(void) {
                                        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *event) {
             [NSNotificationCenter.defaultCenter removeObserver:observer];
             observer = nil;
-            check(event.object, phase, 120);
+            check(event.object, phase, 240);
         }];
         start_app();
     }

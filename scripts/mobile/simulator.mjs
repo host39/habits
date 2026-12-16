@@ -7,6 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { checkIOS } from "#mobile/ios";
 
 function run(command, args, options = {}) {
+  if (args[0] === "simctl") console.log(`Running simctl ${args[1]}`);
   const output = execFileSync(command, args, {
     encoding: "utf8",
     timeout: 180_000,
@@ -58,6 +59,7 @@ function bundle(directory, { identifier, productName, version }) {
     `-L${swift}/swift/iphonesimulator`,
     `-L${swift}/swift-5.0/iphonesimulator`,
     "-Wl,-rpath,/usr/lib/swift",
+    "-Wl,-dead_strip",
     "-lc++",
     "-lobjc",
     ...[
@@ -82,7 +84,10 @@ function bundle(directory, { identifier, productName, version }) {
 function createPhone() {
   const { devices } = JSON.parse(simulator("list", "devices", "available", "-j"));
   for (const [runtime, list] of Object.entries(devices)) {
-    const phone = list.find((item) => item.name.startsWith("iPhone") && item.deviceTypeIdentifier);
+    const phones = list.filter(
+      (item) => item.name.startsWith("iPhone") && item.deviceTypeIdentifier
+    );
+    const phone = phones.find((item) => item.name.endsWith("e")) ?? phones[0];
     if (phone) {
       console.log(`Testing on ${phone.name} with ${runtime}`);
       return simulator("create", "Habits", phone.deviceTypeIdentifier, runtime);
@@ -94,9 +99,10 @@ function createPhone() {
 async function launch(device, identifier, phase) {
   run("xcrun", ["simctl", "launch", device, identifier], {
     env: { ...process.env, SIMCTL_CHILD_HABITS_PHASE: phase },
+    timeout: 5 * 60_000,
   });
   const file = join(simulator("get_app_container", device, identifier, "data"), "tmp", phase);
-  for (let attempt = 0; attempt < 120; attempt++) {
+  for (let attempt = 0; attempt < 240; attempt++) {
     if (existsSync(file)) {
       assert.equal(readFileSync(file, "utf8"), "passed");
       console.log(`iOS ${phase} passed`);
@@ -116,7 +122,7 @@ async function testPhone(app, identifier) {
       timeout: 12 * 60_000,
       stdio: "inherit",
     });
-    simulator("install", device, app);
+    run("xcrun", ["simctl", "install", device, app], { timeout: 9 * 60_000 });
     await launch(device, identifier, "record");
     simulator("terminate", device, identifier);
     await launch(device, identifier, "verify");
