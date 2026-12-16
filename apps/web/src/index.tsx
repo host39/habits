@@ -1,23 +1,16 @@
 import { ErrorBoundary } from "@web/components/Error/ErrorBoundary";
-import { Layout } from "@web/components/Layout/Base";
-import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 import { AppRouter } from "@web/routes";
-import React, { Suspense } from "react";
+import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
-const rootEl = document.getElementById("root");
-if (rootEl) {
-  const root = ReactDOM.createRoot(rootEl);
-  root.render(
+const root = document.getElementById("root");
+if (root) {
+  ReactDOM.createRoot(root).render(
     <React.StrictMode>
       <BrowserRouter>
         <ErrorBoundary>
-          <Layout>
-            <Suspense fallback={<DefaultLoading />}>
-              <AppRouter />
-            </Suspense>
-          </Layout>
+          <AppRouter />
         </ErrorBoundary>
       </BrowserRouter>
     </React.StrictMode>

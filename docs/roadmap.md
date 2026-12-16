@@ -1,8 +1,8 @@
 # Frontend Roadmap
 
 - [x] Inspect the Rust template, Habits requirements and design, and Taskies conventions.
-- [ ] Merge the adapted starter and protect `main` from deletion.
-- [ ] Build the responsive Habits frontend to match issue #6, with the Tauri v2 shells.
+- [x] Merge the adapted starter and add a local deletion guard for `main`. GitHub ruleset creation needs repository administration access.
+- [ ] Build the responsive Habits frontend to match issue #6, with the Tauri v2 shells and clearly identified local-only data.
 - [ ] Verify the UI, accessibility, and security; record what needs the future shared backend.
 - [ ] Merge finished frontend work and clean up merged branches.
 - [ ] Complete issue #15 only after the frontend MVP exists and its design references have been replaced.

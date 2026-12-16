@@ -11,7 +11,8 @@
     "check": "pnpm type-check && biome check .",
     "check:fix": "biome check --write .",
     "type-check": "tsc --noEmit",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@habits/contracts": "workspace:*",
@@ -28,6 +29,7 @@
     "@types/node": "catalog:",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "catalog:"
   }
 }
