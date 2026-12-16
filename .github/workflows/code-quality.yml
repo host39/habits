@@ -63,7 +63,8 @@ jobs:
       CARGO_TERM_COLOR: always
     services:
       postgres:
-        image: postgres:18.1
+        # Pin the same official Postgres image through the public mirror to avoid Docker Hub pull limits.
+        image: mirror.gcr.io/library/postgres:18.1@sha256:1090bc3a8ccfb0b55f78a494d76f8d603434f7e4553543d6e807bc7bd6bbd17f
         env:
           POSTGRES_DB: habits
           POSTGRES_USER: postgres
