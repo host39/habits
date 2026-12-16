@@ -5,6 +5,7 @@
 .PHONY: desktop apk native-check dev-desktop desktop-window
 
 NATIVE := packages/native
+ANDROID_TARGETS ?= aarch64
 
 desktop:
 	HABITS_NATIVE=1 pnpm --filter @habits/web build
@@ -15,7 +16,7 @@ desktop:
 apk:
 	HABITS_NATIVE=1 pnpm --filter @habits/web build
 	test -d apps/apk/gen/android || pnpm --filter @habits/apk tauri android init --ci
-	pnpm --filter @habits/apk tauri android build --debug --apk --target aarch64
+	pnpm --filter @habits/apk tauri android build --debug --apk --target $(ANDROID_TARGETS)
 
 native-check:
 	mkdir -p apps/web/dist

@@ -1,7 +1,7 @@
 import type { Habit } from "@web/habits/model";
 import { createSaveGate } from "@web/habits/save-gate";
 import { load, type SaveResult, save, key as storageKey } from "@web/habits/storage";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 function initialHabits() {
   try {
@@ -28,6 +28,19 @@ export function useHabits() {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveGate] = useState(createSaveGate);
+  const focus = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (saving) return;
+    // Disabling the fieldset can move keyboard focus to the document.
+    if (
+      document.activeElement === document.body &&
+      focus.current instanceof HTMLElement &&
+      focus.current.isConnected
+    ) {
+      focus.current.focus({ preventScroll: true });
+    }
+    focus.current = null;
+  }, [saving]);
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.key !== storageKey && event.key !== null) return;
@@ -47,6 +60,7 @@ export function useHabits() {
   async function update(next: Habit[]): Promise<boolean> {
     if (state.error) return false;
     return saveGate(async () => {
+      focus.current = document.activeElement;
       setSaving(true);
       try {
         const result = await save(next, state.revision);

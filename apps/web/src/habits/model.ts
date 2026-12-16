@@ -172,7 +172,7 @@ export function nextDue(habit: Habit, today: string): string | null {
   return null;
 }
 
-function runs(habit: Habit, today: string) {
+export function streaks(habit: Habit, today: string) {
   const weekly = scheduleAt(habit, today)?.cadence === "weekly";
   let current = 0;
   let best = 0;
@@ -194,12 +194,6 @@ function runs(habit: Habit, today: string) {
     best = Math.max(best, current);
   }
   return { current, best };
-}
-export function streak(habit: Habit, today: string): number {
-  return runs(habit, today).current;
-}
-export function bestStreak(habit: Habit, today: string): number {
-  return runs(habit, today).best;
 }
 export function success(habit: Habit, today: string): number | null {
   return period(habit, habit.schedules[0]?.starts ?? today, today).success;

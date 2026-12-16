@@ -469,7 +469,8 @@ export default function HomePage() {
       return (
         <Calendar
           today={today}
-          initial={selectedDate(location.state?.day, today)}
+          selected={selectedDate(location.state?.day, today)}
+          setDate={(day) => navigate("/calendar", { replace: true, state: { day } })}
           sunday={options.weekStart === "Sunday"}
           habits={active}
           open={open}

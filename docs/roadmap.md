@@ -5,11 +5,19 @@
 - [x] **F3**. Complete the responsive habit editor, dashboard, history, statistics and settings for #6. Check [the counting rules](product/metrics.md) against the #12 exercise example.
 - [x] **F4**. Verify browser flows at desktop and phone sizes, local-only storage, tab conflicts and accessible controls.
 - [x] **F5**. Verify the merged tree on `main` and retire the temporary screenshots. See #18 and #15.
-- [ ] **F6**. On Android (#7) and iOS (#8), record a habit on a device or simulator, reopen the app and compare history, success and streaks with the browser.
+- [ ] **F6.a**. Verify Android (#7) on an emulator against the browser after a cold start.
+- [ ] **F6.b**. Verify iOS (#8) on a simulator against the same completion, history, success and streak expectations.
 - [ ] **F7**. Resume shared persistence, authentication and suite links only when backend work is in scope.
+
+## Mobile Checks
+
+| Step | Task | Tier | Why | Depends On | Gate | Files |
+| --- | --- | --- | --- | --- | --- | --- |
+| F6.a | Record a daily habit in Chrome and Android | Sol for the scenario, Astra for integration and review | Detect WebView and storage differences | F5 | Chrome and Android restart checks | `scripts/mobile/`, `native.mk`, `.github/workflows/native.yml` |
+| F6.b | Repeat the check on iOS | Astra for simulator integration | Verify persistence in WKWebView | F6.a | iPhone simulator restart | `apps/ios/`, `scripts/mobile/`, `.github/workflows/native.yml` |
 
 ## How to Resume
 
-Start with F6 on the latest `main` and check open pull requests. The web MVP landed in #18. The UI guide remains in #6. The temporary branch was removed without merging its screenshots. Keep `main` and the default branch.
+Check open pull requests and the latest `main` run of Desktop and mobile apps. Continue with the first unchecked step. The web MVP landed in #18. The UI guide remains in #6. The temporary branch was removed without merging its screenshots. Keep `main` and the default branch.
 
-Run `make check`, `make ci` and the production web build. In a fresh browser profile, repeat the exercise example, archive and restore it, then verify that a stale second tab cannot overwrite changes. For F6, check the latest native workflow separately from runtime verification. Browser checks passed in Chromium and WebKit. A compile or package check alone does not verify a device session.
+Run `make check`, `make ci` and the production web build. In a fresh browser profile, repeat the exercise example, archive and restore it, then verify that a stale second tab cannot overwrite changes. Browser checks passed in Chromium and WebKit. For F6.a, the Android job must pass the Chrome and emulator scenarios on `main`. Confirm that the app was stopped and reopened before closing #7. For F6.b, an iOS compile alone does not verify a simulator session.

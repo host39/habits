@@ -12,6 +12,8 @@ on:
       - "apps/ios/**"
       - "apps/web/**"
       - "packages/native/**"
+      - "scripts/mobile/**"
+      - "native.mk"
       - ".github/workflows/native.yml"
   push:
     branches: ["main"]
@@ -21,6 +23,8 @@ on:
       - "apps/ios/**"
       - "apps/web/**"
       - "packages/native/**"
+      - "scripts/mobile/**"
+      - "native.mk"
       - ".github/workflows/native.yml"
   workflow_dispatch:
 
@@ -116,7 +120,7 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -139,7 +143,35 @@ jobs:
       - name: Build the APK
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          make apk
+          make apk ANDROID_TARGETS="aarch64 x86_64"
+
+      - name: Check the same habit in Chrome
+        timeout-minutes: 3
+        run: |
+          pnpm --filter @habits/web build
+          pnpm --filter @habits/web exec rsbuild preview --host 127.0.0.1 --port 4100 &
+          trap 'kill "$!"' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 --silent --output /dev/null http://127.0.0.1:4100/
+          node scripts/mobile/browser.mjs
+
+      - name: Allow the runner user to use KVM
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+
+      - name: Check completion and streaks across an Android restart
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          avd-name: habits-test
+          enable-hw-keyboard: true
+          disable-spellchecker: true
+          script: |
+            adb install -t apps/apk/gen/android/app/build/outputs/apk/universal/debug/*.apk
+            timeout 180s node scripts/mobile/android.mjs
 
       - name: Keep the APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

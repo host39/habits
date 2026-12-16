@@ -96,7 +96,7 @@ const ListItem = memo(function ListItem({
   today: string;
   open: (habit: Habit) => void;
 }) {
-  const current = run(habit, today);
+  const stats = run(habit, today);
   return (
     <button type="button" className="habit-item" onClick={() => open(habit)}>
       <span className="habit-name">
@@ -105,7 +105,7 @@ const ListItem = memo(function ListItem({
           {cadence(habit)}
           <span className="phone">
             {" "}
-            · {current.value} {current.unit} Streak
+            · {stats.current} {stats.unit} Streak
           </span>
         </small>
       </span>
@@ -113,7 +113,7 @@ const ListItem = memo(function ListItem({
       <span className="item-total">
         <strong>{percentage(success(habit, today))}</strong>
         <small>
-          {current.value} {current.short}
+          {stats.current} {stats.short}
         </small>
       </span>
     </button>
@@ -135,7 +135,7 @@ function DueRow({
   if (!schedule) return null;
   const completed = done(habit, today);
 
-  const current = run(habit, today);
+  const stats = run(habit, today);
   const progress = weekProgress([habit], today);
   const daily = `${count(habit, today)} Of ${schedule.perDay}`;
   const label = completed
@@ -143,13 +143,13 @@ function DueRow({
     : schedule.perDay > 1
       ? `Mark Done, ${daily}`
       : "Mark Done";
-  const streak = `${current.value} ${current.unit} Streak`;
+  const streak = `${stats.current} ${stats.unit} Streak`;
   const mobile =
     schedule.perDay > 1
       ? `${daily} Today`
       : schedule.cadence === "weekly"
         ? `${progress.complete} Of ${progress.expected} This Week`
-        : current.value
+        : stats.current
           ? streak
           : cadence(habit);
   return (
@@ -214,10 +214,17 @@ function Stats({ habits, today, dueToday }: { habits: Habit[]; today: string; du
   const countDone = dueToday.filter((habit) => done(habit, today)).length;
   const week = weekProgress(habits, today);
   const left = (7 - weekday(today)) % 7;
-  const longest = habits
-    .map((habit) => ({ ...run(habit, today), name: habit.name }))
-    .sort((a, b) => b.length - a.length)[0];
-  const length = longest ? quantity(longest.value, longest.unit) : "0 Days";
+  let longest = { days: 0, label: "0 Days", name: "No Active Streak" };
+  let best = { days: 0, label: "0 Days" };
+  for (const habit of habits) {
+    const { current, best: record, unit, daysPerUnit } = run(habit, today);
+    if (current * daysPerUnit > longest.days) {
+      longest = { days: current * daysPerUnit, label: quantity(current, unit), name: habit.name };
+    }
+    if (record * daysPerUnit > best.days) {
+      best = { days: record * daysPerUnit, label: quantity(record, unit) };
+    }
+  }
   const recent = rate(habits, today);
   const previous = rate(habits, shiftDay(today, -30));
   const difference = recent !== null && previous !== null ? recent - previous : null;
@@ -237,7 +244,7 @@ function Stats({ habits, today, dueToday }: { habits: Habit[]; today: string; du
         </div>
         <div className="phone">
           <span>Best Streak</span>
-          <strong>{length}</strong>
+          <strong>{best.label}</strong>
         </div>
       </div>
       <div className="card stat wide">
@@ -260,8 +267,8 @@ function Stats({ habits, today, dueToday }: { habits: Habit[]; today: string; du
       </div>
       <div className="card stat wide">
         <span>Longest Active Streak</span>
-        <strong>{length}</strong>
-        <span>{longest?.value ? longest.name : "No Active Streak"}</span>
+        <strong>{longest.label}</strong>
+        <span>{longest.name}</span>
       </div>
     </section>
   );
