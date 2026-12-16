@@ -5,7 +5,7 @@
 - [x] **F3**. Complete the responsive habit editor, dashboard, history, statistics and settings for #6. Check [the counting rules](product/metrics.md) against the #12 exercise example.
 - [x] **F4**. Verify browser flows at desktop and phone sizes, local-only storage, tab conflicts and accessible controls.
 - [x] **F5**. Verify the merged tree on `main` and retire the temporary screenshots. See #18 and #15.
-- [ ] **F6.a**. Verify Android (#7) on an emulator against the browser after a cold start.
+- [x] **F6.a**. Verified Android (#7) against Chrome after a cold start in [the main run for #20](https://github.com/host39/habits/actions/runs/49881465157).
 - [ ] **F6.b**. Verify iOS (#8) on a simulator against the same completion, history, success and streak expectations.
 - [ ] **F7**. Resume shared persistence, authentication and suite links only when backend work is in scope.
 
@@ -20,4 +20,4 @@
 
 Check open pull requests and the latest `main` run of Desktop and mobile apps. Continue with the first unchecked step. The web MVP landed in #18. The UI guide remains in #6. The temporary branch was removed without merging its screenshots. Keep `main` and the default branch.
 
-Run `make check`, `make ci` and the production web build. In a fresh browser profile, repeat the exercise example, archive and restore it, then verify that a stale second tab cannot overwrite changes. Browser checks passed in Chromium and WebKit. For F6.a, the Android job must pass the Chrome and emulator scenarios on `main`. Confirm that the app was stopped and reopened before closing #7. For F6.b, an iOS compile alone does not verify a simulator session.
+Run `make check`, `make ci` and the production web build. In a fresh browser profile, repeat the exercise example, archive and restore it, then verify that a stale second tab cannot overwrite changes. Browser checks passed in Chromium and WebKit. For F6.b, run the iOS job on the branch. Confirm both the record and verify phases on `main` before closing #8. Keep backend and suite work deferred.
