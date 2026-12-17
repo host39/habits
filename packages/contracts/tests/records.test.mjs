@@ -5,6 +5,7 @@ import {
   scheduleSchema,
   syncRequestSchema,
   syncResponseSchema,
+  taskiesCapabilitySchema,
 } from "@habits/contracts";
 
 const habit = {
@@ -21,12 +22,56 @@ const habit = {
 test("habit data excludes completion history and malformed links", () => {
   assert.deepEqual(habitSchema.parse(habit), habit);
   assert.equal(habitSchema.safeParse({ ...habit, completions: [] }).success, false);
+});
+
+test("linked records require canonical origins or base paths and distinct identities", () => {
+  const [link] = habit.links;
+  for (const server of [
+    "https://example.test/base",
+    "http://localhost:3000",
+    "http://127.0.0.1",
+    "http://[::1]:4000",
+    `https://example.test/${"a".repeat(2027)}`,
+  ]) {
+    assert.equal(
+      habitSchema.safeParse({ ...habit, links: [{ ...link, server }] }).success,
+      true,
+      server
+    );
+  }
+  for (const server of [
+    "http://example.test",
+    "http://127.0.0.2",
+    "https://EXAMPLE.test",
+    "https://example.test:443",
+    "https://example.test/",
+    "https://example.test/base/",
+    "https://example.test/../base",
+    "https://user@example.test",
+    "https://@example.test",
+    "https://example.test?",
+    "https://example.test#",
+    "https://example.test?key=value",
+    "https://example.test#fragment",
+    `https://example.test/${"a".repeat(2028)}`,
+  ]) {
+    assert.equal(
+      habitSchema.safeParse({ ...habit, links: [{ ...link, server }] }).success,
+      false,
+      server
+    );
+  }
+  for (const invalid of [
+    { ...link, id: "  \u2003" },
+    { ...link, id: "a\nb" },
+    { ...link, token: "extra" },
+  ]) {
+    assert.equal(habitSchema.safeParse({ ...habit, links: [invalid] }).success, false);
+  }
+  assert.equal(habitSchema.safeParse({ ...habit, links: [link, link] }).success, false);
   assert.equal(
-    habitSchema.safeParse({
-      ...habit,
-      links: [{ ...habit.links[0], server: "https://user@example.test" }],
-    }).success,
-    false
+    habitSchema.safeParse({ ...habit, links: [link, { ...link, app: "milestones" }] }).success,
+    true
   );
 });
 
@@ -98,4 +143,18 @@ test("sync preserves independent rejection details and completion events", () =>
     }).success,
     false
   );
+});
+
+test("link setup requires the Habits capability and explicit consent state", () => {
+  for (const enabled of [false, true]) {
+    const capability = { app: "habits", enabled };
+    assert.deepEqual(taskiesCapabilitySchema.parse(capability), capability);
+  }
+  for (const value of [
+    { app: "habits" },
+    { app: "habits", enabled: "yes" },
+    { app: "taskies", enabled: true },
+  ]) {
+    assert.equal(taskiesCapabilitySchema.safeParse(value).success, false);
+  }
 });

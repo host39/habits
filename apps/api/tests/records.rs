@@ -23,6 +23,7 @@ const SYNC: &str = "/api/v1/sync";
 struct Client {
     app: Router,
     token: Option<SessionToken>,
+    markers: Vec<&'static str>,
 }
 
 async fn register(auth: &RsAuth, name: &str, setup: Option<&str>) -> SessionToken {
@@ -45,7 +46,12 @@ async fn register(auth: &RsAuth, name: &str, setup: Option<&str>) -> SessionToke
 }
 
 async fn clients() -> (Client, Client) {
-    let config = AppConfig::parse(&Env::load()).expect("API environment");
+    clients_with_links(false).await
+}
+
+async fn clients_with_links(enabled: bool) -> (Client, Client) {
+    let mut config = AppConfig::parse(&Env::load()).expect("API environment");
+    config.taskies_links_enabled = enabled;
     // One session owns all fixture objects. LIKE copies checks and keys, never
     // account data or references to auth.users. Even a reconnect excludes public.
     let db = pool_options(&config.db)
@@ -85,6 +91,7 @@ async fn clients() -> (Client, Client) {
     let client = |token| Client {
         app: app.clone(),
         token: Some(token),
+        markers: Vec::new(),
     };
     (client(admin), client(user))
 }
@@ -95,6 +102,9 @@ impl Client {
             .method(method)
             .uri(path)
             .header(CONTENT_TYPE, "application/json");
+        for marker in &self.markers {
+            request = request.header("X-Taskies-Link", *marker);
+        }
         if let Some(token) = &self.token {
             request = request.header(AUTHORIZATION, format!("Bearer {}", token.expose()));
         }
@@ -276,7 +286,8 @@ async fn completion_replay_is_idempotent() {
 #[ignore = "requires Postgres: run `make test-db`"]
 async fn sync_resolves_stale_writes() {
     let (owner, other) = clients().await;
-    let walk = habit("Walk");
+    let mut walk = habit("Walk");
+    walk["links"] = json!([]);
     let create = json!({"kind":"habits", "id":"walk", "data":walk, "updatedAt":100, "base":null});
     let initial = owner.sync(json!({"push":[create]})).await;
     let base = initial["cursor"].as_i64().expect("cursor");
@@ -295,7 +306,8 @@ async fn sync_resolves_stale_writes() {
     assert_eq!(orphan["pull"], json!([]));
 
     // A matching base accepts an edit despite clock skew.
-    let edited = habit("Walk uphill");
+    let mut edited = habit("Walk uphill");
+    edited["links"] = json!([]);
     let edit = json!({"kind":"habits","id":"walk","data":edited,"updatedAt":90,"base":base});
     let saved = owner
         .sync(json!({"push":[edit,completion], "cursor":base}))
@@ -457,7 +469,7 @@ async fn sync_checks_the_winning_parent_before_the_event() {
     assert_eq!(saved["rejected"], json!([]));
     assert_eq!(saved["accepted"][0]["id"], "first");
     assert_eq!(owner.get(EVENTS, 200).await["total"], 1);
-    let tombstone = json!({"kind":"habits","id":"walk","data":null,"updatedAt":100});
+    let tombstone = json!({"kind":"habits","id":"walk","data":null,"updatedAt":100,"base":saved["accepted"][1]["seq"]});
     let removed = owner.sync(json!({"push":[event,tombstone]})).await;
     assert_eq!(removed["accepted"].as_array().unwrap().len(), 1);
     assert_eq!(removed["accepted"][0]["id"], "walk");
@@ -515,4 +527,92 @@ async fn two_devices_replaying_one_occurrence_share_one_event() {
     let caught_up = owner.sync(json!({"cursor":delta["cursor"]})).await;
     assert_eq!(caught_up["pull"], json!([]));
     assert_eq!(owner.get(HABIT, 200).await["data"], walk);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn taskies_requires_consent_and_a_session() {
+    let (mut owner, _) = clients().await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    owner.markers = vec!["1"];
+    owner.post(SYNC, &json!({}), 403).await;
+    owner.markers.clear();
+    assert_eq!(owner.sync(json!({})).await["pull"][0]["id"], "walk");
+
+    let (mut linked, other) = clients_with_links(true).await;
+    other.post(HABITS, &habit("Walk"), 201).await;
+    for markers in [vec!["0"], vec!["1", "1"], vec!["1, 1"]] {
+        linked.markers = markers;
+        linked.post(SYNC, &json!({}), 400).await;
+    }
+    linked.markers = vec!["1"];
+    assert_eq!(linked.sync(json!({})).await["pull"], json!([]));
+    linked.token = None;
+    linked.post(SYNC, &json!({}), 401).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn stale_devices_cannot_change_links() {
+    let (mut owner, _) = clients_with_links(true).await;
+    let mut walk = habit("Walk");
+    walk["links"] = json!([]);
+    let mut edit = json!({"kind":"habits","id":"walk","data":walk,"updatedAt":10});
+    let initial = owner.sync(json!({"push":[edit]})).await;
+    owner.markers = vec!["1"];
+    edit["updatedAt"] = json!(20);
+    let stale = owner.sync(json!({"push":[edit]})).await;
+    assert_eq!(stale["rejected"][0]["current"]["data"], walk);
+
+    let mut link = json!({"kind":"habits","id":"walk","data":habit("Walk"),"updatedAt":15,"base":initial["cursor"]});
+    let linked = owner.sync(json!({"push":[link]})).await;
+    assert_eq!(linked["accepted"][0]["id"], "walk");
+    owner.markers.clear();
+    edit["base"] = initial["cursor"].clone();
+    let stale = owner.sync(json!({"push":[edit]})).await;
+    assert_eq!(stale["rejected"][0]["current"]["data"], habit("Walk"));
+    edit["base"] = linked["cursor"].clone();
+    let unlinked = owner.sync(json!({"push":[edit]})).await;
+    assert_eq!(unlinked["accepted"][0]["id"], "walk");
+    link["updatedAt"] = json!(30);
+    let stale = owner.sync(json!({"push":[link]})).await;
+    assert_eq!(stale["rejected"][0]["current"]["data"], walk);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn scheduled_undo_and_readd_require_the_latest_revision() {
+    let (mut owner, _) = clients_with_links(true).await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    let id = format!("occurrence-{}", "a".repeat(64));
+    let mut log = json!({"kind":"completions","id":id,"data":event(&id),"updatedAt":10,"base":1});
+    let missing = owner.sync(json!({"push":[log]})).await;
+    assert_eq!(missing["rejected"][0]["reason"], "invalid");
+    log["base"] = Value::Null;
+    owner.markers = vec!["1"];
+    let saved = owner.sync(json!({"push":[log]})).await;
+    let seq = &saved["accepted"][0]["seq"];
+    assert!(seq.is_number());
+    owner.markers.clear();
+    log["updatedAt"] = json!(20);
+    let duplicate = owner.sync(json!({"push":[log]})).await;
+    assert_eq!(&duplicate["rejected"][0]["current"]["seq"], seq);
+
+    let undo = json!({"kind":"completions","id":id,"data":null,"base":seq,"updatedAt":5});
+    let removed = owner.sync(json!({"push":[undo]})).await;
+    let tombstone = &removed["accepted"][0]["seq"];
+    assert!(tombstone.is_number());
+    let replay = owner.sync(json!({"push":[log]})).await;
+    assert_eq!(
+        replay["rejected"][0]["current"],
+        json!({"seq":tombstone,"data":null,"updatedAt":5})
+    );
+    log["base"] = tombstone.clone();
+    let restored = owner.sync(json!({"push":[log]})).await;
+    assert_eq!(restored["accepted"][0]["id"], id);
+    let mut stale = undo;
+    stale["updatedAt"] = json!(30);
+    let replay = owner.sync(json!({"push":[stale]})).await;
+    assert_eq!(replay["rejected"][0]["current"]["data"], event(&id));
+    assert_eq!(owner.get(EVENTS, 200).await["items"], json!([event(&id)]));
 }

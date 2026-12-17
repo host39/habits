@@ -3,13 +3,13 @@
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use habits_contracts::{
     Completion, DetailsResponse, ErrorResponse, Habit, ListResponse, SyncRequest, SyncResponse,
 };
 use habits_core::records::Push;
 use habits_core::{DEFAULT_PAGE_OFFSET, DEFAULT_PAGE_SIZE, DomainError, DomainResult};
-use habits_middleware::{Actor, HttpError, JsonBody};
+use habits_middleware::{Actor, HttpError, JsonBody, TASKIES_LINK_HEADER};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::IntoParams;
@@ -261,9 +261,11 @@ async fn delete_completion(
 #[utoipa::path(
     post, path = "/sync", tag = "sync",
     security(("bearerAuth" = [])),
+    params(("X-Taskies-Link" = Option<String>, Header, description = "Taskies devices must send 1")),
     request_body = SyncRequest,
     responses(
         (status = OK, body = SyncResponse),
+        (status = FORBIDDEN, body = ErrorResponse),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
@@ -274,8 +276,20 @@ async fn delete_completion(
 async fn sync(
     State(state): State<AppState>,
     actor: Actor,
+    headers: HeaderMap,
     JsonBody(request): JsonBody<SyncRequest>,
 ) -> Result<Json<Value>, HttpError> {
+    let mut markers = headers.get_all(TASKIES_LINK_HEADER).iter();
+    let taskies = match markers.next() {
+        None => false,
+        Some(value) if value != "1" || markers.next().is_some() => {
+            return Err(DomainError::validation("Invalid X-Taskies-Link header.").into());
+        }
+        Some(_) if !state.config.taskies_links_enabled => {
+            return Err(DomainError::forbidden("Taskies links are disabled.").into());
+        }
+        Some(_) => true,
+    };
     if request.push.len() > 500 {
         return Err(HttpError::Status {
             status: StatusCode::PAYLOAD_TOO_LARGE,
@@ -294,6 +308,7 @@ async fn sync(
             data: change.data,
             updated_at: change.updated_at,
             base: change.base,
+            taskies,
         })
         .collect();
     Ok(Json(

@@ -1,19 +1,33 @@
 import {
+  completionSchema,
   type PushChange,
   type SyncRecord,
   type SyncResponse,
   syncResponseSchema,
 } from "@habits/contracts";
 import type { Account } from "@web/auth/AccountGate";
-import type { Habit } from "@web/habits/model";
+import { count, done, due, type Habit, scheduleAt } from "@web/habits/model";
 
 type Data = SyncRecord["data"];
 type Kind = SyncRecord["kind"];
 type Entry = { seq: number; data: Data };
 
+async function completionId(habit: Habit, day: string, fallback: string, occupied: Set<string>) {
+  const schedule = scheduleAt(habit, day);
+  if (!schedule || done(habit, day) || !due(habit, day)) return fallback;
+  for (let slot = 1; slot <= schedule.perDay; slot++) {
+    const bytes = new TextEncoder().encode(JSON.stringify([habit.id, day, slot]));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const id = `occurrence-${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    if (!occupied.has(id)) return id;
+  }
+  return fallback;
+}
+
 // Keep server revisions and suite links separate from the local profile and editable form.
 export function hosted(account: NonNullable<Account>) {
   const records = new Map<string, Entry>();
+  const revisions = new WeakMap<Habit[], number>();
   let cursor = 0;
   function snapshot() {
     const habits = new Map<string, Habit>();
@@ -26,12 +40,18 @@ export function hosted(account: NonNullable<Account>) {
         habits.get(habitId)?.completions.push(event);
       }
     }
-    return [...habits.values()];
+    const result = [...habits.values()];
+    revisions.set(result, cursor);
+    return result;
   }
 
   function store(key: string, seq: number, data: Data) {
-    if (data) records.set(key, { seq, data });
-    else records.delete(key);
+    // Sync may coalesce an undo and re-add into one new revision.
+    // Order events by revision so undo chooses the same slot on every device.
+    const previous = records.get(key);
+    if (previous && previous.seq >= seq) return;
+    if (previous && data && "habitId" in data) records.delete(key);
+    records.set(key, { seq, data });
   }
 
   function apply(result: SyncResponse, push: PushChange[]) {
@@ -73,7 +93,7 @@ export function hosted(account: NonNullable<Account>) {
     }
   }
 
-  function collect(
+  async function collect(
     habit: Habit,
     old: Habit | undefined,
     change: (kind: Kind, id: string, data: Data) => void
@@ -84,15 +104,22 @@ export function hosted(account: NonNullable<Account>) {
       const links = stored && "links" in stored ? stored.links : undefined;
       change("habits", habit.id, { ...details, links });
     }
-    const removed = new Set(old?.completions.map((event) => event.id));
-    for (const event of completions) {
-      if (!removed.delete(event.id))
-        change("completions", event.id, { ...event, habitId: habit.id });
+    const occupied = new Set(old?.completions.map((event) => event.id));
+    const removed = new Set(occupied);
+    const added = completions.filter((event) => !removed.delete(event.id));
+    let prior = { ...habit, completions: old?.completions ?? [] };
+    for (const event of added) {
+      const data = completionSchema.parse({ ...event, habitId: habit.id });
+      if (count(prior, event.day) >= 20) throw new Error("Too many completions");
+      data.id = await completionId(prior, event.day, event.id, occupied);
+      change("completions", data.id, data);
+      occupied.add(data.id);
+      prior = { ...prior, completions: [...prior.completions, data] };
     }
     for (const id of removed) change("completions", id, null);
   }
 
-  function delta(previous: Habit[], next: Habit[]) {
+  async function delta(previous: Habit[], next: Habit[]) {
     const changes: PushChange[] = [];
     const parents = new Map<string, Habit | undefined>();
     const before = new Map(previous.map((habit) => [habit.id, habit]));
@@ -104,15 +131,24 @@ export function hosted(account: NonNullable<Account>) {
       const old = before.get(habit.id);
       if (old === habit) continue;
       parents.set(habit.id, old);
-      collect(habit, old, change);
+      await collect(habit, old, change);
     }
     return { parents, changes };
   }
 
   async function save(previous: Habit[], next: Habit[]) {
-    const { parents, changes } = delta(previous, next);
+    const { parents, changes } = await delta(previous, next);
     // Recheck the affected records before applying edits from a long-lived tab.
     const latest = await exchange();
+    // A new tombstone is invisible in the snapshot. Only an edit made after that
+    // revision was seen may re-create its slot.
+    const revision = revisions.get(previous) ?? 0;
+    const conflict = changes.some(({ kind, id, data }) => {
+      const stored = records.get(kind + id);
+      if (!stored) return false;
+      return stored.seq > revision || (kind === "completions" && data && stored.data);
+    });
+    if (conflict) return { ...latest, rejected: true };
     const current = new Map(latest.habits.map((habit) => [habit.id, habit]));
     for (const [id, original] of parents) {
       if (JSON.stringify(current.get(id)) !== JSON.stringify(original))

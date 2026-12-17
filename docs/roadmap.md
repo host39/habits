@@ -12,6 +12,7 @@
 - [x] **F7.c**. Package the [hosted app](deployment-container.md) with PostgreSQL (#14).
 - [x] **F7.d**. Enforce ownership, limits and browser policies. Track [dependency advisories](dependencies.md) (#13).
 - [x] **F7.e.1**. Check canonical schedules, replay across two cursors, browser preflight and signed-out habit links in Habits.
+- [x] **F7.e.2**. Enforce opt-in and exact revisions for linked writes, and share scheduled slot IDs with Taskies.
 - [ ] **F7.e**. Verify the Taskies link against the published shared contract and a working Taskies client (#4).
 
 ## Mobile Checks
@@ -34,12 +35,13 @@ The browser checks also cover the historical best streak after a missed day, key
 | F7.c | Start a fresh installation | Astra and Sol | Verify deployment | F7.b | Compose, readiness and Chrome | `Dockerfile`, `compose.example.yml`, `scripts/test-hosted.mjs` |
 | F7.d | Verify access and input limits | Astra and Sol | Protect hosted data | F7.b | Two-account tests and dependency review | `apps/api/tests`, `packages/middleware` |
 | F7.e.1 | Check the Habits side | Astra and Sol | Give client developers a tested API baseline | F7.b and F7.c | Contract tests, PostgreSQL and Chrome | `packages/contracts`, `apps/api`, `scripts/test-hosted.mjs` |
-| F7.e | Complete a linked task from either app | Astra | Confirm one event and the next occurrence | F7.e.1 and Taskies | Two-client round trip | `apps/api/tests` |
+| F7.e.2 | Gate linked writes | Astra and Sol | Preserve undo across retries | F7.e.1 and Taskies #148 | PostgreSQL, API-only and browser tests | `apps/api`, `packages`, `apps/web/src/habits` |
+| F7.e | Complete a linked task from either app | Astra | Confirm one event and the next occurrence | F7.e.2 and Taskies | Two-client round trip | `apps/api/tests` |
 
 ## How to Resume
 
 1. Check the current `main` tree, open PRs and CI. The hosted baseline landed in #23 with [API and Chrome checks](https://github.com/host39/habits/actions/runs/49929614042) and [native checks](https://github.com/host39/habits/actions/runs/49929614097).
-2. Resume #4 at F7.e. Check [the shared contract](https://github.com/host39/taskies/issues/148), [the client link engine](https://github.com/host39/taskies/issues/149) and [the Taskies integration](https://github.com/host39/taskies/issues/129). The client can develop against F7.e.1 without waiting for #4 to close. Confirm how it maps flexible weekly targets and multiple daily completions before deriving occurrence IDs.
+2. Resume #4 at F7.e. Use [the shared contract](https://github.com/host39/taskies/blob/main/docs/integrations.md) and check [the client link engine](https://github.com/host39/taskies/issues/149) and [the Taskies integration](https://github.com/host39/taskies/issues/129). The client can develop against F7.e.2 without waiting for #4 to close. Check flexible weekly targets and multiple daily slots against the contract.
 3. With Taskies encryption off, allow its exact web origin and open `/habits/{id}` from a linked task. Complete an occurrence in each app on separate dates, replay each change and check one event per occurrence and the correct next task date. Habits owns history and never calls Taskies or stores its tokens.
 4. Keep #4 open until the two-app check passes on `main`. Track the Milestones summary in #5 separately.
 

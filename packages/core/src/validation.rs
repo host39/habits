@@ -114,7 +114,12 @@ pub fn habit(data: &Value) -> Result<(), &'static str> {
     }
     if let Some(links) = data.get("links") {
         let links = links.as_array().ok_or("links")?;
-        if links.len() > 32 || !links.iter().all(valid_link) {
+        if links.len() > 32
+            || !links
+                .iter()
+                .enumerate()
+                .all(|(index, link)| valid_link(link) && !links[..index].contains(link))
+        {
             return Err("links");
         }
     }
@@ -192,29 +197,26 @@ fn valid_link(link: &Value) -> bool {
             Some("taskies" | "milestones" | "habits")
         )
         && link["id"].as_str().is_some_and(|id| {
-            (1..=200).contains(&id.chars().count()) && !id.chars().any(char::is_control)
+            !id.trim().is_empty() && id.chars().count() <= 200 && !id.chars().any(char::is_control)
         })
         && link["server"].as_str().is_some_and(valid_server)
 }
 
 // Only validate syntax. The server never resolves or contacts linked accounts.
 fn valid_server(server: &str) -> bool {
-    if server.len() > 2048
-        || server.contains(['\\', '?', '#'])
-        || server
-            .chars()
-            .any(|ch| ch.is_control() || ch.is_whitespace())
-    {
+    if server.len() > 2048 || server.ends_with('/') {
         return false;
     }
-    let Some((scheme, rest)) = server.split_once("://") else {
+    let Ok(url) = Url::parse(server) else {
         return false;
     };
-    let authority = rest.split_once('/').map_or(rest, |(host, _)| host);
-    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        && !authority.is_empty()
-        && !authority.contains('@')
-        && Url::parse(server).is_ok_and(|url| url.has_host())
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    (url.scheme() == "https" || (local && url.scheme() == "http"))
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.as_str().trim_end_matches('/') == server
 }
 
 #[cfg(test)]

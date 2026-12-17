@@ -16,6 +16,7 @@ RSAuth handles first setup, OPAQUE sign-in, sessions and account administration 
 | GET, PUT, DELETE | `/api/v1/habits/{id}` | Read, replace or delete a habit |
 | GET, POST | `/api/v1/habits/{id}/completions` | List completions or record an event |
 | DELETE | `/api/v1/habits/{id}/completions/{eventId}` | Delete a completion |
+| GET | `/api/v1/links/taskies` | Public capability with `app` and `enabled`, independent of the web UI |
 | POST | `/api/v1/sync` | Push and pull account records using the Taskies sync envelope |
 
 List routes default to 25 records and accept `limit` from 1 to 100 and a nonnegative `offset`. The request limit is 2 MiB. Each record can contain up to 32 KiB of compact JSON. Use 1–200 URL-safe characters for record IDs (letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Dates run from 1900 through 2100.
@@ -23,6 +24,12 @@ List routes default to 25 records and accept `limit` from 1 to 100 and a nonnega
 The sync route accepts a JSON object with `cursor` and `push`. Start with `{"cursor":0,"push":[]}`. Include up to 500 changes per request using the `habits` and `completions` kinds. Each change includes `id`, `updatedAt` in Unix milliseconds, and `data`. Use `data: null` to delete and `base` for the last known record sequence, if any.
 
 The response is the raw object `{cursor, accepted, rejected, pull, more}`. Apply the returned changes and use the returned cursor for the next pull. While `more` is true, keep pulling with an empty push list. See `/doc` for the record schemas and per-change rejection reasons.
+
+## Optional Taskies Sync
+
+Both apps work independently. To pair them, enable `TASKIES_LINKS_ENABLED` in Habits and explicitly connect from a plaintext Taskies account. For browsers, allow the exact Taskies origin. Habits never calls Taskies. Taskies checks the [integration contract](https://github.com/host39/taskies/blob/main/docs/integrations.md) capability and sends `X-Taskies-Link: 1` on authenticated sync. A disabled deployment returns 403 for those requests. Do not retry without the header.
+
+For marked pushes, changes to links and scheduled completion IDs starting with `occurrence-`, use the exact last sequence as `base`. Only new records take a null base. A newer timestamp cannot revive a deleted occurrence. Use the tombstone sequence for an intentional re-add.
 
 ## Adding a Documented Route
 
