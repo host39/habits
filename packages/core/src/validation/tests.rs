@@ -164,8 +164,28 @@ fn links_only_contain_a_suite_record_and_server_base() {
     let link =
         json!({"app":"taskies", "server":"https://tasks.example.org/base", "id":"habits-123"});
     data["links"] = json!([link]);
-    assert_eq!(habit(&data), Ok(()));
     for server in [
+        "https://tasks.example.org/base",
+        "http://localhost:3000",
+        "http://127.0.0.1",
+        "http://[::1]:4000",
+        &format!("https://example.test/{}", "a".repeat(2027)),
+    ] {
+        data["links"][0]["server"] = json!(server);
+        assert_eq!(habit(&data), Ok(()), "{server}");
+    }
+    for server in [
+        "http://tasks.example.org",
+        "http://127.0.0.2",
+        "https://TASKS.example.org",
+        "https://tasks.example.org:443",
+        "https://tasks.example.org/",
+        "https://tasks.example.org/base/",
+        "https://tasks.example.org/../base",
+        "https://@tasks.example.org",
+        "https://tasks.example.org?",
+        "https://tasks.example.org#",
+        &format!("https://example.test/{}", "a".repeat(2028)),
         "file:///tmp",
         "javascript:alert(1)",
         "https://",
@@ -176,9 +196,14 @@ fn links_only_contain_a_suite_record_and_server_base() {
         "https://tasks.example.org/\n",
     ] {
         data["links"][0]["server"] = json!(server);
-        assert_eq!(habit(&data), Err("links"));
+        assert_eq!(habit(&data), Err("links"), "{server}");
     }
-    for (field, value) in [("app", "other"), ("id", "a\nb"), ("token", "unknown")] {
+    for (field, value) in [
+        ("app", "other"),
+        ("id", "a\nb"),
+        ("id", "  \u{2003}"),
+        ("token", "unknown"),
+    ] {
         data["links"] = json!([link]);
         data["links"][0][field] = json!(value);
         assert_eq!(habit(&data), Err("links"));
@@ -186,6 +211,14 @@ fn links_only_contain_a_suite_record_and_server_base() {
     data["links"] = json!([link]);
     data["links"][0]["id"] = json!("tasks/a b");
     assert_eq!(habit(&data), Ok(()));
-    data["links"] = Value::Array(vec![link; 33]);
+    data["links"] = json!([link, link]);
+    assert_eq!(habit(&data), Err("links"));
+    data["links"] = Value::Array(
+        (0..33)
+            .map(
+                |id| json!({"app":"taskies", "server":"https://example.test", "id":id.to_string()}),
+            )
+            .collect(),
+    );
     assert_eq!(habit(&data), Err("links"));
 }

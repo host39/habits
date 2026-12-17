@@ -59,8 +59,16 @@ async fn batch(
     let mut writes = Vec::new();
     for change in changes {
         let row = stored.get(&change.id);
+        if row.is_none() && !change.can_create() {
+            rejected.push(invalid(&change, "base"));
+            continue;
+        }
         if let Some(record) = row
-            && !change.wins(record.seq, record.updated_at)
+            && !change.wins(
+                record.seq,
+                record.updated_at,
+                record.data.as_ref().unwrap_or(&Value::Null),
+            )
         {
             rejected.push(
                 json!({"kind":change.kind,"id":change.id,"reason":"conflict",

@@ -22,6 +22,7 @@ import type { Schedule } from "@contracts/generated/Schedule";
 import type { SyncRecord } from "@contracts/generated/SyncRecord";
 import type { SyncRequest } from "@contracts/generated/SyncRequest";
 import type { SyncResponse } from "@contracts/generated/SyncResponse";
+import type { TaskiesCapability } from "@contracts/generated/TaskiesCapability";
 import { z } from "zod";
 
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
@@ -47,9 +48,15 @@ export type {
   SyncRecord,
   SyncRequest,
   SyncResponse,
+  TaskiesCapability,
 };
 
 export const REQUEST_ID_HEADER = "X-Request-Id";
+
+export const taskiesCapabilitySchema = z.strictObject({
+  app: z.literal("habits"),
+  enabled: z.boolean(),
+}) satisfies z.ZodType<TaskiesCapability>;
 
 export const rootResponseSchema = z.object({
   status: z.string(),
@@ -105,18 +112,26 @@ export const linkAppSchema = z.enum([
   "habits",
 ]) satisfies z.ZodType<LinkApp>;
 
+function validLinkServer(server: string): boolean {
+  if (new TextEncoder().encode(server).length > 2048 || server.endsWith("/")) return false;
+  if (!URL.canParse(server)) return false;
+  const url = new URL(server);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  return (
+    (url.protocol === "https:" || (local && url.protocol === "http:")) &&
+    !url.username &&
+    !url.password &&
+    !/[?#]/.test(server) &&
+    url.href.replace(/\/$/, "") === server
+  );
+}
+
 export const linkSchema = z.strictObject({
   app: linkAppSchema,
-  server: z
+  server: z.string().refine(validLinkServer),
+  id: z
     .string()
-    .regex(/^https?:\/\/[^/@]+(?:\/.*)?$/i)
-    .refine(
-      (value) =>
-        !/[\s\\?#\p{Cc}]/u.test(value) &&
-        new TextEncoder().encode(value).length <= 2048 &&
-        URL.canParse(value)
-    ),
-  id: z.string().refine((id) => id.length > 0 && [...id].length <= 200 && !/\p{Cc}/u.test(id)),
+    .refine((id) => /\P{White_Space}/u.test(id) && [...id].length <= 200 && !/\p{Cc}/u.test(id)),
 }) satisfies z.ZodType<Link>;
 
 // Mirror the API's canonical RRULE subset. Day indices start on Sunday,
@@ -182,7 +197,16 @@ export const habitSchema = z.strictObject({
     .string()
     .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
     .optional(),
-  links: z.array(linkSchema).max(32).optional(),
+  links: z
+    .array(linkSchema)
+    .max(32)
+    .refine(
+      (links) =>
+        new Set(links.map(({ app, server, id }) => JSON.stringify([app, server, id]))).size ===
+        links.length,
+      "Duplicate record link"
+    )
+    .optional(),
 }) satisfies z.ZodType<Habit>;
 
 const recordedAt = z.iso.datetime({ offset: true });

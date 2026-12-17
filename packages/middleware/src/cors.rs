@@ -6,6 +6,9 @@ use url::Url;
 
 use crate::request_id::REQUEST_ID_HEADER;
 
+pub const TASKIES_LINK_HEADER: header::HeaderName =
+    header::HeaderName::from_static("x-taskies-link");
+
 #[derive(Clone, Debug, Default)]
 pub struct CorsOptions {
     pub allow_localhost: bool,
@@ -45,6 +48,7 @@ pub fn cors(options: CorsOptions) -> CorsLayer {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            TASKIES_LINK_HEADER,
             REQUEST_ID_HEADER,
         ])
         .expose_headers([

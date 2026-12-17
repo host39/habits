@@ -17,6 +17,7 @@ pub struct Push {
     pub data: Value,
     pub updated_at: i64,
     pub base: Option<i64>,
+    pub taskies: bool,
 }
 
 impl Push {
@@ -44,10 +45,24 @@ impl Push {
         check_data(&self.data, event)
     }
 
-    /// Only a stale base needs timestamp arbitration. Ties preserve the server record.
-    pub fn wins(&self, seq: i64, updated_at: i64) -> bool {
-        self.base == Some(seq) || self.updated_at > updated_at
+    /// A delayed edit cannot undo a link change or replay a scheduled slot over an undo.
+    fn conditional(&self, current: &Value) -> bool {
+        self.taskies
+            || (self.kind == "completions" && self.id.starts_with("occurrence-"))
+            || links(&self.data) != links(current)
     }
+
+    pub fn can_create(&self) -> bool {
+        self.base.is_none() || !self.conditional(&Value::Null)
+    }
+
+    pub fn wins(&self, seq: i64, updated_at: i64, current: &Value) -> bool {
+        self.base == Some(seq) || (self.updated_at > updated_at && !self.conditional(current))
+    }
+}
+
+fn links(data: &Value) -> &[Value] {
+    data["links"].as_array().map_or(&[], Vec::as_slice)
 }
 
 fn check_data(data: &Value, event: bool) -> Result<(), &'static str> {
@@ -154,5 +169,45 @@ impl Records {
             return Err(invalid("push"));
         }
         self.0.sync(owner, cursor, push).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_ordinary_edits_use_timestamps() {
+        let linked =
+            json!({"links":[{"app":"taskies","server":"https://tasks.example.org","id":"t"}]});
+        let mut change = Push {
+            kind: "habits".into(),
+            id: "walk".into(),
+            data: linked.clone(),
+            updated_at: 20,
+            base: Some(1),
+            taskies: false,
+        };
+        assert!(change.wins(2, 10, &linked));
+        assert!(!change.wins(2, 20, &linked));
+        assert!(!change.wins(2, 10, &json!({})));
+        change.data = Value::Null;
+        assert!(!change.wins(2, 10, &linked));
+        assert!(change.wins(2, 10, &json!({"links":[]})));
+        change.taskies = true;
+        assert!(!change.can_create());
+        assert!(!change.wins(2, 10, &Value::Null));
+        assert!(change.wins(1, 30, &Value::Null));
+
+        change.taskies = false;
+        change.kind = "completions".into();
+        assert!(change.wins(2, 10, &Value::Null));
+        change.id = "occurrence-slot".into();
+        assert!(!change.can_create());
+        assert!(!change.wins(2, 10, &Value::Null));
+        change.base = None;
+        assert!(change.can_create());
+        assert!(!change.wins(2, 10, &Value::Null));
     }
 }

@@ -13,6 +13,7 @@ Rust binaries read the process environment. `scripts/with-env.sh <file> <command
 | `PORT` | `3000` | HTTP port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `WEB_ROOT` | Unset | Directory containing the built web app. With this set, the server serves the web app and API together |
+| `TASKIES_LINKS_ENABLED` | `false` | Allow explicitly paired Taskies clients to use marked sync requests. Leave `WEB_ROOT` unset for an API-only deployment |
 | `CORS_ALLOWED_ORIGINS` | Empty | Comma-separated exact browser origins, for example `https://tasks.example.org`. Include a non-default port if used. Origins omit paths and trailing slashes. Loopback HTTP origins are allowed automatically in `local` |
 
 ## PostgreSQL

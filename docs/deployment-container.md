@@ -23,6 +23,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
 | `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
 | `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
+| `TASKIES_LINKS_ENABLED` | Optional. Enable only when pairing Taskies. Defaults to `false` |
 | `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
 
 The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database.

@@ -12,6 +12,7 @@ pub struct AppConfig {
     pub web_root: Option<String>,
     /// Exact allowed browser origins.
     pub cors_allowed_origins: Vec<String>,
+    pub taskies_links_enabled: bool,
     pub db: DbConfig,
 }
 
@@ -29,6 +30,7 @@ impl AppConfig {
             .map(|value| comma_list(&value))
             .unwrap_or_default();
 
+        let taskies_links_enabled = parser.parse_or("TASKIES_LINKS_ENABLED", false);
         let web_root = parser.optional("WEB_ROOT");
         if cors_allowed_origins
             .iter()
@@ -48,6 +50,7 @@ impl AppConfig {
             log_level,
             web_root,
             cors_allowed_origins,
+            taskies_links_enabled,
             db: DbConfig::parse(env)?,
         })
     }
@@ -88,6 +91,7 @@ mod tests {
         assert_eq!(config.port, 3000);
         assert_eq!(config.log_level, LogLevel::Info);
         assert!(config.cors_allowed_origins.is_empty());
+        assert!(!config.taskies_links_enabled);
     }
 
     #[test]
@@ -96,9 +100,13 @@ mod tests {
             ("ENVIRONMENT", "qa"),
             ("PORT", "http"),
             ("LOG_LEVEL", "loud"),
+            ("TASKIES_LINKS_ENABLED", "yes"),
         ]))
         .expect_err("invalid");
-        assert_eq!(error.fields, vec!["ENVIRONMENT", "PORT", "LOG_LEVEL"]);
+        assert_eq!(
+            error.fields,
+            vec!["ENVIRONMENT", "PORT", "LOG_LEVEL", "TASKIES_LINKS_ENABLED"]
+        );
     }
 
     #[test]
