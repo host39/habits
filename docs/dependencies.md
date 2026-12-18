@@ -4,7 +4,7 @@ Run `pnpm audit`, `pnpm audit --prod`, `cargo audit` and `cargo audit --file pac
 
 ## Hosted Rust
 
-- `crypto-bigint` 0.5.5 (RUSTSEC-2026-0387) comes through OPAQUE. [RSAuth's provider decision](https://github.com/host39/rsauth/blob/9b3a8e187cadc9b148e68a0ab4687b00a2aead47/docs/adr/011-opaque-password-authentication.md) explains why its Ristretto-only configuration does not use the affected arithmetic.
+- `crypto-bigint` 0.5.5 (RUSTSEC-2026-0387) comes through OPAQUE. [RSAuth's provider decision](https://github.com/atb00ker/rsauth/blob/9b3a8e187cadc9b148e68a0ab4687b00a2aead47/docs/adr/011-opaque-password-authentication.md) explains why its Ristretto-only configuration does not use the affected arithmetic.
 - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620) is also in the provider stack. Its affected AVX-512 backend requires nightly Rust. The image and CI use stable Rust. Keep the provider and client compatible and move to patched major versions through RSAuth.
 
 Both advisories remain visible to Cargo Audit. Maintenance warnings also cover `chrono` in both workspaces and `zbus_names`, `zvariant` and `zvariant_derive` in the native workspace. Track supported replacements with SQLx and Tauri.

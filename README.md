@@ -26,7 +26,7 @@ Logos, icons, colours and social images are in [`docs/brand`](docs/brand/README.
 
 ---
 
-Started from [Rust Initialization](https://github.com/host39/template-rust-init).
+Started from [Rust Initialization](https://github.com/atb00ker/template-rust-init).
 
 ---
 
@@ -129,7 +129,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates 
 - **Environment variables**: [docs/env.md](./docs/env.md)
 - **OpenAPI and API Routes**: [docs/openapi.md](./docs/openapi.md)
 - **Deployment**: [container](./docs/deployment-container.md) or [AWS Lambda](./docs/deployment-lambda.md)
-- **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/host39/template-rust-init/blob/main/docs/template/README.md)
+- **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
 - **Claude Code**: [CLAUDE.md](./CLAUDE.md)
   - **Rules** (auto-applied by path): `.claude/rules/*.md`
   - **Skills** (on demand): `/add-domain`, `/architecture`, `/api-response-patterns`, `/bruno-tests`, `/dotted-error-messages`, `/undraw-illustrations`, `/brand-kit`, `/code-quality`, `/security-check`, `/agent-workflows`, `/feature-conductor`, `/version-bump` in `.claude/skills/`

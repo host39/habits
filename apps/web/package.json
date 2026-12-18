@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@habits/contracts": "workspace:*",
-    "@rsauth/contracts": "github:host39/rsauth#9b3a8e187cadc9b148e68a0ab4687b00a2aead47&path:packages/contracts",
+    "@rsauth/contracts": "github:atb00ker/rsauth#9b3a8e187cadc9b148e68a0ab4687b00a2aead47&path:packages/contracts",
     "@serenity-kit/opaque": "1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
     "react": "^19.3.1",
