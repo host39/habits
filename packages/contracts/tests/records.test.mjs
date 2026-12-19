@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   habitSchema,
+  habitSummarySchema,
   scheduleSchema,
   syncRequestSchema,
   syncResponseSchema,
@@ -22,6 +23,19 @@ const habit = {
 test("habit data excludes completion history and malformed links", () => {
   assert.deepEqual(habitSchema.parse(habit), habit);
   assert.equal(habitSchema.safeParse({ ...habit, completions: [] }).success, false);
+});
+
+test("habit summaries accept forecasts beyond the final stored year", () => {
+  const summary = { totalCompletions: 1, lastCompletion: "2100-12-31" };
+  assert.deepEqual(habitSummarySchema.parse(summary), summary);
+  for (const nextOccurrence of [null, "2101-01-01"]) {
+    const forecast = { ...summary, nextOccurrence };
+    assert.deepEqual(habitSummarySchema.parse(forecast), forecast);
+  }
+  assert.equal(
+    habitSummarySchema.safeParse({ ...summary, nextOccurrence: "2101-02-29" }).success,
+    false
+  );
 });
 
 test("linked records require canonical origins or base paths and distinct identities", () => {
