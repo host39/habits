@@ -16,6 +16,7 @@ use tower::ServiceExt;
 const SETUP: &str = "test-only-setup-token";
 const HABITS: &str = "/api/v1/habits";
 const HABIT: &str = "/api/v1/habits/walk";
+const SUMMARY: &str = "/api/v1/habits/walk/summary";
 const EVENTS: &str = "/api/v1/habits/walk/completions";
 const EVENT: &str = "/api/v1/habits/walk/completions/first";
 const SYNC: &str = "/api/v1/sync";
@@ -239,6 +240,38 @@ async fn accounts_own_their_records() {
     );
     assert_eq!(other.get(HABIT, 200).await["data"], separate);
     assert_eq!(other.get(EVENTS, 200).await["items"], json!([later]));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
+async fn habit_summary_excludes_other_accounts_and_undone_events() {
+    let (owner, other) = clients().await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    assert_eq!(
+        owner.get(SUMMARY, 200).await,
+        json!({"data":{"totalCompletions":0,"lastCompletion":null}})
+    );
+    other.get(SUMMARY, 404).await;
+    other.post(HABITS, &habit("Another walk"), 201).await;
+    let mut unrelated = event("other");
+    unrelated["day"] = json!("2024-03-02");
+    other.post(EVENTS, &unrelated, 201).await;
+
+    let mut latest = event("first");
+    latest["day"] = json!("2024-03-01");
+    owner.post(EVENTS, &latest, 201).await;
+    owner.post(EVENTS, &event("second"), 201).await;
+    assert_eq!(
+        owner.get(SUMMARY, 200).await,
+        json!({"data":{"totalCompletions":2,"lastCompletion":"2024-03-01"}})
+    );
+    owner.send("DELETE", EVENT, Body::empty(), 204).await;
+    assert_eq!(
+        owner.get(SUMMARY, 200).await,
+        json!({"data":{"totalCompletions":1,"lastCompletion":"2024-02-29"}})
+    );
+    owner.send("DELETE", HABIT, Body::empty(), 204).await;
+    owner.get(SUMMARY, 404).await;
 }
 
 #[tokio::test]

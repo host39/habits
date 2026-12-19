@@ -92,6 +92,17 @@ pub struct Completion {
     pub recorded_at: String,
 }
 
+/// A habit's live completion count and latest local completion day.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HabitSummary {
+    #[schema(minimum = 0)]
+    pub total_completions: i64,
+    #[schema(format = Date, required = true)]
+    pub last_completion: Option<String>,
+}
+
 // Omission is allowed. An explicit null must fail just as it does in a synced record.
 mod optional {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};

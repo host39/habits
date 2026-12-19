@@ -14,10 +14,13 @@ RSAuth handles first setup, OPAQUE sign-in, sessions and account administration 
 | --- | --- | --- |
 | GET, POST | `/api/v1/habits` | List or create habits |
 | GET, PUT, DELETE | `/api/v1/habits/{id}` | Read, replace or delete a habit |
+| GET | `/api/v1/habits/{id}/summary` | Read completion count and latest completion day |
 | GET, POST | `/api/v1/habits/{id}/completions` | List completions or record an event |
 | DELETE | `/api/v1/habits/{id}/completions/{eventId}` | Delete a completion |
 | GET | `/api/v1/links/taskies` | Public capability with `app` and `enabled`, independent of the web UI |
 | POST | `/api/v1/sync` | Push and pull account records using the Taskies sync envelope |
+
+A signed-in Milestones client can request a habit summary from the Habits API. The response wraps `totalCompletions` and `lastCompletion` in `data`. The count excludes undone events and the date is the latest recorded local day, or `null` when no completions exist. The summary does not include event history. Configure the exact Milestones web origin in [`CORS_ALLOWED_ORIGINS`](env.md). Open the full habit at `/habits/{id}` on the Habits web origin.
 
 List routes default to 25 records and accept `limit` from 1 to 100 and a nonnegative `offset`. The request limit is 2 MiB. Each record can contain up to 32 KiB of compact JSON. Use 1–200 URL-safe characters for record IDs (letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Dates run from 1900 through 2100.
 

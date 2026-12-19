@@ -5,7 +5,8 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use habits_contracts::{
-    Completion, DetailsResponse, ErrorResponse, Habit, ListResponse, SyncRequest, SyncResponse,
+    Completion, DetailsResponse, ErrorResponse, Habit, HabitSummary, ListResponse, SyncRequest,
+    SyncResponse,
 };
 use habits_core::records::Push;
 use habits_core::{DEFAULT_PAGE_OFFSET, DEFAULT_PAGE_SIZE, DomainError, DomainResult};
@@ -22,6 +23,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_habits, create_habit))
         .routes(routes!(get_habit, update_habit, delete_habit))
+        .routes(routes!(habit_summary))
         .routes(routes!(list_completions, create_completion))
         .routes(routes!(delete_completion))
         .routes(routes!(sync))
@@ -134,6 +136,32 @@ async fn get_habit(
 ) -> Result<Json<DetailsResponse<Value>>, HttpError> {
     let data = state.records.get(actor.id, &path(habit)?).await?;
     Ok(Json(DetailsResponse { data }))
+}
+
+#[utoipa::path(
+    get, path = "/habits/{id}/summary", tag = "habits",
+    security(("bearerAuth" = [])),
+    params(("id" = String, Path)),
+    responses(
+        (status = OK, body = DetailsResponse<HabitSummary>),
+        (status = BAD_REQUEST, body = ErrorResponse),
+        (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = NOT_FOUND, body = ErrorResponse),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
+    )
+)]
+async fn habit_summary(
+    State(state): State<AppState>,
+    actor: Actor,
+    habit: RecordPath,
+) -> Result<Json<DetailsResponse<HabitSummary>>, HttpError> {
+    let summary = state.records.habit_summary(actor.id, &path(habit)?).await?;
+    Ok(Json(DetailsResponse {
+        data: HabitSummary {
+            total_completions: summary.total_completions,
+            last_completion: summary.last_completion,
+        },
+    }))
 }
 
 #[utoipa::path(
@@ -328,6 +356,7 @@ mod tests {
         for (path, methods) in [
             ("/habits", &["get", "post"][..]),
             ("/habits/{id}", &["get", "put", "delete"]),
+            ("/habits/{id}/summary", &["get"]),
             ("/habits/{id}/completions", &["get", "post"]),
             ("/habits/{id}/completions/{eventId}", &["delete"]),
             ("/sync", &["post"]),

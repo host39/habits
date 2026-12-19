@@ -86,6 +86,12 @@ fn invalid(field: &str) -> DomainError {
     DomainError::validation("Invalid record field.").with_field(field)
 }
 
+/// Live completion counts and the latest scheduled day, without the event history.
+pub struct HabitSummary {
+    pub total_completions: i64,
+    pub last_completion: Option<String>,
+}
+
 #[async_trait]
 pub trait RecordRepository: Send + Sync {
     async fn list(
@@ -96,6 +102,7 @@ pub trait RecordRepository: Send + Sync {
         offset: u32,
     ) -> DomainResult<(Vec<Value>, u64)>;
     async fn get(&self, owner: Uuid, id: &str) -> DomainResult<Value>;
+    async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary>;
     async fn write(
         &self,
         owner: Uuid,
@@ -132,6 +139,11 @@ impl Records {
         validate_id(id)?;
         self.0.get(owner, id).await
     }
+    pub async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary> {
+        validate_id(id)?;
+        self.0.habit_summary(owner, id).await
+    }
+
     pub async fn create(
         &self,
         owner: Uuid,
