@@ -214,7 +214,7 @@ export const habitSchema = z.strictObject({
 export const habitSummarySchema = z.strictObject({
   totalCompletions: z.int().nonnegative(),
   lastCompletion: day.nullable(),
-  nextOccurrence: day.nullable().optional(),
+  nextOccurrence: z.iso.date().nullable().optional(),
 }) satisfies z.ZodType<HabitSummary>;
 
 const recordedAt = z.iso.datetime({ offset: true });
