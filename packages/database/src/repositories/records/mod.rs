@@ -3,7 +3,7 @@
 mod sync;
 
 use async_trait::async_trait;
-use habits_core::records::{Push, RecordRepository};
+use habits_core::records::{HabitSummary, Push, RecordRepository};
 use habits_core::{DomainError, DomainResult};
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -131,6 +131,26 @@ impl RecordRepository for PostgresRecords {
         .await
         .map_err(failure)?
         .ok_or_else(|| DomainError::not_found("Habit", id))
+    }
+
+    async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary> {
+        let (total_completions, last_completion) = sqlx::query_as(
+            "SELECT count(c.id), max(c.data->>'day')
+             FROM habits h
+             LEFT JOIN completions c ON c.owner_id=h.owner_id AND c.habit_id=h.id AND c.data IS NOT NULL
+             WHERE h.owner_id=$1 AND h.id=$2 AND h.data IS NOT NULL
+             GROUP BY h.id",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(failure)?
+        .ok_or_else(|| DomainError::not_found("Habit", id))?;
+        Ok(HabitSummary {
+            total_completions,
+            last_completion,
+        })
     }
 
     async fn list(

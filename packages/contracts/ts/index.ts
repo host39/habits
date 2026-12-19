@@ -8,6 +8,7 @@ import type { Completion } from "@contracts/generated/Completion";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { Group } from "@contracts/generated/Group";
 import type { Habit } from "@contracts/generated/Habit";
+import type { HabitSummary } from "@contracts/generated/HabitSummary";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
 import type { Link } from "@contracts/generated/Link";
 import type { LinkApp } from "@contracts/generated/LinkApp";
@@ -37,6 +38,7 @@ export type {
   Completion,
   Group,
   Habit,
+  HabitSummary,
   Link,
   LinkApp,
   PushChange,
@@ -208,6 +210,11 @@ export const habitSchema = z.strictObject({
     )
     .optional(),
 }) satisfies z.ZodType<Habit>;
+
+export const habitSummarySchema = z.strictObject({
+  totalCompletions: z.int().nonnegative(),
+  lastCompletion: day.nullable(),
+}) satisfies z.ZodType<HabitSummary>;
 
 const recordedAt = z.iso.datetime({ offset: true });
 export const completionSchema = z.strictObject({

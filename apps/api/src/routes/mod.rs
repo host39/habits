@@ -98,7 +98,12 @@ mod tests {
     #[tokio::test]
     async fn account_and_habit_routes_require_a_session() {
         let app = app().await;
-        for path in ["/api/auth/me", "/api/admin/users", "/api/v1/habits"] {
+        for path in [
+            "/api/auth/me",
+            "/api/admin/users",
+            "/api/v1/habits",
+            "/api/v1/habits/walk/summary",
+        ] {
             let response = get(app.clone(), path).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{path}");
             assert_eq!(response.headers[WWW_AUTHENTICATE], "Bearer");
