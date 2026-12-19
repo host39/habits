@@ -18,15 +18,23 @@ fn fields(data: &Value, names: &[&str]) -> bool {
         .is_some_and(|object| object.keys().all(|key| names.contains(&key.as_str())))
 }
 
-fn valid_date(value: &str) -> bool {
-    value.len() == 10
-        && value.bytes().enumerate().all(|(index, byte)| match index {
+pub(crate) fn parse_day(value: &str) -> Option<NaiveDate> {
+    if value.len() != 10
+        || !value.bytes().enumerate().all(|(index, byte)| match index {
             4 | 7 => byte == b'-',
             _ => byte.is_ascii_digit(),
         })
-        && value
-            .parse::<NaiveDate>()
-            .is_ok_and(|date| (1900..=2100).contains(&date.year()))
+    {
+        return None;
+    }
+    value
+        .parse::<NaiveDate>()
+        .ok()
+        .filter(|date| (1900..=2100).contains(&date.year()))
+}
+
+fn valid_date(value: &str) -> bool {
+    parse_day(value).is_some()
 }
 
 fn valid_timestamp(value: &str) -> bool {

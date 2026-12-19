@@ -1,4 +1,7 @@
 //! Account-scoped habits and events. REST and device sync share the same validation.
+mod due;
+
+pub use due::{CivilDay, DueWindow};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -86,10 +89,11 @@ fn invalid(field: &str) -> DomainError {
     DomainError::validation("Invalid record field.").with_field(field)
 }
 
-/// Live completion counts and the latest scheduled day, without the event history.
+/// Live completion summary and the requested next occurrence.
 pub struct HabitSummary {
     pub total_completions: i64,
     pub last_completion: Option<String>,
+    pub next_occurrence: Option<String>,
 }
 
 #[async_trait]
@@ -102,7 +106,12 @@ pub trait RecordRepository: Send + Sync {
         offset: u32,
     ) -> DomainResult<(Vec<Value>, u64)>;
     async fn get(&self, owner: Uuid, id: &str) -> DomainResult<Value>;
-    async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary>;
+    async fn habit_summary(
+        &self,
+        owner: Uuid,
+        id: &str,
+        on: Option<CivilDay>,
+    ) -> DomainResult<HabitSummary>;
     async fn write(
         &self,
         owner: Uuid,
@@ -139,9 +148,14 @@ impl Records {
         validate_id(id)?;
         self.0.get(owner, id).await
     }
-    pub async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary> {
+    pub async fn habit_summary(
+        &self,
+        owner: Uuid,
+        id: &str,
+        on: Option<CivilDay>,
+    ) -> DomainResult<HabitSummary> {
         validate_id(id)?;
-        self.0.habit_summary(owner, id).await
+        self.0.habit_summary(owner, id, on).await
     }
 
     pub async fn create(

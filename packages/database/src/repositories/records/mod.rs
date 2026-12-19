@@ -3,7 +3,7 @@
 mod sync;
 
 use async_trait::async_trait;
-use habits_core::records::{HabitSummary, Push, RecordRepository};
+use habits_core::records::{CivilDay, DueWindow, HabitSummary, Push, RecordRepository};
 use habits_core::{DomainError, DomainResult};
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -119,6 +119,31 @@ async fn persist(
         .bind(owner).bind(id).bind(data).bind(time).fetch_one(db).await.map_err(failure)
 }
 
+async fn completion_summary(
+    db: &mut PgConnection,
+    owner: Uuid,
+    id: &str,
+) -> DomainResult<HabitSummary> {
+    let (total_completions, last_completion) = sqlx::query_as(
+            "SELECT count(c.id), max(c.data->>'day')
+             FROM habits h
+             LEFT JOIN completions c ON c.owner_id=h.owner_id AND c.habit_id=h.id AND c.data IS NOT NULL
+             WHERE h.owner_id=$1 AND h.id=$2 AND h.data IS NOT NULL
+             GROUP BY h.id",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_optional(db)
+        .await
+        .map_err(failure)?
+        .ok_or_else(|| DomainError::not_found("Habit", id))?;
+    Ok(HabitSummary {
+        total_completions,
+        last_completion,
+        next_occurrence: None,
+    })
+}
+
 #[async_trait]
 impl RecordRepository for PostgresRecords {
     async fn get(&self, owner: Uuid, id: &str) -> DomainResult<Value> {
@@ -133,24 +158,52 @@ impl RecordRepository for PostgresRecords {
         .ok_or_else(|| DomainError::not_found("Habit", id))
     }
 
-    async fn habit_summary(&self, owner: Uuid, id: &str) -> DomainResult<HabitSummary> {
-        let (total_completions, last_completion) = sqlx::query_as(
-            "SELECT count(c.id), max(c.data->>'day')
-             FROM habits h
-             LEFT JOIN completions c ON c.owner_id=h.owner_id AND c.habit_id=h.id AND c.data IS NOT NULL
-             WHERE h.owner_id=$1 AND h.id=$2 AND h.data IS NOT NULL
-             GROUP BY h.id",
+    async fn habit_summary(
+        &self,
+        owner: Uuid,
+        id: &str,
+        on: Option<CivilDay>,
+    ) -> DomainResult<HabitSummary> {
+        let Some(on) = on else {
+            let mut connection = self.pool.acquire().await.map_err(failure)?;
+            return completion_summary(&mut connection, owner, id).await;
+        };
+
+        // Choose the date from the same versions of the habit and events as the totals.
+        let mut tx = self.pool.begin().await.map_err(failure)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(failure)?;
+        let mut summary = completion_summary(&mut tx, owner, id).await?;
+        let habit: Value = sqlx::query_scalar(
+            "SELECT data FROM habits WHERE owner_id=$1 AND id=$2 AND data IS NOT NULL",
         )
         .bind(owner)
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_one(&mut *tx)
         .await
-        .map_err(failure)?
-        .ok_or_else(|| DomainError::not_found("Habit", id))?;
-        Ok(HabitSummary {
-            total_completions,
-            last_completion,
-        })
+        .map_err(failure)?;
+        if let Some(window) = DueWindow::from_habit(&habit, on)? {
+            let (start, end) = window.day_range();
+            let counts = sqlx::query_as(
+                "SELECT data->>'day', count(*)
+                 FROM completions
+                 WHERE owner_id=$1 AND habit_id=$2 AND data IS NOT NULL
+                     AND data->>'day' BETWEEN $3 AND $4
+                 GROUP BY data->>'day'",
+            )
+            .bind(owner)
+            .bind(id)
+            .bind(start)
+            .bind(end)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(failure)?;
+            summary.next_occurrence = window.next(&counts);
+        }
+        tx.commit().await.map_err(failure)?;
+        Ok(summary)
     }
 
     async fn list(

@@ -8,7 +8,7 @@ use habits_contracts::{
     Completion, DetailsResponse, ErrorResponse, Habit, HabitSummary, ListResponse, SyncRequest,
     SyncResponse,
 };
-use habits_core::records::Push;
+use habits_core::records::{CivilDay, Push};
 use habits_core::{DEFAULT_PAGE_OFFSET, DEFAULT_PAGE_SIZE, DomainError, DomainResult};
 use habits_middleware::{Actor, HttpError, JsonBody, TASKIES_LINK_HEADER};
 use serde::{Deserialize, Serialize};
@@ -138,10 +138,18 @@ async fn get_habit(
     Ok(Json(DetailsResponse { data }))
 }
 
+#[derive(Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+struct SummaryQuery {
+    #[param(format = Date)]
+    on: Option<String>,
+}
+
 #[utoipa::path(
     get, path = "/habits/{id}/summary", tag = "habits",
     security(("bearerAuth" = [])),
-    params(("id" = String, Path)),
+    params(("id" = String, Path), SummaryQuery),
     responses(
         (status = OK, body = DetailsResponse<HabitSummary>),
         (status = BAD_REQUEST, body = ErrorResponse),
@@ -154,12 +162,23 @@ async fn habit_summary(
     State(state): State<AppState>,
     actor: Actor,
     habit: RecordPath,
+    query: Result<Query<SummaryQuery>, QueryRejection>,
 ) -> Result<Json<DetailsResponse<HabitSummary>>, HttpError> {
-    let summary = state.records.habit_summary(actor.id, &path(habit)?).await?;
+    let Query(query) = query.map_err(|_| DomainError::validation("Invalid summary parameters."))?;
+    let on = query
+        .on
+        .as_deref()
+        .map(str::parse::<CivilDay>)
+        .transpose()?;
+    let summary = state
+        .records
+        .habit_summary(actor.id, &path(habit)?, on)
+        .await?;
     Ok(Json(DetailsResponse {
         data: HabitSummary {
             total_completions: summary.total_completions,
             last_completion: summary.last_completion,
+            next_occurrence: on.map(|_| summary.next_occurrence),
         },
     }))
 }
