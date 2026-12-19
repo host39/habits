@@ -92,7 +92,7 @@ pub struct Completion {
     pub recorded_at: String,
 }
 
-/// A habit's live completion count and latest local completion day.
+/// A habit's live completion count, last completion, and requested next occurrence.
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -101,6 +101,20 @@ pub struct HabitSummary {
     pub total_completions: i64,
     #[schema(format = Date, required = true)]
     pub last_completion: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(test, ts(optional = nullable, as = "Option<String>"))]
+    #[schema(value_type = Option<String>, format = Date)]
+    pub next_occurrence: Option<Option<String>>,
+}
+
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 // Omission is allowed. An explicit null must fail just as it does in a synced record.

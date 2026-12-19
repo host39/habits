@@ -276,6 +276,42 @@ async fn habit_summary_excludes_other_accounts_and_undone_events() {
 
 #[tokio::test]
 #[ignore = "requires Postgres: run `make test-db`"]
+async fn habit_summary_calculates_the_next_occurrence_from_live_owned_events() {
+    let (owner, other) = clients().await;
+    let summary = format!("{SUMMARY}?on=2024-02-29");
+    owner.get(&format!("{SUMMARY}?on=2023-02-29"), 400).await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    other.get(&summary, 404).await;
+    other.post(HABITS, &habit("Another walk"), 201).await;
+    other.post(EVENTS, &event("other"), 201).await;
+
+    owner.post(EVENTS, &event("first"), 201).await;
+    assert_eq!(
+        owner.get(&summary, 200).await,
+        json!({"data":{"totalCompletions":1,"lastCompletion":"2024-02-29","nextOccurrence":"2024-02-29"}})
+    );
+    owner.post(EVENTS, &event("second"), 201).await;
+    assert_eq!(
+        owner.get(&summary, 200).await["data"]["nextOccurrence"],
+        "2024-03-01"
+    );
+    owner.send("DELETE", EVENT, Body::empty(), 204).await;
+    assert_eq!(
+        owner.get(&summary, 200).await["data"]["nextOccurrence"],
+        "2024-02-29"
+    );
+
+    let mut archived = habit("Walk");
+    archived["archived"] = json!(true);
+    owner.send("PUT", HABIT, archived.to_string(), 200).await;
+    assert_eq!(
+        owner.get(&summary, 200).await,
+        json!({"data":{"totalCompletions":1,"lastCompletion":"2024-02-29","nextOccurrence":null}})
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres: run `make test-db`"]
 async fn completion_replay_is_idempotent() {
     let (owner, _) = clients().await;
     owner.post(HABITS, &habit("Walk"), 201).await;
