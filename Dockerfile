@@ -16,7 +16,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api apps/api
 COPY packages packages
-RUN cargo build --locked --release --bin server --bin migrate --bin opaque-setup
+RUN cargo build --locked --release --no-default-features -p habits-api -p habits-database --bin server --bin migrate --bin opaque-setup
 
 FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 WORKDIR /app

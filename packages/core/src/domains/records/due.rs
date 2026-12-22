@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use chrono::{Datelike, Days, NaiveDate};
+use jiff::{ToSpan, civil::Date};
 use serde_json::Value;
 
 use crate::{DomainError, DomainResult, validation::parse_day};
 
 #[derive(Clone, Copy)]
-pub struct CivilDay(NaiveDate);
+pub struct CivilDay(Date);
 
 impl FromStr for CivilDay {
     type Err = DomainError;
@@ -23,12 +23,12 @@ impl FromStr for CivilDay {
 
 enum Cadence {
     Interval(i64),
-    Days(Vec<u32>),
+    Days(Vec<i8>),
     Weekly(i64),
 }
 
 struct Schedule {
-    starts: NaiveDate,
+    starts: Date,
     cadence: Cadence,
     per_day: i64,
 }
@@ -64,7 +64,7 @@ impl Schedule {
                     .map(|day| {
                         day.as_u64()
                             .filter(|day| *day < 7)
-                            .map(|day| day as u32)
+                            .map(|day| day as i8)
                             .ok_or_else(invalid_schedule)
                     })
                     .collect::<DomainResult<_>>()?,
@@ -84,14 +84,14 @@ impl Schedule {
 
 /// Schedule revisions and bounded date range used to resolve one occurrence.
 pub struct DueWindow {
-    start: NaiveDate,
+    start: Date,
     schedules: Vec<Schedule>,
 }
 
-const SEARCH_DAYS: u64 = 365;
+const SEARCH_DAYS: i64 = 365;
 
-fn monday(day: NaiveDate) -> NaiveDate {
-    day - Days::new(u64::from(day.weekday().num_days_from_monday()))
+fn monday(day: Date) -> Date {
+    day - day.weekday().to_monday_zero_offset().days()
 }
 
 impl DueWindow {
@@ -118,22 +118,22 @@ impl DueWindow {
     pub fn day_range(&self) -> (String, String) {
         (
             monday(self.start).to_string(),
-            (self.start + Days::new(SEARCH_DAYS)).to_string(),
+            (self.start + SEARCH_DAYS.days()).to_string(),
         )
     }
 
-    fn schedule_at(&self, day: NaiveDate) -> Option<&Schedule> {
+    fn schedule_at(&self, day: Date) -> Option<&Schedule> {
         self.schedules
             .partition_point(|entry| entry.starts <= day)
             .checked_sub(1)
             .map(|index| &self.schedules[index])
     }
 
-    fn weekly_due(&self, day: NaiveDate, target: i64, count: &impl Fn(NaiveDate) -> i64) -> bool {
+    fn weekly_due(&self, day: Date, target: i64, count: &impl Fn(Date) -> i64) -> bool {
         let week = monday(day);
         let mut start = day;
         while start > week {
-            let previous = start - Days::new(1);
+            let previous = start - 1.day();
             if !matches!(
                 self.schedule_at(previous).map(|schedule| &schedule.cadence),
                 Some(Cadence::Weekly(_))
@@ -143,8 +143,8 @@ impl DueWindow {
             start = previous;
         }
         let mut credits = 0;
-        for offset in 0..(day - start).num_days() as u64 {
-            let date = start + Days::new(offset);
+        for offset in 0..(day - start).get_days() {
+            let date = start + offset.days();
             if let Some(Schedule {
                 cadence: Cadence::Weekly(quota),
                 per_day,
@@ -164,9 +164,9 @@ impl DueWindow {
             .iter()
             .map(|(day, count)| (day.as_str(), *count))
             .collect();
-        let count = |day: NaiveDate| counts.get(day.to_string().as_str()).copied().unwrap_or(0);
+        let count = |day: Date| counts.get(day.to_string().as_str()).copied().unwrap_or(0);
         (0..=SEARCH_DAYS)
-            .map(|offset| self.start + Days::new(offset))
+            .map(|offset| self.start + offset.days())
             .find(|&day| {
                 let Some(schedule) = self.schedule_at(day) else {
                     return false;
@@ -176,9 +176,9 @@ impl DueWindow {
                 }
                 match &schedule.cadence {
                     Cadence::Interval(interval) => {
-                        (day - schedule.starts).num_days() % interval == 0
+                        i64::from((day - schedule.starts).get_days()) % interval == 0
                     }
-                    Cadence::Days(days) => days.contains(&day.weekday().num_days_from_sunday()),
+                    Cadence::Days(days) => days.contains(&day.weekday().to_sunday_zero_offset()),
                     Cadence::Weekly(target) => self.weekly_due(day, *target, &count),
                 }
             })

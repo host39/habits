@@ -40,7 +40,7 @@ importers:
         version: 26.6.12
       '@usebruno/cli':
         specifier: ^4.4.0
-        version: 4.4.0(@types/json-schema@7.0.15)(supports-color@7.2.0)
+        version: 4.4.0(@types/json-schema@7.0.15)
       husky:
         specifier: ^9.1.7
         version: 9.1.7
@@ -49,7 +49,7 @@ importers:
         version: 17.7.0
       markdownlint-cli:
         specifier: 'catalog:'
-        version: 0.50.1(supports-color@7.2.0)
+        version: 0.50.1
       playwright-core:
         specifier: 1.66.0
         version: 1.66.0
@@ -81,8 +81,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       '@rsauth/contracts':
-        specifier: github:atb00ker/rsauth#9b3a8e187cadc9b148e68a0ab4687b00a2aead47&path:packages/contracts
-        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/9b3a8e187cadc9b148e68a0ab4687b00a2aead47#path:packages/contracts(zod@4.6.7)
+        specifier: github:atb00ker/rsauth#a9a58dbf7df49645a9029dc4f34cbd503c69746e&path:packages/contracts
+        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/a9a58dbf7df49645a9029dc4f34cbd503c69746e#path:packages/contracts(zod@4.6.7)
       '@serenity-kit/opaque':
         specifier: 1.1.0
         version: 1.1.0
@@ -725,8 +725,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/9b3a8e187cadc9b148e68a0ab4687b00a2aead47#path:packages/contracts':
-    resolution: {path: packages/contracts, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/9b3a8e187cadc9b148e68a0ab4687b00a2aead47}
+  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/a9a58dbf7df49645a9029dc4f34cbd503c69746e#path:packages/contracts':
+    resolution: {path: packages/contracts, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/a9a58dbf7df49645a9029dc4f34cbd503c69746e}
     version: 0.1.0
     peerDependencies:
       zod: ^4.0.0
@@ -3397,13 +3397,13 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
-  '@azure-rest/core-client@2.9.0(supports-color@7.2.0)':
+  '@azure-rest/core-client@2.9.0':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
+      '@azure/core-rest-pipeline': 1.25.1
       '@azure/core-tracing': 1.4.0
-      '@typespec/ts-http-runtime': 0.3.11(supports-color@7.2.0)
+      '@typespec/ts-http-runtime': 0.3.11
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
@@ -3412,31 +3412,31 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  '@azure/core-auth@1.11.0(supports-color@7.2.0)':
+  '@azure/core-auth@1.11.0':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/core-client@1.11.2(supports-color@7.2.0)':
+  '@azure/core-client@1.11.2':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
+      '@azure/core-rest-pipeline': 1.25.1
       '@azure/core-tracing': 1.4.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/logger': 1.4.0
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/core-lro@2.7.2(supports-color@7.2.0)':
+  '@azure/core-lro@2.7.2':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/logger': 1.4.0
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
@@ -3447,14 +3447,14 @@ snapshots:
 
   '@azure/core-process@1.0.0': {}
 
-  '@azure/core-rest-pipeline@1.25.1(supports-color@7.2.0)':
+  '@azure/core-rest-pipeline@1.25.1':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
       '@azure/core-tracing': 1.4.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
-      '@typespec/ts-http-runtime': 0.3.11(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/logger': 1.4.0
+      '@typespec/ts-http-runtime': 0.3.11
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
@@ -3463,24 +3463,24 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  '@azure/core-util@1.14.0(supports-color@7.2.0)':
+  '@azure/core-util@1.14.0':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@typespec/ts-http-runtime': 0.3.11(supports-color@7.2.0)
+      '@typespec/ts-http-runtime': 0.3.11
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/identity@4.14.1(supports-color@7.2.0)':
+  '@azure/identity@4.14.1':
     dependencies:
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
-      '@azure/core-client': 1.11.2(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
+      '@azure/core-client': 1.11.2
       '@azure/core-process': 1.0.0
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
+      '@azure/core-rest-pipeline': 1.25.1
       '@azure/core-tracing': 1.4.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/logger': 1.4.0
       '@azure/msal-browser': 5.31.2
       '@azure/msal-node': 7.2.4
       open: 11.0.4
@@ -3488,38 +3488,38 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/keyvault-common@2.1.1(supports-color@7.2.0)':
+  '@azure/keyvault-common@2.1.1':
     dependencies:
-      '@azure-rest/core-client': 2.9.0(supports-color@7.2.0)
+      '@azure-rest/core-client': 2.9.0
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
+      '@azure/core-rest-pipeline': 1.25.1
       '@azure/core-tracing': 1.4.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/logger': 1.4.0
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/keyvault-secrets@4.12.0(supports-color@7.2.0)':
+  '@azure/keyvault-secrets@4.12.0':
     dependencies:
-      '@azure-rest/core-client': 2.9.0(supports-color@7.2.0)
+      '@azure-rest/core-client': 2.9.0
       '@azure/abort-controller': 2.2.0
-      '@azure/core-auth': 1.11.0(supports-color@7.2.0)
-      '@azure/core-lro': 2.7.2(supports-color@7.2.0)
+      '@azure/core-auth': 1.11.0
+      '@azure/core-lro': 2.7.2
       '@azure/core-paging': 1.7.0
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
+      '@azure/core-rest-pipeline': 1.25.1
       '@azure/core-tracing': 1.4.0
-      '@azure/core-util': 1.14.0(supports-color@7.2.0)
-      '@azure/keyvault-common': 2.1.1(supports-color@7.2.0)
-      '@azure/logger': 1.4.0(supports-color@7.2.0)
+      '@azure/core-util': 1.14.0
+      '@azure/keyvault-common': 2.1.1
+      '@azure/logger': 1.4.0
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@azure/logger@1.4.0(supports-color@7.2.0)':
+  '@azure/logger@1.4.0':
     dependencies:
-      '@typespec/ts-http-runtime': 0.3.11(supports-color@7.2.0)
+      '@typespec/ts-http-runtime': 0.3.11
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
@@ -3543,20 +3543,20 @@ snapshots:
 
   '@babel/compat-data@7.29.17': {}
 
-  '@babel/core@7.29.19(supports-color@7.2.0)':
+  '@babel/core@7.29.19':
     dependencies:
       '@babel/code-frame': 7.29.17
       '@babel/generator': 7.29.19
       '@babel/helper-compilation-targets': 7.29.17
-      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
+      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.19)
       '@babel/helpers': 7.29.19
       '@babel/parser': 7.29.19
       '@babel/template': 7.29.17
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.18
       '@babel/types': 7.29.18
       '@jridgewell/remapping': 2.3.5
       convert-source-map: 2.0.0
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
       gensync: 1.0.0-beta.2
       json5: 2.2.3
       semver: 6.3.2
@@ -3583,42 +3583,42 @@ snapshots:
       lru-cache: 5.1.1
       semver: 6.3.2
 
-  '@babel/helper-create-class-features-plugin@7.29.18(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/helper-create-class-features-plugin@7.29.18(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-annotate-as-pure': 7.29.17
-      '@babel/helper-member-expression-to-functions': 7.29.18(supports-color@7.2.0)
+      '@babel/helper-member-expression-to-functions': 7.29.18
       '@babel/helper-optimise-call-expression': 7.29.17
-      '@babel/helper-replace-supers': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17(supports-color@7.2.0)
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/helper-replace-supers': 7.29.17(@babel/core@7.29.19)
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17
+      '@babel/traverse': 7.29.18
       semver: 6.3.2
     transitivePeerDependencies:
       - supports-color
 
   '@babel/helper-globals@7.29.17': {}
 
-  '@babel/helper-member-expression-to-functions@7.29.18(supports-color@7.2.0)':
+  '@babel/helper-member-expression-to-functions@7.29.18':
     dependencies:
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17(supports-color@7.2.0)
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17
+      '@babel/traverse': 7.29.18
       '@babel/types': 7.29.18
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-imports@7.29.17(supports-color@7.2.0)':
+  '@babel/helper-module-imports@7.29.17':
     dependencies:
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.18
       '@babel/types': 7.29.18
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-transforms@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/helper-module-transforms@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-module-imports': 7.29.17(supports-color@7.2.0)
+      '@babel/core': 7.29.19
+      '@babel/helper-module-imports': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.18
     transitivePeerDependencies:
       - supports-color
 
@@ -3628,18 +3628,18 @@ snapshots:
 
   '@babel/helper-plugin-utils@7.29.17': {}
 
-  '@babel/helper-replace-supers@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/helper-replace-supers@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-member-expression-to-functions': 7.29.18(supports-color@7.2.0)
+      '@babel/core': 7.29.19
+      '@babel/helper-member-expression-to-functions': 7.29.18
       '@babel/helper-optimise-call-expression': 7.29.17
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.18
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-skip-transparent-expression-wrappers@7.29.17(supports-color@7.2.0)':
+  '@babel/helper-skip-transparent-expression-wrappers@7.29.17':
     dependencies:
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.18
       '@babel/types': 7.29.18
     transitivePeerDependencies:
       - supports-color
@@ -3659,96 +3659,96 @@ snapshots:
     dependencies:
       '@babel/types': 7.29.18
 
-  '@babel/plugin-syntax-flow@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/plugin-syntax-flow@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
 
-  '@babel/plugin-syntax-jsx@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/plugin-syntax-jsx@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
 
-  '@babel/plugin-syntax-typescript@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/plugin-syntax-typescript@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
 
-  '@babel/plugin-transform-class-properties@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/plugin-transform-class-properties@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/helper-plugin-utils': 7.29.17
-    transitivePeerDependencies:
-      - supports-color
-
-  '@babel/plugin-transform-flow-strip-types@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
-    dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-plugin-utils': 7.29.17
-      '@babel/plugin-syntax-flow': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
-
-  '@babel/plugin-transform-modules-commonjs@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
-    dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
+      '@babel/core': 7.29.19
+      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19)
       '@babel/helper-plugin-utils': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/plugin-transform-nullish-coalescing-operator@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/plugin-transform-flow-strip-types@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+      '@babel/plugin-syntax-flow': 7.29.17(@babel/core@7.29.19)
 
-  '@babel/plugin-transform-optional-chaining@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/plugin-transform-modules-commonjs@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-plugin-utils': 7.29.17
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17(supports-color@7.2.0)
-    transitivePeerDependencies:
-      - supports-color
-
-  '@babel/plugin-transform-private-methods@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
-    dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
-      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
+      '@babel/core': 7.29.19
+      '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.19)
       '@babel/helper-plugin-utils': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/plugin-transform-typescript@7.29.19(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/plugin-transform-nullish-coalescing-operator@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
+      '@babel/helper-plugin-utils': 7.29.17
+
+  '@babel/plugin-transform-optional-chaining@7.29.17(@babel/core@7.29.19)':
+    dependencies:
+      '@babel/core': 7.29.19
+      '@babel/helper-plugin-utils': 7.29.17
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17
+    transitivePeerDependencies:
+      - supports-color
+
+  '@babel/plugin-transform-private-methods@7.29.17(@babel/core@7.29.19)':
+    dependencies:
+      '@babel/core': 7.29.19
+      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19)
+      '@babel/helper-plugin-utils': 7.29.17
+    transitivePeerDependencies:
+      - supports-color
+
+  '@babel/plugin-transform-typescript@7.29.19(@babel/core@7.29.19)':
+    dependencies:
+      '@babel/core': 7.29.19
       '@babel/helper-annotate-as-pure': 7.29.17
-      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
+      '@babel/helper-create-class-features-plugin': 7.29.18(@babel/core@7.29.19)
       '@babel/helper-plugin-utils': 7.29.17
-      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17(supports-color@7.2.0)
-      '@babel/plugin-syntax-typescript': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
+      '@babel/helper-skip-transparent-expression-wrappers': 7.29.17
+      '@babel/plugin-syntax-typescript': 7.29.17(@babel/core@7.29.19)
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/preset-flow@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/preset-flow@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
       '@babel/helper-validator-option': 7.29.17
-      '@babel/plugin-transform-flow-strip-types': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
+      '@babel/plugin-transform-flow-strip-types': 7.29.17(@babel/core@7.29.19)
 
-  '@babel/preset-typescript@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@babel/preset-typescript@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
       '@babel/helper-validator-option': 7.29.17
-      '@babel/plugin-syntax-jsx': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
-      '@babel/plugin-transform-modules-commonjs': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/plugin-transform-typescript': 7.29.19(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
+      '@babel/plugin-syntax-jsx': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-modules-commonjs': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-typescript': 7.29.19(@babel/core@7.29.19)
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/register@7.29.17(@babel/core@7.29.19(supports-color@7.2.0))':
+  '@babel/register@7.29.17(@babel/core@7.29.19)':
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       clone-deep: 4.0.1
       find-cache-dir: 2.1.0
       make-dir: 2.1.0
@@ -3763,7 +3763,7 @@ snapshots:
       '@babel/parser': 7.29.19
       '@babel/types': 7.29.18
 
-  '@babel/traverse@7.29.18(supports-color@7.2.0)':
+  '@babel/traverse@7.29.18':
     dependencies:
       '@babel/code-frame': 7.29.17
       '@babel/generator': 7.29.19
@@ -3771,7 +3771,7 @@ snapshots:
       '@babel/parser': 7.29.19
       '@babel/template': 7.29.17
       '@babel/types': 7.29.18
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
@@ -3844,9 +3844,9 @@ snapshots:
 
   '@faker-js/faker@9.9.0': {}
 
-  '@google-cloud/secret-manager@6.3.0(supports-color@7.2.0)':
+  '@google-cloud/secret-manager@6.3.0':
     dependencies:
-      google-gax: 5.0.8(supports-color@7.2.0)
+      google-gax: 5.0.8
     transitivePeerDependencies:
       - supports-color
 
@@ -3954,7 +3954,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/9b3a8e187cadc9b148e68a0ab4687b00a2aead47#path:packages/contracts(zod@4.6.7)':
+  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/a9a58dbf7df49645a9029dc4f34cbd503c69746e#path:packages/contracts(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
@@ -4440,44 +4440,44 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@typespec/ts-http-runtime@0.3.11(supports-color@7.2.0)':
+  '@typespec/ts-http-runtime@0.3.11':
     dependencies:
-      http-proxy-agent: 7.0.2(supports-color@7.2.0)
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      http-proxy-agent: 7.0.2
+      https-proxy-agent: 7.0.6
       tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@usebruno/cli@4.4.0(@types/json-schema@7.0.15)(supports-color@7.2.0)':
+  '@usebruno/cli@4.4.0(@types/json-schema@7.0.15)':
     dependencies:
       '@apidevtools/json-schema-ref-parser': 14.2.1(@types/json-schema@7.0.15)
       '@aws-sdk/credential-providers': 3.1019.0
       '@usebruno/common': 0.28.0
-      '@usebruno/converters': 0.26.0(supports-color@7.2.0)
+      '@usebruno/converters': 0.26.0
       '@usebruno/filestore': 0.15.0
       '@usebruno/io': 0.1.0
-      '@usebruno/js': 0.56.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      '@usebruno/js': 0.56.0(debug@4.4.3)
       '@usebruno/lang': 0.42.0
-      '@usebruno/requests': 0.23.0(supports-color@7.2.0)
-      aws4-axios: 3.4.0(axios@1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0))
-      axios: 1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
-      axios-ntlm: 1.4.6(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      '@usebruno/requests': 0.23.0
+      aws4-axios: 3.4.0(axios@1.21.0)
+      axios: 1.21.0(debug@4.4.3)
+      axios-ntlm: 1.4.6(debug@4.4.3)
       chai: 4.5.0
       chalk: 3.0.0
       cli-table3: 0.6.5
       csv-parse: 5.6.0
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
       decomment: 0.9.5
       form-data: 4.0.6
       fs-extra: 10.1.0
-      http-proxy-agent: 7.0.2(supports-color@7.2.0)
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      http-proxy-agent: 7.0.2
+      https-proxy-agent: 7.0.6
       iconv-lite: 0.6.3
       js-yaml: 4.3.2
       jsesc: 3.1.0
       lodash: 4.18.1
       qs: 6.16.1
-      socks-proxy-agent: 8.0.5(supports-color@7.2.0)
+      socks-proxy-agent: 8.0.5
       xmlbuilder: 15.1.1
       yargs: 17.7.3
     transitivePeerDependencies:
@@ -4490,13 +4490,13 @@ snapshots:
 
   '@usebruno/common@0.28.0': {}
 
-  '@usebruno/converters@0.26.0(supports-color@7.2.0)':
+  '@usebruno/converters@0.26.0':
     dependencies:
       '@babel/parser': 7.29.19
       '@usebruno/common': 0.28.0
       '@usebruno/schema': 0.32.0
       js-yaml: 4.3.2
-      jscodeshift: 17.4.1(supports-color@7.2.0)
+      jscodeshift: 17.4.1
       lodash: 4.18.1
       markdown-it: 14.3.4
       mime-types: 3.0.2
@@ -4521,16 +4521,16 @@ snapshots:
       '@usebruno/common': 0.28.0
       '@usebruno/filestore': 0.15.0
 
-  '@usebruno/js@0.56.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)':
+  '@usebruno/js@0.56.0(debug@4.4.3)':
     dependencies:
       '@types/chai': 4.3.20
       '@usebruno/common': 0.28.0
       '@usebruno/query': 0.3.0
-      '@usebruno/requests': 0.23.0(supports-color@7.2.0)
+      '@usebruno/requests': 0.23.0
       ajv: 8.20.0
       ajv-formats: 2.1.1(ajv@8.20.0)
       atob: 2.1.2
-      axios: 1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      axios: 1.21.0(debug@4.4.3)
       btoa: 1.2.1
       chai: 4.5.0
       chai-string: 1.6.0(chai@4.5.0)
@@ -4566,34 +4566,34 @@ snapshots:
 
   '@usebruno/query@0.3.0': {}
 
-  '@usebruno/requests@0.23.0(supports-color@7.2.0)':
+  '@usebruno/requests@0.23.0':
     dependencies:
       '@1password/sdk': 0.5.0
       '@aws-sdk/client-secrets-manager': 3.1014.0
       '@aws-sdk/credential-providers': 3.1019.0
-      '@azure/core-rest-pipeline': 1.25.1(supports-color@7.2.0)
-      '@azure/identity': 4.14.1(supports-color@7.2.0)
-      '@azure/keyvault-secrets': 4.12.0(supports-color@7.2.0)
+      '@azure/core-rest-pipeline': 1.25.1
+      '@azure/identity': 4.14.1
+      '@azure/keyvault-secrets': 4.12.0
       '@faker-js/faker': 9.9.0
-      '@google-cloud/secret-manager': 6.3.0(supports-color@7.2.0)
+      '@google-cloud/secret-manager': 6.3.0
       '@grpc/grpc-js': 1.14.6
       '@grpc/proto-loader': 0.7.15
       '@smithy/node-http-handler': 4.5.3
       '@types/qs': 6.15.1
       '@usebruno/common': 0.28.0
-      axios: 1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
-      debug: 4.4.3(supports-color@7.2.0)
-      google-auth-library: 10.5.0(supports-color@7.2.0)
+      axios: 1.21.0(debug@4.4.3)
+      debug: 4.4.3
+      google-auth-library: 10.5.0
       google-protobuf: 4.0.3
       grpc-js-reflection-client: 1.4.3(@grpc/grpc-js@1.14.6)
-      http-proxy-agent: 7.0.2(supports-color@7.2.0)
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      http-proxy-agent: 7.0.2
+      https-proxy-agent: 7.0.6
       is-ip: 5.0.1
       pac-resolver: 7.0.1
       qs: 6.16.1
       quickjs-emscripten: 0.32.0
       shell-env: 4.0.3
-      socks-proxy-agent: 8.0.5(supports-color@7.2.0)
+      socks-proxy-agent: 8.0.5
       tough-cookie: 6.1.1
       ws: 8.23.0
     transitivePeerDependencies:
@@ -4606,9 +4606,9 @@ snapshots:
       nanoid: 3.3.18
       yup: 0.32.11
 
-  agent-base@6.0.2(supports-color@7.2.0):
+  agent-base@6.0.2:
     dependencies:
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
@@ -4655,17 +4655,17 @@ snapshots:
 
   atob@2.1.2: {}
 
-  aws4-axios@3.4.0(axios@1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)):
+  aws4-axios@3.4.0(axios@1.21.0):
     dependencies:
       '@aws-sdk/client-sts': 3.1190.0
       aws4: 1.13.2
-      axios: 1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      axios: 1.21.0(debug@4.4.3)
 
   aws4@1.13.2: {}
 
-  axios-ntlm@1.4.6(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0):
+  axios-ntlm@1.4.6(debug@4.4.3):
     dependencies:
-      axios: 1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+      axios: 1.22.0(debug@4.4.3)
       des.js: 1.1.0
       dev-null: 0.1.1
       js-md4: 0.3.2
@@ -4673,21 +4673,21 @@ snapshots:
       - debug
       - supports-color
 
-  axios@1.21.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0):
+  axios@1.21.0(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.16.3(debug@4.4.3(supports-color@7.2.0))
+      follow-redirects: 1.16.3(debug@4.4.3)
       form-data: 4.0.7
-      https-proxy-agent: 5.0.1(supports-color@7.2.0)
+      https-proxy-agent: 5.0.1
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  axios@1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0):
+  axios@1.22.0(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.16.3(debug@4.4.3(supports-color@7.2.0))
+      follow-redirects: 1.16.3(debug@4.4.3)
       form-data: 4.0.7
-      https-proxy-agent: 5.0.1(supports-color@7.2.0)
+      https-proxy-agent: 5.0.1
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -4864,11 +4864,9 @@ snapshots:
 
   data-uri-to-buffer@4.0.1: {}
 
-  debug@4.4.3(supports-color@7.2.0):
+  debug@4.4.3:
     dependencies:
       ms: 2.1.3
-    optionalDependencies:
-      supports-color: 7.2.0
 
   decode-named-character-reference@1.3.0:
     dependencies:
@@ -5061,9 +5059,9 @@ snapshots:
     dependencies:
       flow-estree: 0.347.0
 
-  follow-redirects@1.16.3(debug@4.4.3(supports-color@7.2.0)):
+  follow-redirects@1.16.3(debug@4.4.3):
     optionalDependencies:
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
 
   foreground-child@3.3.1:
     dependencies:
@@ -5100,26 +5098,26 @@ snapshots:
 
   function-timeout@0.1.1: {}
 
-  gaxios@7.1.3(supports-color@7.2.0):
+  gaxios@7.1.3:
     dependencies:
       extend: 3.0.2
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      https-proxy-agent: 7.0.6
       node-fetch: 3.3.2
       rimraf: 5.0.10
     transitivePeerDependencies:
       - supports-color
 
-  gaxios@7.3.1(supports-color@7.2.0):
+  gaxios@7.3.1:
     dependencies:
       extend: 3.0.2
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      https-proxy-agent: 7.0.6
       node-fetch: 3.3.2
     transitivePeerDependencies:
       - supports-color
 
-  gcp-metadata@8.1.4(supports-color@7.2.0):
+  gcp-metadata@8.1.4:
     dependencies:
-      gaxios: 7.1.3(supports-color@7.2.0)
+      gaxios: 7.1.3
       google-logging-utils: 1.1.3
       json-bigint: 1.0.0
     transitivePeerDependencies:
@@ -5162,30 +5160,30 @@ snapshots:
       package-json-from-dist: 1.0.1
       path-scurry: 1.11.1
 
-  google-auth-library@10.5.0(supports-color@7.2.0):
+  google-auth-library@10.5.0:
     dependencies:
       base64-js: 1.5.1
       ecdsa-sig-formatter: 1.0.11
-      gaxios: 7.3.1(supports-color@7.2.0)
-      gcp-metadata: 8.1.4(supports-color@7.2.0)
+      gaxios: 7.3.1
+      gcp-metadata: 8.1.4
       google-logging-utils: 1.2.0
-      gtoken: 8.0.0(supports-color@7.2.0)
+      gtoken: 8.0.0
       jws: 4.0.1
     transitivePeerDependencies:
       - supports-color
 
-  google-gax@5.0.8(supports-color@7.2.0):
+  google-gax@5.0.8:
     dependencies:
       '@grpc/grpc-js': 1.14.7
       '@grpc/proto-loader': 0.8.1
       duplexify: 4.1.3
-      google-auth-library: 10.5.0(supports-color@7.2.0)
+      google-auth-library: 10.5.0
       google-logging-utils: 1.1.3
       node-fetch: 3.3.2
       object-hash: 3.0.0
       proto3-json-serializer: 3.0.4
       protobufjs: 7.6.6
-      retry-request: 8.0.4(supports-color@7.2.0)
+      retry-request: 8.0.4
       rimraf: 5.0.10
     transitivePeerDependencies:
       - supports-color
@@ -5207,9 +5205,9 @@ snapshots:
       lodash: 4.18.1
       protobufjs: 8.8.1
 
-  gtoken@8.0.0(supports-color@7.2.0):
+  gtoken@8.0.0:
     dependencies:
-      gaxios: 7.3.1(supports-color@7.2.0)
+      gaxios: 7.3.1
       jws: 4.0.1
     transitivePeerDependencies:
       - supports-color
@@ -5242,24 +5240,24 @@ snapshots:
       domutils: 3.2.2
       entities: 7.0.1
 
-  http-proxy-agent@7.0.2(supports-color@7.2.0):
+  http-proxy-agent@7.0.2:
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
-  https-proxy-agent@5.0.1(supports-color@7.2.0):
+  https-proxy-agent@5.0.1:
     dependencies:
-      agent-base: 6.0.2(supports-color@7.2.0)
-      debug: 4.4.3(supports-color@7.2.0)
+      agent-base: 6.0.2
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
-  https-proxy-agent@7.0.6(supports-color@7.2.0):
+  https-proxy-agent@7.0.6:
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
@@ -5351,18 +5349,18 @@ snapshots:
     dependencies:
       argparse: 3.0.4
 
-  jscodeshift@17.4.1(supports-color@7.2.0):
+  jscodeshift@17.4.1:
     dependencies:
-      '@babel/core': 7.29.19(supports-color@7.2.0)
+      '@babel/core': 7.29.19
       '@babel/parser': 7.29.19
-      '@babel/plugin-transform-class-properties': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/plugin-transform-modules-commonjs': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/plugin-transform-nullish-coalescing-operator': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
-      '@babel/plugin-transform-optional-chaining': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/plugin-transform-private-methods': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/preset-flow': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
-      '@babel/preset-typescript': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))(supports-color@7.2.0)
-      '@babel/register': 7.29.17(@babel/core@7.29.19(supports-color@7.2.0))
+      '@babel/plugin-transform-class-properties': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-modules-commonjs': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-nullish-coalescing-operator': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-optional-chaining': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-transform-private-methods': 7.29.17(@babel/core@7.29.19)
+      '@babel/preset-flow': 7.29.17(@babel/core@7.29.19)
+      '@babel/preset-typescript': 7.29.17(@babel/core@7.29.19)
+      '@babel/register': 7.29.17(@babel/core@7.29.19)
       flow-parser: 0.347.0
       graceful-fs: 4.2.12
       neo-async: 2.6.2
@@ -5555,7 +5553,7 @@ snapshots:
       punycode.js: 2.3.1
       uc.micro: 3.0.0
 
-  markdownlint-cli@0.50.1(supports-color@7.2.0):
+  markdownlint-cli@0.50.1:
     dependencies:
       commander: 15.1.0
       deep-extend: 0.6.0
@@ -5564,7 +5562,7 @@ snapshots:
       jsonc-parser: 3.3.1
       jsonpointer: 5.0.1
       markdown-it: 15.0.3
-      markdownlint: 0.42.2(supports-color@7.2.0)
+      markdownlint: 0.42.2
       minimatch: 11.0.13
       run-con: 1.3.3
       smol-toml: 1.9.1
@@ -5572,9 +5570,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  markdownlint@0.42.2(supports-color@7.2.0):
+  markdownlint@0.42.2:
     dependencies:
-      micromark: 4.0.3(supports-color@7.2.0)
+      micromark: 4.0.3
       micromark-core-commonmark: 2.0.4
       micromark-extension-directive: 4.0.0
       micromark-extension-gfm-autolink-literal: 2.1.0
@@ -5748,10 +5746,10 @@ snapshots:
 
   micromark-util-types@2.0.3: {}
 
-  micromark@4.0.3(supports-color@7.2.0):
+  micromark@4.0.3:
     dependencies:
       '@types/debug': 4.1.13
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
       micromark-core-commonmark: 2.0.4
@@ -6030,10 +6028,10 @@ snapshots:
 
   require-from-string@2.0.2: {}
 
-  retry-request@8.0.4(supports-color@7.2.0):
+  retry-request@8.0.4:
     dependencies:
       extend: 3.0.2
-      teeny-request: 10.1.4(supports-color@7.2.0)
+      teeny-request: 10.1.4
     transitivePeerDependencies:
       - supports-color
 
@@ -6118,10 +6116,10 @@ snapshots:
 
   smol-toml@1.9.1: {}
 
-  socks-proxy-agent@8.0.5(supports-color@7.2.0):
+  socks-proxy-agent@8.0.5:
     dependencies:
       agent-base: 7.1.4
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3
       socks: 2.8.11
     transitivePeerDependencies:
       - supports-color
@@ -6197,10 +6195,10 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  teeny-request@10.1.4(supports-color@7.2.0):
+  teeny-request@10.1.4:
     dependencies:
-      http-proxy-agent: 7.0.2(supports-color@7.2.0)
-      https-proxy-agent: 7.0.6(supports-color@7.2.0)
+      http-proxy-agent: 7.0.2
+      https-proxy-agent: 7.0.6
       node-fetch: 3.3.2
       stream-events: 1.0.5
     transitivePeerDependencies:

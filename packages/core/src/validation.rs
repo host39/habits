@@ -1,6 +1,6 @@
 //! Validate complete sync records without changing client-owned data.
 
-use chrono::{DateTime, Datelike, NaiveDate};
+use jiff::civil::{Date, DateTime};
 use serde_json::Value;
 use url::Url;
 
@@ -18,7 +18,7 @@ fn fields(data: &Value, names: &[&str]) -> bool {
         .is_some_and(|object| object.keys().all(|key| names.contains(&key.as_str())))
 }
 
-pub(crate) fn parse_day(value: &str) -> Option<NaiveDate> {
+pub(crate) fn parse_day(value: &str) -> Option<Date> {
     if value.len() != 10
         || !value.bytes().enumerate().all(|(index, byte)| match index {
             4 | 7 => byte == b'-',
@@ -28,7 +28,7 @@ pub(crate) fn parse_day(value: &str) -> Option<NaiveDate> {
         return None;
     }
     value
-        .parse::<NaiveDate>()
+        .parse::<Date>()
         .ok()
         .filter(|date| (1900..=2100).contains(&date.year()))
 }
@@ -37,13 +37,43 @@ fn valid_date(value: &str) -> bool {
     parse_day(value).is_some()
 }
 
+/// `YYYY-MM-DD`, `T` and `hh:mm:ss`, an optional fraction, then `Z` or `±hh:mm` (RFC 3339).
 fn valid_timestamp(value: &str) -> bool {
+    if value.len() > 35 || !value.is_ascii() {
+        return false;
+    }
+    let Some((civil, rest)) = value.split_at_checked(19) else {
+        return false;
+    };
+    let shaped = civil.bytes().enumerate().all(|(index, byte)| match index {
+        4 | 7 => byte == b'-',
+        10 => matches!(byte, b'T' | b't'),
+        13 | 16 => byte == b':',
+        _ => byte.is_ascii_digit(),
+    });
     // The web client uses Date.parse, which does not support leap seconds.
-    value.len() <= 35
-        && value.is_ascii()
-        && matches!(value.as_bytes().get(10), Some(b'T' | b't'))
-        && DateTime::parse_from_rfc3339(value)
-            .is_ok_and(|time| time.timestamp_subsec_nanos() < 1_000_000_000)
+    shaped && !civil.ends_with("60") && civil.parse::<DateTime>().is_ok() && valid_suffix(rest)
+}
+
+/// The fraction and offset that follow the seconds of a timestamp.
+fn valid_suffix(rest: &str) -> bool {
+    let zone = match rest.strip_prefix('.') {
+        Some(fraction) => {
+            let zone = fraction.trim_start_matches(|symbol: char| symbol.is_ascii_digit());
+            if zone.len() == fraction.len() {
+                return false;
+            }
+            zone
+        }
+        None => rest,
+    };
+    match zone.as_bytes() {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', hours @ .., b':', b'0'..=b'5', b'0'..=b'9'] => {
+            matches!(hours, [b'0' | b'1', b'0'..=b'9'] | [b'2', b'0'..=b'3'])
+        }
+        _ => false,
+    }
 }
 
 pub fn completion(data: &Value) -> Result<(), &'static str> {

@@ -138,8 +138,15 @@ fn schedules_reject_bad_limits_and_extra_fields() {
 fn completion_requires_parent_date_and_instant() {
     let mut data = event();
     assert_eq!(completion(&data), Ok(()));
-    data["recordedAt"] = json!("2024-02-29T23:00:00-05:30");
-    assert_eq!(completion(&data), Ok(()));
+    for instant in [
+        "2024-02-29T23:00:00-05:30",
+        "2024-02-29t23:00:00z",
+        "2024-02-29T23:00:00.123456789012Z",
+        "2024-02-29T23:00:00.5+23:59",
+    ] {
+        data["recordedAt"] = json!(instant);
+        assert_eq!(completion(&data), Ok(()), "{instant}");
+    }
     for (field, value) in [
         ("habitId", json!("")),
         ("id", json!(null)),
@@ -150,6 +157,14 @@ fn completion_requires_parent_date_and_instant() {
         ("recordedAt", json!("2024-02-29 11:00:00Z")),
         ("recordedAt", json!("2024-02-29T11:00:60Z")),
         ("recordedAt", json!("2024-02-30T11:00:00Z")),
+        ("recordedAt", json!("2024-02-29T24:00:00Z")),
+        ("recordedAt", json!("2024-02-29T11:60:00Z")),
+        ("recordedAt", json!("2024-02-29T11:00Z")),
+        ("recordedAt", json!("2024-02-29T11:00:00.Z")),
+        ("recordedAt", json!("2024-02-29T11:00:00+24:00")),
+        ("recordedAt", json!("2024-02-29T11:00:00+05:60")),
+        ("recordedAt", json!("2024-02-29T11:00:00+0530")),
+        ("recordedAt", json!("2024-02-29T11:00:00Z[UTC]")),
         ("server", json!("unknown")),
     ] {
         let mut invalid = data.clone();

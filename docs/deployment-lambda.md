@@ -31,7 +31,7 @@ Use the same variables as the local API. See [env.md](./env.md).
 | --- | --- |
 | `ENVIRONMENT=production` | Enables database TLS by default |
 | `DB_*` | Point at your RDS / Aurora / external Postgres; set `DB_SSL_ROOT_CERT` to the provider's CA bundle when it is not in the Mozilla roots |
-| `AUTH_NAME_KEY`, `AUTH_SETUP_TOKEN`, `AUTH_OPAQUE_SETUP` | Required for RSAuth OPAQUE sign-in and identical across instances |
+| `AUTH_ENCRYPTION_KEY`, `AUTH_SETUP_TOKEN`, `AUTH_OPAQUE_SETUP` | Required for RSAuth OPAQUE sign-in and identical across instances |
 | `LOG_LEVEL` | Use `info` or `warn` in production; logs are JSON |
 
 Inject the database password and RSAuth secrets from Secrets Manager or SSM through the deployment tooling.
@@ -58,7 +58,6 @@ Expose the function through an HTTP API or REST API:
 | Route | Purpose |
 | --- | --- |
 | `GET /api` | API info |
-| `GET /doc` | OpenAPI JSON |
 | `/api/auth/*`, `/api/admin/*` | RSAuth account operations |
 | `/api/v1/*` | Protected habit, completion and sync operations |
 | `GET /health` | Liveness probe |

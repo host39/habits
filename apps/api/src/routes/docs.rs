@@ -1,26 +1,13 @@
-//! OpenAPI document (`/doc`). See `docs/openapi.md`.
+//! OpenAPI document (`/doc`): compiled with the `docs` feature and mounted only in `local`. See
+//! `docs/openapi.md`.
 
 use std::sync::Arc;
 
 use axum::routing::get;
 use axum::{Json, Router};
-use habits_contracts::ErrorResponse;
-use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as OpenApiDocument;
 
 use crate::config::AppState;
-
-#[derive(OpenApi)]
-#[openapi(
-    info(
-        title = "Habits API",
-        version = "0.0.0",
-        description = "Habits and account management."
-    ),
-    tags((name = "health", description = "Liveness and readiness checks"), (name="habits"), (name="completions"), (name="sync")),
-    components(schemas(ErrorResponse))
-)]
-pub struct ApiDoc;
 
 pub fn router(openapi: OpenApiDocument) -> Router<AppState> {
     let openapi = Arc::new(openapi);
@@ -36,8 +23,9 @@ pub fn router(openapi: OpenApiDocument) -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
+    use habits_core::Environment;
 
-    use crate::helpers::testing::{app, get};
+    use crate::helpers::testing::{app, app_with, config, get};
 
     #[tokio::test]
     async fn serves_the_openapi_document() {
@@ -56,5 +44,19 @@ mod tests {
         assert!(paths.get("/api/auth/vault").is_none());
         assert!(response.body["components"]["securitySchemes"]["bearerAuth"].is_object());
         assert!(response.body["components"]["schemas"]["ErrorResponse"].is_object());
+    }
+
+    #[tokio::test]
+    async fn stays_closed_outside_local() {
+        for environment in [
+            Environment::Development,
+            Environment::Staging,
+            Environment::Production,
+        ] {
+            let mut config = config();
+            config.environment = environment;
+            let response = get(app_with(config).await, "/doc").await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{environment}");
+        }
     }
 }

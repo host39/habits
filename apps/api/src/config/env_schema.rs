@@ -110,6 +110,24 @@ mod tests {
     }
 
     #[test]
+    fn malformed_cors_origins_stop_startup() {
+        for entry in [
+            "*",
+            "app.example.com",
+            "https://*.example.com",
+            "https://app.example.com/",
+            "https://app.example.com,http://app.example.com",
+        ] {
+            let error = AppConfig::parse(&env(&[
+                ("ENVIRONMENT", "production"),
+                ("CORS_ALLOWED_ORIGINS", entry),
+            ]))
+            .expect_err(entry);
+            assert_eq!(error.fields, vec!["CORS_ALLOWED_ORIGINS"], "{entry}");
+        }
+    }
+
+    #[test]
     fn splits_cors_origins() {
         let config = AppConfig::parse(&env(&[
             ("ENVIRONMENT", "local"),

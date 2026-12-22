@@ -9,6 +9,9 @@ license.workspace = true
 default-run = "server"
 
 [features]
+default = ["docs"]
+# The OpenAPI document route for local development. The container image is built without it.
+docs = []
 # Builds the optional AWS Lambda entrypoint (`src/bin/lambda.rs`). See docs/deployment-lambda.md.
 lambda = ["dep:lambda_http"]
 
@@ -28,6 +31,8 @@ path = "src/bin/opaque-setup.rs"
 [dependencies]
 tower-http = { workspace = true, features = ["fs"] }
 axum = { workspace = true }
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
 lambda_http = { workspace = true, optional = true }
 habits-contracts = { workspace = true }
 habits-core = { workspace = true }

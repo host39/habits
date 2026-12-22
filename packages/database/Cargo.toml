@@ -15,7 +15,6 @@ rsauth = { workspace = true, features = ["migrate"] }
 habits-core = { workspace = true }
 habits-logger = { workspace = true }
 sqlx = { workspace = true, features = [
-  "chrono",
   "json",
   "macros",
   "migrate",

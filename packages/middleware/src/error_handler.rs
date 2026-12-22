@@ -62,7 +62,7 @@ pub async fn not_found() -> Response {
     .into_response()
 }
 
-pub fn status_code(error: &DomainError) -> StatusCode {
+fn status_code(error: &DomainError) -> StatusCode {
     match error {
         DomainError::Forbidden { .. } => StatusCode::FORBIDDEN,
         DomainError::EntityNotFound { .. } => StatusCode::NOT_FOUND,
@@ -72,35 +72,22 @@ pub fn status_code(error: &DomainError) -> StatusCode {
     }
 }
 
-pub fn format_error(error: &DomainError) -> ErrorResponse {
-    match error {
-        DomainError::Forbidden { message, .. } => ErrorResponse {
-            error: message.clone(),
-            ..ErrorResponse::default()
-        },
-        DomainError::Validation { message, field, .. } => ErrorResponse {
-            error: message.clone(),
-            code: Some(error.code().to_owned()),
-            field: field.clone(),
-            ..ErrorResponse::default()
-        },
-        DomainError::Domain { message, .. } | DomainError::BusinessRule { message, .. } => {
-            ErrorResponse {
-                error: message.clone(),
-                code: Some(error.code().to_owned()),
-                details: Some(error.context()).filter(|context| !context.is_empty()),
-                ..ErrorResponse::default()
-            }
-        }
-        DomainError::EntityNotFound { .. } => ErrorResponse {
-            error: error.to_string(),
-            code: Some(error.code().to_owned()),
-            details: Some(error.context()),
-            ..ErrorResponse::default()
-        },
-        DomainError::Internal { .. } => {
-            ErrorResponse::new("An unexpected error occurred", "INTERNAL_ERROR")
-        }
+/// Every body carries the message and `code`, `details` when there is context, and `field` for
+/// validation. Internal errors carry only a generic message.
+fn format_error(error: &DomainError) -> ErrorResponse {
+    if let DomainError::Internal { .. } = error {
+        return ErrorResponse::new("An unexpected error occurred", "INTERNAL_ERROR");
+    }
+    let field = match error {
+        DomainError::Validation { field, .. } => field.clone(),
+        _ => None,
+    };
+    ErrorResponse {
+        error: error.to_string(),
+        code: Some(error.code().to_owned()),
+        field,
+        details: Some(error.context()).filter(|context| !context.is_empty()),
+        ..ErrorResponse::default()
     }
 }
 
@@ -152,7 +139,26 @@ mod tests {
     fn maps_forbidden_to_403() {
         let error = DomainError::forbidden("Not allowed");
         assert_eq!(status_code(&error), StatusCode::FORBIDDEN);
-        assert_eq!(json_body(&error), json!({ "error": "Not allowed" }));
+        assert_eq!(
+            json_body(&error),
+            json!({ "error": "Not allowed", "code": "FORBIDDEN" })
+        );
+    }
+
+    #[test]
+    fn passes_context_to_details_for_every_client_error() {
+        for error in [
+            DomainError::validation("Too long").with_context("max", 80),
+            DomainError::forbidden("Not allowed").with_context("max", 80),
+            DomainError::new("Domain failure", "CUSTOM").with_context("max", 80),
+            DomainError::business_rule("Rule violated", "RULE").with_context("max", 80),
+        ] {
+            assert_eq!(
+                json_body(&error)["details"],
+                json!({ "max": 80 }),
+                "{error}"
+            );
+        }
     }
 
     #[test]

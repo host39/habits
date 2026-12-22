@@ -4,7 +4,9 @@ The API uses [`utoipa`](https://docs.rs/utoipa) and [`utoipa-axum`](https://docs
 
 ## Viewing the Spec
 
-The public OpenAPI JSON is at <http://localhost:3000/doc>. It includes the RSAuth and Habits operations. `GET /api` returns API status and environment. `GET /health` checks liveness and `GET /health/ready` checks PostgreSQL readiness.
+With the API running locally (`ENVIRONMENT=local`), the OpenAPI JSON is at <http://localhost:3000/doc>. It includes the RSAuth and Habits operations. The route exists only in `local`. In every other environment it answers `404`, so a deployed API does not publish its route list. It belongs to the API crate's `docs` feature, which is on by default and left out of the [container image](./deployment-container.md).
+
+`GET /api` returns the API status. `GET /health` checks liveness and `GET /health/ready` checks PostgreSQL readiness.
 
 ## Authentication and Records
 

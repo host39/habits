@@ -1,9 +1,9 @@
 //! Long-running HTTP server (the default entrypoint).
 
-use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use habits_api::helpers::bootstrap::ApiContext;
+use habits_api::helpers::serve::{Limits, serve as serve_app};
 use habits_core::BoxError;
 use tokio::net::TcpListener;
 
@@ -44,11 +44,7 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
         "api.server.listening"
     );
 
-    let app = context
-        .app
-        .clone()
-        .into_make_service_with_connect_info::<SocketAddr>();
-    let server = axum::serve(listener, app).with_graceful_shutdown(shutdown());
+    let server = serve_app(listener, context.app.clone(), Limits::default(), shutdown());
     tokio::select! {
         result = server => result?,
         () = context.purge() => {}
