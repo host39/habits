@@ -1,4 +1,4 @@
-FROM mirror.gcr.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS web
+FROM mirror.gcr.io/library/node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be AS web
 WORKDIR /build
 RUN npm install --global --no-fund --no-audit pnpm@10.33.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
