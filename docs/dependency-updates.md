@@ -39,7 +39,7 @@ Run `make audit` when changing the lockfiles. It checks both Cargo workspaces ag
 
 ### Hosted Rust
 
-- `crypto-bigint` 0.5.5 (RUSTSEC-2026-0387) comes through OPAQUE. [RSAuth's provider decision](https://github.com/atb00ker/rsauth/blob/a9a58dbf7df49645a9029dc4f34cbd503c69746e/docs/adr/011-opaque-password-authentication.md) explains why its Ristretto-only configuration does not use the affected arithmetic.
+- `crypto-bigint` 0.5.5 (RUSTSEC-2026-0387) comes through OPAQUE. [RSAuth's provider decision](https://github.com/atb00ker/rsauth/blob/2cf12dc00de6491a731037f6212d16d6ee1523e8/docs/adr/011-opaque-password-authentication.md) explains why its Ristretto-only configuration does not use the affected arithmetic.
 - `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620) is also in the provider stack. Its affected AVX-512 backend requires nightly Rust. The image and CI use stable Rust. Keep the provider and client compatible and move to patched major versions through RSAuth.
 
 Both advisories are accepted in `deny.toml` with a reason and a review date of 2027-03-20. Unmaintained crates fail the audit only as direct dependencies. In the native workspace, `chrono`, `zbus_names`, `zvariant` and `zvariant_derive` arrive through Tauri. Track supported replacements there.
