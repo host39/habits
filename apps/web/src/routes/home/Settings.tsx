@@ -4,13 +4,14 @@ import {
   type Alert,
   colours,
   exportFile,
+  type HomeSection,
   homeSections,
   moveSection,
   type Preferences,
 } from "@web/habits/preferences";
 import { format, hourName, linkedApps, linkedServer, quantity } from "@web/routes/home/display";
 import { Icon } from "@web/routes/home/Icon";
-import { type PointerEvent, type ReactNode, useEffect, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import "@web/assets/styles/settings.css";
 
 const sections = {
@@ -236,8 +237,12 @@ function HomeSections({ options, setOptions }: OptionProps) {
     const next = moveSection(items, from, to);
     if (next !== items) setOptions({ sections: next });
   }
-  function drag(event: PointerEvent<HTMLButtonElement>, from: number) {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+  // The list holds the pointer, because reordering can move the row and drop a capture of its own.
+  const list = useRef<HTMLDivElement>(null);
+  const dragged = useRef<HomeSection | null>(null);
+  function drag(event: PointerEvent) {
+    const from = items.findIndex(({ id }) => id === dragged.current);
+    if (from < 0) return;
     const row = document
       .elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLElement>("[data-position]");
@@ -245,53 +250,63 @@ function HomeSections({ options, setOptions }: OptionProps) {
   }
   return (
     <Section id="home" title="Home Sections">
-      {items.map(({ id, shown }, index) => {
-        const title = homeSections[id];
-        return (
-          <div className="setting home-section" key={id} data-position={index}>
-            <button
-              type="button"
-              className="grip"
-              tabIndex={-1}
-              aria-label={`Drag ${title}`}
-              onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-              onPointerMove={(event) => drag(event, index)}
-            >
-              <Icon name="grip" />
-            </button>
-            <span>{title}</span>
-            <div>
+      <div
+        ref={list}
+        onPointerMove={drag}
+        onLostPointerCapture={() => {
+          dragged.current = null;
+        }}
+      >
+        {items.map(({ id, shown }, index) => {
+          const title = homeSections[id];
+          return (
+            <div className="setting home-section" key={id} data-position={index}>
               <button
                 type="button"
-                className="square-button"
-                aria-label={`Move ${title} Up`}
-                disabled={!index}
-                onClick={() => move(index, index - 1)}
+                className="grip"
+                tabIndex={-1}
+                aria-label={`Drag ${title}`}
+                onPointerDown={(event) => {
+                  dragged.current = id;
+                  list.current?.setPointerCapture(event.pointerId);
+                }}
               >
-                <Icon name="up" />
+                <Icon name="grip" />
               </button>
-              <button
-                type="button"
-                className="square-button"
-                aria-label={`Move ${title} Down`}
-                disabled={index === items.length - 1}
-                onClick={() => move(index, index + 1)}
-              >
-                <Icon name="down" />
-              </button>
-              <Switch
-                label={`Show ${title}`}
-                on={shown}
-                change={(on) =>
-                  setOptions({
-                    sections: items.map((item) => (item.id === id ? { id, shown: on } : item)),
-                  })
-                }
-              />
+              <span>{title}</span>
+              <div>
+                <button
+                  type="button"
+                  className="square-button"
+                  aria-label={`Move ${title} Up`}
+                  disabled={!index}
+                  onClick={() => move(index, index - 1)}
+                >
+                  <Icon name="up" />
+                </button>
+                <button
+                  type="button"
+                  className="square-button"
+                  aria-label={`Move ${title} Down`}
+                  disabled={index === items.length - 1}
+                  onClick={() => move(index, index + 1)}
+                >
+                  <Icon name="down" />
+                </button>
+                <Switch
+                  label={`Show ${title}`}
+                  on={shown}
+                  change={(on) =>
+                    setOptions({
+                      sections: items.map((item) => (item.id === id ? { id, shown: on } : item)),
+                    })
+                  }
+                />
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </Section>
   );
 }
