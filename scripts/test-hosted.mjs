@@ -75,10 +75,35 @@ try {
   await daily.getByRole("button", { name: /, 1 Completion, 1 Of 1 Scheduled Done$/ }).waitFor();
   await button("Calendar").click();
   await button("Undo Last For Exercise").waitFor();
+
+  // Another device removes the completion. Returning to this tab should show it.
+  const phone = await (await browser.newContext()).newPage();
+  await phone.goto(`${address}/calendar`);
+  await phone.locator('input[name="username"]').fill("test_admin");
+  await phone.locator('input[name="password"]').fill(password);
+  await phone.getByRole("button", { name: "Sign In", exact: true }).click();
+  const undo = phone.getByRole("button", { name: "Undo Last For Exercise", exact: true });
+  await undo.click();
+  await undo.waitFor({ state: "detached" });
+  const wake = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await wake();
+  await button("Undo Last For Exercise").waitFor({ state: "detached" });
+
+  // Losing the connection must keep the session and offer a way back.
+  await context.setOffline(true);
+  await wake();
+  await button("Add Completion For Exercise").click();
+  await page.getByRole("alert").getByText("Could not confirm the save.").waitFor();
+  await button("Try Again").click();
+  await page.getByRole("alert").getByText("Unable to load your habits.").waitFor();
+  await context.setOffline(false);
+  await button("Try Again").click();
+  await button("Add Completion For Exercise").click();
+  await button("Undo Last For Exercise").waitFor();
   await leave();
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sign-out, sign-in, storage isolation, deep link and completion persistence passed."
+    "Hosted setup, sign-out, sign-in, storage isolation, deep link, completion persistence, device refresh and reconnection passed."
   );
 } finally {
   await browser.close();

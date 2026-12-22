@@ -13,6 +13,7 @@
 - [x] **F7.d**. Enforce ownership, limits and browser policies. Track [dependency advisories](dependency-updates.md#accepted-advisories) (#13).
 - [x] **F7.e.1**. Check canonical schedules, replay across two cursors, browser preflight and signed-out habit links in Habits.
 - [x] **F7.e.2**. Enforce opt-in and exact revisions for linked writes, and share scheduled slot IDs with Taskies.
+- [x] **F7.f**. Show linked apps from synced records, pick up changes from other devices when Habits returns to view, and recover from a lost connection without signing in again.
 - [ ] **F7.e**. Verify the Taskies link against the published shared contract and a working Taskies client (#4).
 
 ## Mobile Checks

@@ -140,3 +140,22 @@ test("undo chooses a restored slot even if the device missed its tombstone", asy
   assert.equal(sent[0].id, first);
   assert.equal(sent[0].data, null);
 });
+
+test("a refresh reports changes from another device once", async () => {
+  const { store, receive } = await setup();
+  assert.equal(await store.refresh(), null);
+  receive(first, { id: first, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
+  const habits = await store.refresh();
+  assert.equal(habits[0].completions.length, 1);
+  assert.equal(await store.refresh(), null);
+});
+
+test("a save waits for a refresh that is already running", async () => {
+  const { store, habits, sent, receive } = await setup();
+  receive(first, { id: first, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
+  const refreshing = store.refresh();
+  const saving = store.save(habits, [record(habits[0], day, day)]);
+  assert.equal((await refreshing)[0].completions.length, 1);
+  assert.equal((await saving).rejected, true);
+  assert.equal(sent.length, 0);
+});

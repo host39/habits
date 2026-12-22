@@ -7,7 +7,7 @@ import {
   secureId,
   shiftDay,
 } from "@web/habits/model";
-import { format, groups, weekdays } from "@web/routes/home/display";
+import { format, groups, linkedServer, weekdays } from "@web/routes/home/display";
 import { type FormEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "@web/assets/styles/form.css";
 
@@ -223,8 +223,15 @@ function ScheduleFields({
   mobile,
   expanded,
   editing,
+  taskies,
   today,
-}: Fields & { mobile: boolean; expanded: boolean; editing: boolean; today: string }) {
+}: Fields & {
+  mobile: boolean;
+  expanded: boolean;
+  editing: boolean;
+  taskies: string | null;
+  today: string;
+}) {
   const dailyGoal = (
     <label>
       Times Per Day
@@ -270,7 +277,7 @@ function ScheduleFields({
         <label className="habit-taskies">
           Link To A Taskies Task
           <select disabled>
-            <option>Taskies Not Connected</option>
+            <option>{taskies ? `Linked On ${taskies}` : "Taskies Not Connected"}</option>
           </select>
         </label>
       )}
@@ -403,6 +410,7 @@ export default function HabitForm(props: Props) {
             mobile={mobile}
             expanded={!mobile || expanded}
             editing={!!editing}
+            taskies={linkedServer(editing, "taskies")}
             today={today}
           />
         </div>

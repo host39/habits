@@ -248,7 +248,7 @@ export default function HomePage() {
 }
 
 function Home({ account }: { account: Account }) {
-  const { habits, error, notice, setNotice, saving, update } = useHabits(account);
+  const { habits, error, notice, setNotice, saving, retry, update } = useHabits(account);
   const key = account ? `${preferenceKey}.${account.id}` : preferenceKey;
   const [options, setPreferences] = useState(() => preferences(key));
   const [now, setNow] = useState(() => new Date());
@@ -570,9 +570,14 @@ function Home({ account }: { account: Account }) {
             account ? (
               <div className="error-banner" role="alert">
                 <p>{error}</p>
-                <button type="button" onClick={account.signOut}>
-                  Sign Out
-                </button>
+                <div className="actions">
+                  <button type="button" onClick={retry}>
+                    Try Again
+                  </button>
+                  <button type="button" onClick={account.signOut}>
+                    Sign Out
+                  </button>
+                </div>
               </div>
             ) : (
               <StorageError error={error} notify={setNotice} />

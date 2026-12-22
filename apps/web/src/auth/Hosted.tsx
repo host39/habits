@@ -184,9 +184,10 @@ export default function Hosted({ children }: AccountProps) {
       async verify(signal) {
         try {
           const profile = await current(token, signal);
-          if (profile.id !== user.id || profile.disabled || profile.pending) expire();
+          if (signal.aborted) return;
+          if (profile?.id !== user.id || profile.disabled || profile.pending) expire();
         } catch {
-          if (!signal.aborted) expire();
+          // A device waking up is often offline for a moment. The next request checks again.
         }
       },
       account: {

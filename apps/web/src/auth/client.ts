@@ -90,8 +90,10 @@ export async function signOut(token: string) {
     throw new AccountError("Could not confirm sign-out. Please retry.");
 }
 
+/** Returns null when the server refuses the session. Other failures throw. */
 export async function current(token: string, signal: AbortSignal) {
   const response = await send(`/api${authRoutes.me}`, { signal }, token);
+  if (response.status === 401 || response.status === 403) return null;
   await check(response);
   return userBodySchema.parse(await response.json()).data;
 }

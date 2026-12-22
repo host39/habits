@@ -16,6 +16,8 @@ import {
   type Change,
   cadence,
   format,
+  linkedApps,
+  linkedServer,
   percentage,
   quantity,
   run,
@@ -314,14 +316,15 @@ export function Detail({
         <div className="stack">
           <section className="card wide">
             <h2>Linked Apps</h2>
-            <div className="pair">
-              <strong>Taskies</strong>
-              <span>Not Connected</span>
-            </div>
-            <div className="pair">
-              <strong>Milestones</strong>
-              <span>Not Connected</span>
-            </div>
+            {linkedApps.map(([app, name]) => {
+              const server = linkedServer(habit, app);
+              return (
+                <div className="pair linked-app" key={app}>
+                  <strong>{name}</strong>
+                  <span title={server ?? undefined}>{server ?? "Not Connected"}</span>
+                </div>
+              );
+            })}
           </section>
           <section className="card reminders">
             <h2 className="wide">Reminders</h2>

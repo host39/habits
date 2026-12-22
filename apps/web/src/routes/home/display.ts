@@ -59,4 +59,15 @@ export function weekProgress(habits: Habit[], today: string) {
   }
   return { complete, expected };
 }
+export const linkedApps = [
+  ["taskies", "Taskies"],
+  ["milestones", "Milestones"],
+] as const;
+export type LinkedApp = (typeof linkedApps)[number][0];
+/** Name the linked server as text only. A synced address must never become a link target. */
+export function linkedServer(habit: Habit | null, app: LinkedApp) {
+  const link = habit?.links?.find((item) => item.app === app);
+  if (!link) return null;
+  return URL.canParse(link.server) ? new URL(link.server).host : link.server;
+}
 export type Change = (habit: Habit, day: string, action: "add" | "remove") => void;
