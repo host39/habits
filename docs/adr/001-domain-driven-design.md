@@ -49,7 +49,7 @@ flowchart TB
 - **`apps/api`**: HTTP adapter. The composition root wires dependencies; routes map requests to services; middleware translates domain errors to HTTP responses.
 - **`apps/web`**: UI adapter. Talks to the API over HTTP and reuses the contract schemas.
 
-The rules are enforced by Cargo (a crate only sees what its `Cargo.toml` lists) and by `make boundaries`, which checks that those lists never cross a forbidden edge.
+The rules are enforced by Cargo (a crate only sees what its `Cargo.toml` lists) and by `pnpm boundaries`, which checks that those lists never cross a forbidden edge.
 
 ### How to Add a Domain End to End
 
@@ -59,7 +59,7 @@ Suppose you are adding a `Widget` domain (the `/add-domain` skill has the detail
 2. **Repository port**: `packages/core/src/domains/widget/repositories/widget_repository.rs`, an `async_trait` (`get`, `list`, `save`, `delete`).
 3. **Service**: `packages/core/src/domains/widget/services/widget_service.rs`, use cases over `Arc<dyn WidgetRepository>`.
 4. **Domain barrel**: `packages/core/src/domains/widget/mod.rs`, then re-export from `packages/core/src/lib.rs`.
-5. **Migration**: `make migrations name=create_widgets`, write the SQL, and let the developer review and run `make migrate`.
+5. **Migration**. Follow the [SQLx migration rule](../../.claude/rules/migrations.md) and verify the schema on an isolated PostgreSQL instance.
 6. **Repository implementation**: `packages/database/src/repositories/widgets/sqlx_widget_repository.rs`, re-exported from `repositories/mod.rs`.
 7. **Contract**: `packages/contracts/src/widget.rs` DTOs, `make contracts`, and Zod schemas in `packages/contracts/ts/index.ts`.
 8. **API route**: `apps/api/src/routes/widgets.rs` with `#[utoipa::path]` handlers, merged in `routes/mod.rs`; the service is built in the composition root and stored in `AppState`.

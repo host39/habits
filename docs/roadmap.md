@@ -10,7 +10,7 @@
 - [x] **F7.a**. Use RSAuth for first setup, sign-in, session checks and sign-out (#10).
 - [x] **F7.b**. Store account-owned habits and completion events and expose the [REST and sync API](openapi.md) (#11).
 - [x] **F7.c**. Package the [hosted app](deployment-container.md) with PostgreSQL (#14).
-- [x] **F7.d**. Enforce ownership, limits and browser policies. Track [dependency advisories](dependencies.md) (#13).
+- [x] **F7.d**. Enforce ownership, limits and browser policies. Track [dependency advisories](dependency-updates.md#accepted-advisories) (#13).
 - [x] **F7.e.1**. Check canonical schedules, replay across two cursors, browser preflight and signed-out habit links in Habits.
 - [x] **F7.e.2**. Enforce opt-in and exact revisions for linked writes, and share scheduled slot IDs with Taskies.
 - [ ] **F7.e**. Verify the Taskies link against the published shared contract and a working Taskies client (#4).
@@ -45,4 +45,4 @@ The browser checks also cover the historical best streak after a missed day, key
 3. With Taskies encryption off, allow its exact web origin and open `/habits/{id}` from a linked task. Complete an occurrence in each app on separate dates, replay each change and check one event per occurrence and the correct next task date. Habits owns history and never calls Taskies or stores its tokens.
 4. Keep #4 open until the two-app check passes on `main`. Track the Milestones summary in #5 separately.
 
-For frontend changes, run `make check`, `make ci` and `make build`. In a fresh profile, repeat the [exercise example](product/metrics.md#exercise-example), archive and restore it, then confirm a stale tab cannot overwrite changes. Verify the [Android](../apps/apk/README.md) and [iOS](../apps/ios/README.md) restart checks when changing mobile behavior.
+For frontend changes, run `make check` and `make build`. In a fresh profile, repeat the [exercise example](product/metrics.md#exercise-example), archive and restore it, then confirm a stale tab cannot overwrite changes. Verify the [Android](../apps/apk/README.md) and [iOS](../apps/ios/README.md) restart checks when changing mobile behavior.
