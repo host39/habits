@@ -1,6 +1,7 @@
 import type { Account } from "@web/auth/AccountGate";
 import type { Habit } from "@web/habits/model";
 import { colours, exportFile, initials, type Preferences } from "@web/habits/preferences";
+import { linkedApps, linkedServer, quantity } from "@web/routes/home/display";
 import { useState } from "react";
 import "@web/assets/styles/settings.css";
 
@@ -248,12 +249,15 @@ export function Settings({ account, options, setOptions, habits, archived, help 
             aria-label="Linked Apps"
           >
             <h2 className="wide">Linked Apps</h2>
-            {["Taskies", "Milestones"].map((app) => (
-              <div key={app} className="pair">
-                {app}
-                <span>Not Connected</span>
-              </div>
-            ))}
+            {linkedApps.map(([app, name]) => {
+              const linked = habits.filter((habit) => linkedServer(habit, app)).length;
+              return (
+                <div key={app} className="pair">
+                  {name}
+                  <span>{linked ? `${quantity(linked, "Habit")} Linked` : "Not Connected"}</span>
+                </div>
+              );
+            })}
           </section>
           <section
             className="card preferences-data"

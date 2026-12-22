@@ -29,6 +29,13 @@ export function hosted(account: NonNullable<Account>) {
   const records = new Map<string, Entry>();
   const revisions = new WeakMap<Habit[], number>();
   let cursor = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  // Each exchange moves the shared cursor, so a refresh and a save must not overlap.
+  function serial<T>(task: () => Promise<T>): Promise<T> {
+    const result = queue.then(task, task);
+    queue = result.catch(() => undefined);
+    return result;
+  }
   function snapshot() {
     const habits = new Map<string, Habit>();
     for (const { data } of records.values()) {
@@ -156,5 +163,15 @@ export function hosted(account: NonNullable<Account>) {
     }
     return exchange(changes);
   }
-  return { load: exchange, save };
+  return {
+    load: () => serial(() => exchange()),
+    /** Returns null when no other device changed anything. */
+    refresh: () =>
+      serial(async () => {
+        const seen = cursor;
+        const { habits } = await exchange();
+        return cursor === seen ? null : habits;
+      }),
+    save: (previous: Habit[], next: Habit[]) => serial(() => save(previous, next)),
+  };
 }

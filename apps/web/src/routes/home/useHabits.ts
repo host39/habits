@@ -48,11 +48,12 @@ export function useHabits(account: Account) {
     focus.current = null;
   }, [saving]);
   useEffect(() => {
-    if (!account) return;
+    if (!account || !loading) return;
     let cancelled = false;
     async function start(user: NonNullable<Account>) {
       try {
         const { hosted } = await import("@web/habits/hosted");
+        // Reload everything on a retry so an unconfirmed save shows what the server kept.
         const store = hosted(user);
         const { habits } = await store.load();
         if (cancelled) return;
@@ -63,7 +64,7 @@ export function useHabits(account: Account) {
           setState({
             habits: [],
             revision: null,
-            error: "Unable to load your habits. Sign in again to retry.",
+            error: "Unable to load your habits. Check your connection and try again.",
           });
       } finally {
         if (!cancelled) setLoading(false);
@@ -73,7 +74,27 @@ export function useHabits(account: Account) {
     return () => {
       cancelled = true;
     };
-  }, [account]);
+  }, [account, loading]);
+  useEffect(() => {
+    if (!account || loading || state.error) return;
+    let cancelled = false;
+    async function refresh() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const habits = await remote.current?.refresh();
+        if (habits && !cancelled) setState({ habits, revision: null, error: "" });
+      } catch {
+        // Keep the last loaded habits. Saving reports connection problems.
+      }
+    }
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, [account, loading, state.error]);
   useEffect(() => {
     if (account) return;
     function sync(event: StorageEvent) {
@@ -104,7 +125,7 @@ export function useHabits(account: Account) {
       // Never retry an uncertain completion with a new event ID.
       setState((previous) => ({
         ...previous,
-        error: "Could not confirm the save. Sign in again to check your data.",
+        error: "Could not confirm the save. Try again to reload your saved habits.",
       }));
       return false;
     }
@@ -158,6 +179,7 @@ export function useHabits(account: Account) {
     notice,
     setNotice,
     saving: saving || loading,
+    retry: () => setLoading(true),
     update,
   };
 }

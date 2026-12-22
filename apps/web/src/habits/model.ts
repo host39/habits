@@ -15,6 +15,7 @@ export type Schedule = {
   rule: string;
 };
 export type Completion = { id: string; day: string; recordedAt: string };
+export type Link = { app: "taskies" | "milestones" | "habits"; server: string; id: string };
 export type Habit = {
   id: string;
   name: string;
@@ -23,6 +24,7 @@ export type Habit = {
   completions: Completion[];
   archived: boolean;
   reminder?: string;
+  links?: Link[];
 };
 
 const dayMs = 86_400_000;
