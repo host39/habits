@@ -13,6 +13,6 @@ iOS needs a Mac with Xcode. From this folder, run `pnpm tauri ios init` once (it
 
 ## Simulator Verification
 
-The **Desktop and mobile apps** workflow compiles the embedded frontend and the iOS library for ARM devices and the Intel iPhone simulator. Select `ios_only` on a manual run to check a branch before merging.
+The **Desktop and mobile apps** workflow compiles the embedded frontend and the iOS library for ARM devices and the Intel iPhone simulator. Select `ios_only` on a manual run to check a branch before merging. This job is off until work on the iOS app starts; set the repository variable `IOS_BUILDS` to `true` to turn it on.
 
 A simulator-only host calls the app's Tauri entry point and drives the rendered controls in WKWebView. It creates a daily habit, records a completion, terminates the app and opens it again on the same simulator. Both launches must show the completed day, a total of one, one-day streaks and 100% success. The job removes its temporary simulator. The test host stays out of device builds.

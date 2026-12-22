@@ -211,9 +211,10 @@ jobs:
           retention-days: 14
 
   # Reserve macOS for main and manual verification of a feature branch.
+  # Off until work on the iOS app starts: set the repository variable `IOS_BUILDS` to `true` to turn it on.
   ios:
     name: iOS device build and simulator
-    if: github.event_name != 'pull_request'
+    if: vars.IOS_BUILDS == 'true' && github.event_name != 'pull_request'
     # The shared Arm runner pool repeatedly timed out before checkout. Keep the iOS target on Arm.
     runs-on: macos-26-intel
     timeout-minutes: 45
