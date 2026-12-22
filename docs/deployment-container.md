@@ -1,6 +1,6 @@
 # Self-Hosting With Docker Compose
 
-The [Dockerfile](../Dockerfile) packages the web app and API in one image. The [example Compose file](../compose.example.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits. You need Docker with Compose v2.
+The [Dockerfile](../Dockerfile) packages the web app and API in one image. The [example Compose file](../compose.example.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits with `AUTO_MIGRATE=false`, so the server only checks the schema. A server started without that setting applies pending migrations itself before listening. You need Docker with Compose v2.
 
 ## Install
 
@@ -33,7 +33,7 @@ docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wa
 curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
-For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers and serves up to 1,024 connections at once. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
+For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
 
 ## First Administrator
 

@@ -12,6 +12,7 @@ Rust binaries read the process environment. `scripts/with-env.sh <file> <command
 | `HOST` | `127.0.0.1` | HTTP bind address |
 | `PORT` | `3000` | HTTP port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
+| `AUTO_MIGRATE` | `true` | Apply pending migrations before listening. With `false`, run `server migrate` first; startup only checks the history ([ADR-002](./adr/002-database-migrations-and-seed.md)) |
 | `WEB_ROOT` | Unset | Directory containing the built web app. With this set, the server serves the web app and API together |
 | `TASKIES_LINKS_ENABLED` | `false` | Allow explicitly paired Taskies clients to use marked sync requests. Leave `WEB_ROOT` unset for an API-only deployment |
 | `CORS_ALLOWED_ORIGINS` | Empty | Comma-separated exact browser origins, for example `https://tasks.example.org`. Include a non-default port if used. Origins omit paths and trailing slashes. A malformed entry stops startup. Loopback HTTP origins are allowed automatically in `local` |

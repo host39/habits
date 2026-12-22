@@ -32,6 +32,7 @@ Use the same variables as the local API. See [env.md](./env.md).
 | `ENVIRONMENT=production` | Enables database TLS by default |
 | `DB_*` | Point at your RDS / Aurora / external Postgres; set `DB_SSL_ROOT_CERT` to the provider's CA bundle when it is not in the Mozilla roots |
 | `AUTH_ENCRYPTION_KEY`, `AUTH_SETUP_TOKEN`, `AUTH_OPAQUE_SETUP` | Required for RSAuth OPAQUE sign-in and identical across instances |
+| `AUTO_MIGRATE` | Set to `false` so a cold start only checks the schema |
 | `LOG_LEVEL` | Use `info` or `warn` in production; logs are JSON |
 
 Inject the database password and RSAuth secrets from Secrets Manager or SSM through the deployment tooling.
@@ -49,7 +50,7 @@ A warm Lambda container reuses the pool created in `ApiContext::create()` (`DB_P
 
 ## Migrations
 
-Run the `migrate` binary as a separate step before deploying new code (a CI job with network access to the database, a one-off container task, or a small Lambda that wraps `habits_database::operations::migrate::run`). It applies the RSAuth schema before the Habits schema. See [ADR-002](./adr/002-database-migrations-and-seed.md).
+Run the `migrate` binary as a separate step before deploying new code (a CI job with network access to the database, a one-off container task, or a small Lambda that wraps `habits_database::operations::migrate::prepare`). It applies the RSAuth schema before the Habits schema. `server migrate` does the same. See [ADR-002](./adr/002-database-migrations-and-seed.md).
 
 ## API Gateway
 

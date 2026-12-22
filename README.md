@@ -55,7 +55,7 @@ make dev-web
 
 Open <http://localhost:4000> and choose **New Habit**. The frontend runs independently of Postgres and the API.
 
-For the separate development stack, use `make setup` and `make dev`. API info is at <http://localhost:3000/api> and OpenAPI JSON is at <http://localhost:3000/doc>.
+For the separate development stack, use `make setup` and `make dev`. API info is at <http://localhost:3000/api> and OpenAPI JSON is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
 
 ---
 
@@ -76,14 +76,8 @@ For the separate development stack, use `make setup` and `make dev`. API info is
 | `make contracts` | Regenerate TypeScript bindings from the Rust contracts |
 | `pnpm db:stop` / `pnpm db:reset` | Stop or reset the Postgres container |
 | `make test` | Rust and TypeScript unit tests |
-| `make test-db` | Tests that need Postgres |
-| `make test-bruno` | Bruno API tests |
-| `make lint` | rustfmt, Clippy, Rust import paths, Biome, markdownlint |
-| `make format` | Auto-fix lint and format |
-| `make type-check` | `cargo check` + TypeScript across the workspace |
-| `make boundaries` | Enforce crate dependency rules |
-| `make check` | format + lint + type-check + test + boundaries |
-| `make ci` | Same checks without writes, plus contract drift |
+| `make check` | Format, lint, type-check, run unit tests, and check dependency boundaries |
+| `make audit` | Dependency advisories, licenses, and sources by `deny.toml`, plus `pnpm audit --prod` (needs `cargo-deny` and the network) |
 | `make build` | Release binaries + production web bundle |
 | `make desktop` | Linux desktop app (`.deb`, AppImage) into `packages/native/target/release/bundle/` (needs WebKitGTK) |
 | `make apk` | Android debug APK (needs the Android SDK, the NDK in `NDK_HOME`, and Java 21) |
@@ -92,6 +86,8 @@ For the separate development stack, use `make setup` and `make dev`. API info is
 | `make clean` | Wipe build output, dependencies, and the database volume |
 
 After `make update` or `make update-latest`, run `make check` to catch breaking changes.
+
+See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration tests.
 
 ---
 
