@@ -26,7 +26,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql
-      - ./scripts/init-hosted.sql:/docker-entrypoint-initdb.d/01-habits.sql:ro
+      - ../scripts/init-hosted.sql:/docker-entrypoint-initdb.d/01-habits.sql:ro
     healthcheck:
       # The temporary server during first-time initialization only accepts socket connections.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "habits", "-d", "habits"]

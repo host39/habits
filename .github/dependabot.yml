@@ -34,14 +34,16 @@ updates:
   # Image digests: the build stages, and Postgres in both Compose files. The Postgres service in
   # `.github/workflows/code-quality.yml` follows `docker-compose.yml` by hand.
   - package-ecosystem: docker
-    directory: /
+    directory: /apps/api
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
 
   - package-ecosystem: docker-compose
-    directory: /
+    directories:
+      - /
+      - /deploy
     schedule:
       interval: monthly
     cooldown:

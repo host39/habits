@@ -43,10 +43,11 @@ expect push "$(git rev-parse HEAD^)" 'false true false false'
 touch packages/contracts/schema.rs
 commit
 expect push "$(git rev-parse HEAD^)" 'true true false false'
-touch Dockerfile
+mkdir -p apps/api deploy
+touch apps/api/Dockerfile
 commit
 expect push "$(git rev-parse HEAD^)" 'true false false true'
-touch compose.example.yml
+touch deploy/compose.yml
 commit
 expect push "$(git rev-parse HEAD^)" 'true false false true'
 touch scripts/mobile/android.mjs
