@@ -1,5 +1,5 @@
-//! Request id: reuse the caller's `X-Request-Id` or generate one, expose it to logs and error
-//! bodies for the rest of the request, and echo it on the response.
+//! Request id: reuse the caller's `X-Request-Id` or generate one, expose it through [`current`]
+//! to logs, error bodies, and handlers for the rest of the request, and echo it on the response.
 
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue};

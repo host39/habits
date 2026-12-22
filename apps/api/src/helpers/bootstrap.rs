@@ -1,10 +1,11 @@
-//! Composition root: parse configuration, install the logger, create the database pool, and
-//! build the app. Every entrypoint starts here.
+//! Composition root: parse configuration, install the logger, create the database pool, prepare the
+//! schema, and build the app. Every entrypoint starts here.
 
 use std::time::Duration;
 
 use axum::Router;
 use habits_core::BoxError;
+use habits_database::operations::migrate;
 use habits_database::{DbPool, Env};
 use habits_logger::LoggerOptions;
 use habits_middleware::{RsAuth, auth_config};
@@ -30,6 +31,7 @@ impl ApiContext {
         })?;
 
         let db = habits_database::create_pool(&config.db);
+        migrate::prepare(&db, config.auto_migrate).await?;
         let auth = RsAuth::builder()
             .config(auth_config(env.as_ref())?)
             .pool(db.clone())
@@ -60,10 +62,5 @@ impl ApiContext {
                 Err(_) => tracing::warn!("api.sessions.purge-timeout"),
             }
         }
-    }
-
-    /// Releases resources. Call once the server has stopped accepting requests.
-    pub async fn close(self) {
-        habits_database::close(&self.db).await;
     }
 }

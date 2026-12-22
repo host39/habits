@@ -1,18 +1,27 @@
-//! Long-running HTTP server (the default entrypoint).
+//! HTTP server (the default entrypoint) and one-shot migration command.
 
 use std::process::ExitCode;
 
 use habits_api::helpers::bootstrap::ApiContext;
 use habits_api::helpers::serve::{Limits, serve as serve_app};
 use habits_core::BoxError;
+use habits_database::operations::migrate;
 use tokio::net::TcpListener;
 
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn main() -> Result<ExitCode, BoxError> {
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next()) {
+        (None, None) => Ok(run().await),
+        (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
+        _ => Err("usage: server [migrate]".into()),
+    }
+}
+
+async fn run() -> ExitCode {
     let context = match ApiContext::create().await {
         Ok(context) => context,
         Err(error) => {
-            // The logger may not be installed yet, so this is the one place that writes to stderr.
             #[expect(
                 clippy::print_stderr,
                 reason = "the logger is not installed yet, so stderr is the only output"
@@ -50,7 +59,7 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
         () = context.purge() => {}
     }
 
-    context.close().await;
+    context.db.close().await;
     tracing::info!("api.server.stopped");
     Ok(())
 }

@@ -17,8 +17,6 @@ pub struct TableDoc {
     pub omitted_columns: &'static [OmittedColumn],
 }
 
-pub const SCHEMA_OVERVIEW: &str = "Account-owned schedules and completion history.";
-
 const OWNER: OmittedColumn = OmittedColumn {
     name: "owner_id",
     reason: "Account identity",

@@ -1,8 +1,7 @@
 //! Persistence: Postgres client, environment parsing, migrations, seed, and the `sqlx`
 //! implementations of the repository traits defined in `habits-core`.
 //!
-//! Binaries in `src/bin/` apply migrations (`migrate`) and SQL seed files (`seed`); the API only
-//! reads and writes data through repositories.
+//! Startup and manual commands share the embedded migrations. Seed data stays separate.
 
 pub mod client;
 pub mod config;
@@ -11,6 +10,6 @@ pub mod operations;
 pub mod repositories;
 pub mod types;
 
-pub use crate::client::{close, create_pool, ping};
+pub use crate::client::{create_pool, ping};
 pub use crate::env::{Env, EnvError, EnvParser};
 pub use crate::types::{DbConfig, DbPool, DbSsl, ReadonlyConfig};

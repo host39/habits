@@ -9,7 +9,7 @@ use habits_contracts::{
     SyncResponse,
 };
 use habits_core::records::{CivilDay, Push};
-use habits_core::{DEFAULT_PAGE_OFFSET, DEFAULT_PAGE_SIZE, DomainError, DomainResult};
+use habits_core::{DEFAULT_PAGE_SIZE, DomainError, DomainResult};
 use habits_middleware::{Actor, HttpError, JsonBody, TASKIES_LINK_HEADER};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -66,7 +66,7 @@ async fn list(
             actor.id,
             habit_id,
             page.limit.unwrap_or(DEFAULT_PAGE_SIZE),
-            page.offset.unwrap_or(DEFAULT_PAGE_OFFSET),
+            page.offset.unwrap_or(0),
         )
         .await?;
     Ok(Json(ListResponse { items, total }))
@@ -340,10 +340,7 @@ async fn sync(
     if request.push.len() > 500 {
         return Err(HttpError::Status {
             status: StatusCode::PAYLOAD_TOO_LARGE,
-            body: Box::new(ErrorResponse::new(
-                "A sync can push at most 500 changes.",
-                "TOO_MANY_CHANGES",
-            )),
+            body: ErrorResponse::new("A sync can push at most 500 changes.", "TOO_MANY_CHANGES"),
         });
     }
     let push = request

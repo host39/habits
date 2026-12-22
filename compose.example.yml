@@ -49,6 +49,8 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       <<: *database
+      # The `migrate` service above applies the schema; the server only checks it.
+      AUTO_MIGRATE: "false"
       AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY}
       AUTH_OPAQUE_SETUP: ${AUTH_OPAQUE_SETUP:?Set AUTH_OPAQUE_SETUP}
       AUTH_SETUP_TOKEN: ${AUTH_SETUP_TOKEN:?Set AUTH_SETUP_TOKEN}

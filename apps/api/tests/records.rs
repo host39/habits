@@ -180,7 +180,7 @@ fn event(id: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn accounts_own_their_records() {
     let (other, owner) = clients().await;
     let walk = habit("Walk");
@@ -243,7 +243,7 @@ async fn accounts_own_their_records() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn habit_summary_excludes_other_accounts_and_undone_events() {
     let (owner, other) = clients().await;
     owner.post(HABITS, &habit("Walk"), 201).await;
@@ -275,7 +275,7 @@ async fn habit_summary_excludes_other_accounts_and_undone_events() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn habit_summary_calculates_the_next_occurrence_from_live_owned_events() {
     let (owner, other) = clients().await;
     let summary = format!("{SUMMARY}?on=2024-02-29");
@@ -311,7 +311,7 @@ async fn habit_summary_calculates_the_next_occurrence_from_live_owned_events() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn completion_replay_is_idempotent() {
     let (owner, _) = clients().await;
     owner.post(HABITS, &habit("Walk"), 201).await;
@@ -352,7 +352,7 @@ async fn completion_replay_is_idempotent() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn sync_resolves_stale_writes() {
     let (owner, other) = clients().await;
     let mut walk = habit("Walk");
@@ -416,7 +416,7 @@ async fn sync_resolves_stale_writes() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn requests_require_authentication() {
     let (mut client, _) = clients().await;
     client
@@ -441,7 +441,7 @@ async fn requests_require_authentication() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn rejects_invalid_requests() {
     let (owner, _) = clients().await;
     for path in [HABITS, EVENTS, SYNC] {
@@ -500,7 +500,7 @@ async fn rejects_invalid_requests() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn cursor_preserves_unseen_changes() {
     let (owner, _) = clients().await;
     let deleted = |index| json!({"kind":"completions", "id":format!("event-{index}"), "data":null, "updatedAt":10});
@@ -529,7 +529,7 @@ async fn cursor_preserves_unseen_changes() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn sync_checks_the_winning_parent_before_the_event() {
     let (owner, _) = clients().await;
     let event = json!({"kind":"completions","id":"first","data":event("first"),"updatedAt":50});
@@ -546,7 +546,7 @@ async fn sync_checks_the_winning_parent_before_the_event() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn two_devices_replaying_one_occurrence_share_one_event() {
     let (owner, _) = clients().await;
     let mut walk = habit("Walk");
@@ -599,7 +599,7 @@ async fn two_devices_replaying_one_occurrence_share_one_event() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn taskies_requires_consent_and_a_session() {
     let (mut owner, _) = clients().await;
     owner.post(HABITS, &habit("Walk"), 201).await;
@@ -621,7 +621,7 @@ async fn taskies_requires_consent_and_a_session() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn stale_devices_cannot_change_links() {
     let (mut owner, _) = clients_with_links(true).await;
     let mut walk = habit("Walk");
@@ -649,7 +649,7 @@ async fn stale_devices_cannot_change_links() {
 }
 
 #[tokio::test]
-#[ignore = "requires Postgres: run `make test-db`"]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn scheduled_undo_and_readd_require_the_latest_revision() {
     let (mut owner, _) = clients_with_links(true).await;
     owner.post(HABITS, &habit("Walk"), 201).await;

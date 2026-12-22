@@ -15,7 +15,9 @@ use axum::middleware::from_fn;
 use habits_core::records::Records;
 use habits_database::DbPool;
 use habits_database::repositories::records::PostgresRecords;
-use habits_middleware::{CorsOptions, RsAuth, cors, not_found, request_id, request_logger};
+use habits_middleware::{
+    CorsOptions, RsAuth, cors, deadline, not_found, request_id, request_logger, security_headers,
+};
 
 pub use crate::config::{AppConfig, AppState};
 
@@ -56,9 +58,10 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
     // `layer` wraps everything added before it, so the last layer is the outermost.
     router
         .fallback(not_found)
-        .layer(from_fn(habits_middleware::headers::protect))
+        .layer(from_fn(deadline))
         .layer(from_fn(request_logger))
         .layer(from_fn(request_id))
+        .layer(from_fn(security_headers))
         .layer(cors(cors_options))
         .with_state(state)
 }
