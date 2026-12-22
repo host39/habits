@@ -30,7 +30,7 @@ pub enum HttpError {
     /// A transport-level rejection (for example an oversized body) with a ready-made body.
     Status {
         status: StatusCode,
-        body: ErrorResponse,
+        body: Box<ErrorResponse>,
     },
 }
 
@@ -45,7 +45,7 @@ impl IntoResponse for HttpError {
         let (status, mut body, domain) = match self {
             Self::Auth(error) => return (*error).into_response(),
             Self::Domain(error) => (status_code(&error), format_error(&error), Some(error)),
-            Self::Status { status, body } => (status, body, None),
+            Self::Status { status, body } => (status, *body, None),
         };
         body.request_id = request_id::current();
         log(domain.as_ref(), status, &body);
@@ -57,7 +57,7 @@ impl IntoResponse for HttpError {
 pub async fn not_found() -> Response {
     HttpError::Status {
         status: StatusCode::NOT_FOUND,
-        body: ErrorResponse::new("Not found", "NOT_FOUND"),
+        body: Box::new(ErrorResponse::new("Not found", "NOT_FOUND")),
     }
     .into_response()
 }
