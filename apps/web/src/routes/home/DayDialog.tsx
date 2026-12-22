@@ -1,6 +1,7 @@
 import { count, dayState, type Habit, record, scheduleAt, undo } from "@web/habits/model";
 import { Dialog } from "@web/routes/home/Dialog";
 import { type Change, fullDay, stateLabel } from "@web/routes/home/display";
+import { HabitSquare } from "@web/routes/home/Square";
 
 /** Correct one day. A bottom sheet on the phone. */
 export function DayDialog({
@@ -26,6 +27,7 @@ export function DayDialog({
           const total = count(habit, day);
           return (
             <div className="correct-row" key={habit.id}>
+              <HabitSquare habit={habit} day={day} today={today} />
               <button type="button" className="habit-name" onClick={() => open(habit)}>
                 <strong>{habit.name}</strong>
                 <small>{stateLabel(habit, day, dayState(habit, day, today))}</small>
@@ -38,7 +40,7 @@ export function DayDialog({
                       aria-label={`Undo Last For ${habit.name}`}
                       onClick={() => change(habit, undo(habit, day, today))}
                     >
-                      Undo Last
+                      Undo
                     </button>
                   )}
                   <button
@@ -47,7 +49,7 @@ export function DayDialog({
                     disabled={total >= 20}
                     onClick={() => change(habit, record(habit, day, today))}
                   >
-                    Add Completion
+                    Add
                   </button>
                 </div>
               )}

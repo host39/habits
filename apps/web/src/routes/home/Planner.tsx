@@ -8,7 +8,14 @@ import {
   slot,
   weekday,
 } from "@web/habits/model";
-import { format, fullDay, monthDay, stateLabel, weekStart } from "@web/routes/home/display";
+import {
+  format,
+  fullDay,
+  monthDay,
+  shortDay,
+  stateLabel,
+  weekStart,
+} from "@web/routes/home/display";
 import { Icon } from "@web/routes/home/Icon";
 import { dayLetter, HabitSquare, Legend, type Shade, Square } from "@web/routes/home/Square";
 import { type ReactNode, useMemo } from "react";
@@ -215,22 +222,20 @@ export function YearPlanner({
     [habit, habits, today]
   );
   const { complete, expected } = overview(habits, day);
+  const { shade, label } = cell(day);
+  const phoneTotal = habit ? label : `${complete} Of ${expected} Done`;
   const all = phone ? "All" : "All Habits";
   const present = habits.filter((item) => scheduleAt(item, day));
   return (
     <>
       <header className="page-head compact">
-        <h1>{year} Year Planner</h1>
-        {phone ? (
-          <span className="mono">{habit?.name ?? "All Habits"}</span>
-        ) : (
-          <YearButtons
-            year={year}
-            first={first}
-            last={last}
-            change={(next) => setSelection({ ...selection, year: next })}
-          />
-        )}
+        <h1>{phone ? "Year Planner" : `${year} Year Planner`}</h1>
+        <YearButtons
+          year={year}
+          first={first}
+          last={last}
+          change={(next) => setSelection({ ...selection, year: next })}
+        />
       </header>
       <div className="filters">
         <button
@@ -261,12 +266,21 @@ export function YearPlanner({
             phone={phone}
             total={(month) => (habit ? monthTotal(habit, month, today) : "–")}
             cell={cell}
-            selected={phone ? undefined : day}
-            select={(next) => {
-              if (phone) correct(next, habit ? [habit] : habits);
-              else setSelection({ ...selection, day: next });
-            }}
+            selected={day}
+            select={(next) => setSelection({ ...selection, day: next })}
           />
+          {phone && (
+            <button
+              type="button"
+              className="selected-row"
+              onClick={() => correct(day, habit ? [habit] : habits)}
+            >
+              <i className={`square ${shade}`} />
+              <strong>{habit ? shortDay(day) : fullDay(day)}</strong>
+              <span className="mono">{phoneTotal}</span>
+              <Icon name="forward" />
+            </button>
+          )}
           <Legend overview={!habit} phone={phone} />
         </div>
         {!phone && (

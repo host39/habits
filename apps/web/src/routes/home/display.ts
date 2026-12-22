@@ -37,6 +37,10 @@ export function monthDay(day: string) {
 export function fullDay(day: string) {
   return format(day, { weekday: "long", month: "long", day: "numeric" });
 }
+/** The month is short, so the date fits a narrow column. */
+export function shortDay(day: string) {
+  return format(day, { weekday: "long", month: "short", day: "numeric" });
+}
 export function hourName(hour: number) {
   return hour ? `${hour}:00 AM` : "Midnight";
 }

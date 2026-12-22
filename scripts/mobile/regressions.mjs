@@ -61,7 +61,7 @@ async function checkKeyboard(page) {
 
 async function checkCalendar(page) {
   await page.getByRole("navigation").getByRole("button", { name: "Calendar", exact: true }).tap();
-  const calendar = page.getByRole("heading", { level: 1, name: "2026 Year Planner", exact: true });
+  const calendar = page.getByRole("heading", { level: 1, name: "Year Planner", exact: true });
   await calendar.waitFor();
   const chip = page.getByRole("button", { name, exact: true });
   await chip.tap();
@@ -73,6 +73,7 @@ async function checkCalendar(page) {
     page.getByRole("dialog").getByRole("button", { name: label, exact: true });
   assert.equal(await day.getAttribute("aria-label"), "Jun 8, Done, 2 Of 2");
   await day.tap();
+  await page.getByRole("button", { name: "Monday, Jun 8 Done, 2 Of 2", exact: true }).tap();
   await button(`Undo Last For ${name}`).tap();
   await planner.getByRole("button", { name: "Jun 8, Partly Done, 1 Of 2" }).waitFor({
     state: "attached",
