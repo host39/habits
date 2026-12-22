@@ -95,7 +95,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 
 | Path | Package | Responsibility |
 | --- | --- | --- |
-| `apps/api` | `habits-api` | axum HTTP adapter; composition root, OpenAPI routes, server and Lambda entrypoints |
+| `apps/api` | `habits-api` | axum HTTP adapter; composition root, OpenAPI routes, `server` entrypoint |
 | `apps/web` | `@habits/web` | Responsive React frontend shared by the browser and Tauri apps |
 | `apps/dap` | `habits-dap` + `@habits/dap` | Tauri 2 shell for Linux, Windows, macOS ([README](./apps/dap/README.md)) |
 | `apps/apk` | `habits-apk` + `@habits/apk` | Tauri 2 shell for Android ([README](./apps/apk/README.md)) |
@@ -124,7 +124,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates 
 - **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (RSAuth OPAQUE)
 - **Environment variables**: [docs/env.md](./docs/env.md)
 - **OpenAPI and API Routes**: [docs/openapi.md](./docs/openapi.md)
-- **Deployment**: [container](./docs/deployment-container.md) or [AWS Lambda](./docs/deployment-lambda.md)
+- **Deployment**: [container](./docs/deployment-container.md)
 - **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
 - **Claude Code**: [CLAUDE.md](./CLAUDE.md)
   - **Rules** (auto-applied by path): `.claude/rules/*.md`

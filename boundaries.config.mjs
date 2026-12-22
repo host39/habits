@@ -31,7 +31,6 @@ export default {
         "habits-middleware",
         "axum",
         "hyper",
-        "lambda_http",
         "sqlx",
         "tower",
         "tower-http",
