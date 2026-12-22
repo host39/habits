@@ -340,7 +340,10 @@ async fn sync(
     if request.push.len() > 500 {
         return Err(HttpError::Status {
             status: StatusCode::PAYLOAD_TOO_LARGE,
-            body: ErrorResponse::new("A sync can push at most 500 changes.", "TOO_MANY_CHANGES"),
+            body: Box::new(ErrorResponse::new(
+                "A sync can push at most 500 changes.",
+                "TOO_MANY_CHANGES",
+            )),
         });
     }
     let push = request
