@@ -59,11 +59,13 @@ export function HabitSquare({
   day,
   today,
   select,
+  focusable,
 }: {
   habit: Habit;
   day: string;
   today: string;
   select?: (day: string) => void;
+  focusable?: boolean;
 }) {
   const state = dayState(habit, day, today);
   return (
@@ -72,7 +74,7 @@ export function HabitSquare({
       shade={state}
       label={`${monthDay(day)}, ${stateLabel(habit, day, state)}`}
       select={select && day <= today ? () => select(day) : undefined}
-      focusable={day === today}
+      focusable={focusable}
       pressed={day === today ? state === "done-today" : undefined}
     />
   );

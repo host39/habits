@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { checkDesktop } from "#mobile/desktop";
 import { checkRegressions } from "#mobile/regressions";
 import { recordHabit, verifyHabit } from "#mobile/scenario";
 
@@ -27,6 +28,9 @@ try {
   await fresh.goto(address);
   await checkRegressions(fresh);
   console.log("Mobile best streak, keyboard focus and year planner corrections passed.");
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await checkDesktop(desktop, address);
+  console.log("Desktop keyboard, rename, section order and error recovery passed.");
 } finally {
   await browser.close();
 }

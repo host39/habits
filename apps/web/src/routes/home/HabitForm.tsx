@@ -48,9 +48,9 @@ type Fields = {
 function revisions(habit: Habit | null, schedule: Schedule) {
   if (!habit) return [schedule];
   const previous = habit.schedules.at(-1);
+  // The rule alone names the days: the same one can be stored as Alternate or as a two-day interval.
   if (
     previous &&
-    previous.cadence === schedule.cadence &&
     previous.perDay === schedule.perDay &&
     previous.rule === schedule.rule &&
     (schedule.cadence !== "weekly" || previous.target === schedule.target)

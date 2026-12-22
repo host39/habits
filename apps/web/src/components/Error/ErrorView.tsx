@@ -3,15 +3,12 @@ import Button from "@web/components/Button/Button";
 import { CenteredPage } from "@web/components/Layout/CenteredPage";
 import path from "@web/routes/path";
 import type { FC } from "react";
-import { useNavigate } from "react-router-dom";
 
 type ErrorViewProps = {
   onRetry: () => void;
 };
 
 export const ErrorView: FC<ErrorViewProps> = ({ onRetry }) => {
-  const navigate = useNavigate();
-
   return (
     <CenteredPage>
       <img
@@ -31,7 +28,8 @@ export const ErrorView: FC<ErrorViewProps> = ({ onRetry }) => {
         <Button onClick={onRetry} variant="blue">
           Try again
         </Button>
-        <Button onClick={() => navigate(path.home)} variant="white">
+        {/* A page load also clears the error. Navigating alone would keep this view open. */}
+        <Button onClick={() => window.location.assign(path.home)} variant="white">
           Go home
         </Button>
       </div>

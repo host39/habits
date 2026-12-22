@@ -32,7 +32,10 @@ function Row({ habit, today, start, weeks, phone, open, change, correct }: RowPr
     const counts = (scheduleAt(habit, day)?.perDay ?? 1) > 1 && !done(habit, day);
     change(habit, counts ? record(habit, day, today) : toggle(habit, day, today));
   }
-  const range = `${habit.name}, ${monthDay(start)} To ${monthDay(shiftDay(start, weeks * 7 - 1))}`;
+  const end = shiftDay(start, weeks * 7 - 1);
+  // Earlier weeks leave today out, so their last day takes the row's tab stop.
+  const stop = end < today ? end : today;
+  const range = `${habit.name}, ${monthDay(start)} To ${monthDay(end)}`;
   return (
     <div className="tracker-row">
       <button type="button" className="habit-name" onClick={() => open(habit)}>
@@ -43,7 +46,15 @@ function Row({ habit, today, start, weeks, phone, open, change, correct }: RowPr
         <Weeks
           start={start}
           weeks={weeks}
-          cell={(day) => <HabitSquare habit={habit} day={day} today={today} select={select} />}
+          cell={(day) => (
+            <HabitSquare
+              habit={habit}
+              day={day}
+              today={today}
+              select={select}
+              focusable={day === stop}
+            />
+          )}
         />
       </fieldset>
       <span className="mono">{quantity(stats.current, stats.unit)}</span>
