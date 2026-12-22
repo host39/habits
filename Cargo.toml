@@ -25,7 +25,7 @@ rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "b80c6272c04650b304
 # The browser side of the key vault (`packages/vault`), the crate behind the npm package `@rsauth/vault`.
 rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "b80c6272c04650b304233bba5216b028e7eca7e2" }
 async-trait = "0.1.89"
-jiff = { version = "0.2.46", default-features = false, features = ["std"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 url = "2.5.9"
 axum = "0.8.9"
 http-body-util = "0.1.3"

@@ -7,7 +7,7 @@ COPY apps/api apps/api
 COPY packages packages
 RUN bash packages/wasm/scripts/build.sh
 
-FROM mirror.gcr.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS web
+FROM mirror.gcr.io/library/node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255 AS web
 WORKDIR /build
 RUN npm install --global --no-fund --no-audit pnpm@10.33.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
