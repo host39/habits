@@ -73,7 +73,7 @@ async function checkCalendar(page) {
     page.getByRole("dialog").getByRole("button", { name: label, exact: true });
   assert.equal(await day.getAttribute("aria-label"), "Jun 8, Done, 2 Of 2");
   await day.tap();
-  await page.getByRole("button", { name: "Monday, Jun 8 Done, 2 Of 2", exact: true }).tap();
+  await page.getByRole("button", { name: "Mon, Jun 8 Done, 2 Of 2", exact: true }).tap();
   await button(`Undo Last For ${name}`).tap();
   await planner.getByRole("button", { name: "Jun 8, Partly Done, 1 Of 2" }).waitFor({
     state: "attached",

@@ -276,7 +276,11 @@ export function YearPlanner({
               onClick={() => correct(day, habit ? [habit] : habits)}
             >
               <i className={`square ${shade}`} />
-              <strong>{habit ? shortDay(day) : fullDay(day)}</strong>
+              <strong>
+                {habit
+                  ? format(day, { weekday: "short", month: "short", day: "numeric" })
+                  : shortDay(day)}
+              </strong>
               <span className="mono">{phoneTotal}</span>
               <Icon name="forward" />
             </button>
