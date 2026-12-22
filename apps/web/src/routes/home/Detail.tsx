@@ -1,365 +1,424 @@
 import {
-  count,
+  type Completion,
   done,
+  forget,
   frequencies,
   type Habit,
   monday,
   nextDue,
-  period,
-  recurrence,
   scheduleAt,
+  scheduled,
+  settled,
   shiftDay,
-  success,
+  toggle,
 } from "@web/habits/model";
-import { Activity, Correction } from "@web/routes/home/Activity";
+import { Bars } from "@web/routes/home/Bars";
 import {
   type Change,
   cadence,
   format,
+  fullDay,
+  isDue,
+  isWeekly,
   linkedApps,
   linkedServer,
+  monthDay,
+  nextLabel,
   percentage,
   quantity,
+  recordedTime,
   run,
-  shortDate,
   weekdays,
-  weekProgress,
+  weekly,
 } from "@web/routes/home/display";
 import { Icon } from "@web/routes/home/Icon";
+import { habitCell, Months, monthTotal, YearButtons, yearMonths } from "@web/routes/home/Planner";
 import { useState } from "react";
 
-function Frequency({ habit, today }: { habit: Habit; today: string }) {
-  const [daily, setDaily] = useState(false);
-  const end = new Date(today);
-  const days = frequencies(habit);
-  const bars = daily
-    ? weekdays.map((label, index) => ({ label, value: days[index] }))
-    : Array.from({ length: 12 }, (_, i) => {
-        const date = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 11 + i, 1))
-          .toISOString()
-          .slice(0, 10);
-        const month = date.slice(0, 7);
-        return {
-          label: format(date, { month: "short" }),
-          value: habit.completions.filter((event) => event.day.startsWith(month)).length,
-        };
-      });
-  const max = Math.max(1, ...bars.map((bar) => bar.value));
-  return (
-    <section className="card frequency">
-      <div className="between">
-        <h2>Completions By {daily ? "Day" : "Month"}</h2>
-        <button type="button" className="text-link" onClick={() => setDaily(!daily)}>
-          {daily ? "By Month" : "By Day"}
-        </button>
-      </div>
-      <div className="bars">
-        {bars.map((bar) => (
-          <div key={bar.label}>
-            <span>{bar.value}</span>
-            <i style={{ height: `${(bar.value / max) * 70}%` }} />
-            <span>{bar.label}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-function History({
-  habit,
-  today,
-  change,
-  phone,
-}: {
-  habit: Habit;
-  today: string;
-  change: Change;
-  phone: boolean;
-}) {
-  const [range, setRange] = useState("Year");
-  const [date, setDate] = useState("");
-  const quarter = 1 + 3 * Math.floor((Number(today.slice(5, 7)) - 1) / 3);
-  const starts: Record<string, string> = {
-    Week: monday(today),
-    Month: `${today.slice(0, 7)}-01`,
-    Quarter: `${today.slice(0, 4)}-${String(quarter).padStart(2, "0")}-01`,
-    Year: `${today.slice(0, 4)}-01-01`,
-  };
-  const start = phone ? shiftDay(monday(today), -119) : starts[range];
-  const totals = period(habit, start, today);
-  const chosen = date >= start && date <= today ? date : "";
-  return (
-    <section className="card history">
-      <div className="between">
-        <h2>{phone ? "Last 18 Weeks" : "History"}</h2>
-        {phone ? (
-          <span>{percentage(totals.success)} Success</span>
-        ) : (
-          <div className="filters">
-            {Object.keys(starts).map((label) => (
-              <button
-                type="button"
-                key={label}
-                aria-pressed={label === range}
-                onClick={() => {
-                  setRange(label);
-                  setDate("");
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <Activity habits={[habit]} today={today} start={start} selected={chosen} choose={setDate} />
-      {!phone && (
-        <div className="between history-caption">
-          <span>{format(start)}</span>
-          <div className="legend">
-            <span>
-              <i className="complete" />
-              Done
-            </span>
-            <span>
-              <i className="today" />
-              Today
-            </span>
-          </div>
-          <span>{format(today)}</span>
-        </div>
-      )}
-      {chosen && (
-        <div className="edit-day">
-          <strong>{shortDate(chosen)}</strong>
-          <Correction habit={habit} day={chosen} change={change} />
-        </div>
-      )}
-      {!phone && (
-        <p className="history-totals">
-          This {range} · {quantity(totals.completions, "Completion")} · {percentage(totals.success)}{" "}
-          Success
-        </p>
-      )}
-      {phone && (
-        <details>
-          <summary>Completion Totals</summary>
-          {Object.entries(starts).map(([label, first]) => {
-            const result = period(habit, first, today);
-            return (
-              <div className="pair" key={label}>
-                <strong>{label}</strong>
-                <span>
-                  {quantity(result.completions, "Completion")} · {percentage(result.success)}
-                </span>
-              </div>
-            );
-          })}
-        </details>
-      )}
-    </section>
-  );
-}
-
-function MarkToday({ habit, today, change }: { habit: Habit; today: string; change: Change }) {
-  const schedule = habit.schedules[habit.schedules.length - 1];
-  const complete = done(habit, today);
-  return (
-    !habit.archived && (
-      <button
-        type="button"
-        className="primary today-button"
-        disabled={!scheduleAt(habit, today)}
-        onClick={() => change(habit, today, complete ? "remove" : "add")}
-      >
-        {complete ? "Undo Today" : "Mark Done Today"}
-        {schedule.perDay > 1 ? ` · ${count(habit, today)} Of ${schedule.perDay}` : ""}
-      </button>
-    )
-  );
-}
 type DetailProps = {
   habit: Habit;
   today: string;
-  active: Habit[];
+  sunday: boolean;
   phone: boolean;
   edit: () => void;
   archive: () => void;
   back: () => void;
-  all: () => void;
-  open: (habit: Habit) => void;
+  fullYear: () => void;
   change: Change;
+  correct: (day: string, habits: Habit[]) => void;
 };
-export function Detail({
-  habit,
-  today,
-  active,
-  phone,
-  edit,
-  archive,
-  back,
-  all,
-  open,
-  change,
-}: DetailProps) {
-  const stats = run(habit, today);
-  const week = weekProgress([habit], today);
+
+function MarkToday({ habit, today, change }: Pick<DetailProps, "habit" | "today" | "change">) {
+  const complete = done(habit, today);
+  return (
+    <button
+      type="button"
+      className="primary"
+      disabled={!scheduleAt(habit, today)}
+      onClick={() => change(habit, toggle(habit, today, today))}
+    >
+      {!complete && <Icon name="check" />}
+      {complete ? "Undo Today" : "Mark Done Today"}
+    </button>
+  );
+}
+
+function dueState(habit: Habit, today: string) {
+  if (habit.archived) return "Archived";
+  if (done(habit, today)) return "Done Today";
+  return isDue(habit, today) ? "Due Today" : `Next ${nextLabel(habit, today)}`;
+}
+
+function nextFigure(habit: Habit, today: string) {
+  if (habit.archived) return ["—", "Archived"];
+  if (isWeekly(habit, today)) {
+    const { left } = weekly(habit, today);
+    return left ? [String(left), "Left This Week"] : ["Monday", "Next Week"];
+  }
   const next = nextDue(habit, today);
-  const schedule = habit.schedules[habit.schedules.length - 1];
-  const recent = habit.completions
-    .slice()
+  if (!next) return ["—", ""];
+  if (next !== today) return [nextLabel(habit, today), fullDay(next)];
+  let following = shiftDay(today, 1);
+  // The longest interval is 365 days.
+  for (let step = 0; step < 365 && !scheduled(habit, following); step++)
+    following = shiftDay(following, 1);
+  return [
+    "Today",
+    `Then ${format(following, { weekday: "long", month: "short", day: "numeric" })}`,
+  ];
+}
+
+function Figures({ habit, today }: { habit: Habit; today: string }) {
+  const { current, best, unit } = run(habit, today);
+  const [next, following] = nextFigure(habit, today);
+  const streak = (total: number) =>
+    unit === "Week"
+      ? quantity(total, "Week").split(" ")[1]
+      : `Scheduled ${total === 1 ? "Day" : "Days"}`;
+  const figures = [
+    ["Current Streak", current, streak(current)],
+    ["Best Streak", best, streak(best)],
+    [
+      "Total Done",
+      habit.completions.length.toLocaleString("en"),
+      `Since ${monthDay(habit.schedules[0].starts)}`,
+    ],
+    ["Next Due", next, following],
+  ];
+  return (
+    <section className="stats" aria-label="Habit Statistics">
+      {figures.map(([label, value, note]) => (
+        <div className="stat" key={label}>
+          <span>{label}</span>
+          <strong className={value === "Today" ? "today-text" : ""}>{value}</strong>
+          <small>{note}</small>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function periods(today: string) {
+  const year = today.slice(0, 4);
+  const quarter = Math.ceil(Number(today.slice(5, 7)) / 3);
+  return [
+    ["This Week", monday(today)],
+    [format(today, { month: "long" }), `${today.slice(0, 7)}-01`],
+    [`Q${quarter} ${year}`, `${year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`],
+    [year, `${year}-01-01`],
+  ];
+}
+function Success({ habit, today }: { habit: Habit; today: string }) {
+  return (
+    <section aria-label="Success">
+      <div className="section-head">
+        <h2>Success</h2>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">Done</th>
+            <th scope="col">Scheduled</th>
+            <th scope="col">Success</th>
+          </tr>
+        </thead>
+        <tbody>
+          {periods(today).map(([label, start]) => {
+            const { complete, expected, success } = settled(habit, start, today);
+            return (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{complete}</td>
+                <td>{expected}</td>
+                <td>{percentage(success)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function recentEvents(habit: Habit, limit: number): Completion[] {
+  return [...habit.completions]
     .reverse()
     .sort((a, b) => b.day.localeCompare(a.day))
-    .slice(0, phone ? 3 : 4);
-  const mark = <MarkToday habit={habit} today={today} change={change} />;
-  const archiveButton = (
-    <button type="button" onClick={archive}>
-      {habit.archived ? "Restore" : "Archive"}
-    </button>
+    .slice(0, limit);
+}
+function Recent({
+  habit,
+  phone,
+  change,
+  correct,
+}: Pick<DetailProps, "habit" | "phone" | "change" | "correct">) {
+  const events = recentEvents(habit, phone ? 3 : 6);
+  return (
+    <section aria-label="Recent Completions" className="recent">
+      <div className="section-head">
+        <h2>Recent Completions</h2>
+      </div>
+      {events.map((event) => {
+        const day = phone
+          ? format(event.day, { weekday: "long", month: "short", day: "numeric" })
+          : fullDay(event.day);
+        const content = (
+          <>
+            <i className="square done" />
+            <span>{day}</span>
+            <time className="mono" dateTime={event.recordedAt}>
+              {recordedTime(event.recordedAt)}
+            </time>
+          </>
+        );
+        if (phone)
+          return (
+            <button type="button" key={event.id} onClick={() => correct(event.day, [habit])}>
+              {content}
+            </button>
+          );
+        return (
+          <div key={event.id}>
+            {content}
+            {!habit.archived && (
+              <button
+                type="button"
+                aria-label={`Undo ${day}`}
+                onClick={() => change(habit, forget(habit, event.id))}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {!events.length && <p className="empty">No Completions Yet</p>}
+    </section>
   );
-  const editButton = !habit.archived && (
-    <button type="button" onClick={edit}>
-      Edit
-    </button>
+}
+
+function LinkedApps({ habit }: { habit: Habit }) {
+  return (
+    <section aria-label="Linked Apps">
+      <div className="section-head">
+        <h2>Linked Apps</h2>
+      </div>
+      {linkedApps.map(([app, name]) => (
+        <div className="linked-app" key={app}>
+          <strong>{name}</strong>
+          <small>{linkedServer(habit, app) ?? "Not Connected"}</small>
+        </div>
+      ))}
+    </section>
   );
+}
+
+function ByWeekday({ habit, year, phone }: { habit: Habit; year: number; phone: boolean }) {
+  const completions = habit.completions.filter((event) => event.day.startsWith(`${year}`));
+  const totals = frequencies({ ...habit, completions });
+  return (
+    <section aria-label="By Weekday">
+      <div className="chart-head">
+        <h2>By Weekday</h2>
+      </div>
+      <Bars
+        bars={weekdays.map((name, index) => ({
+          key: name,
+          label: phone ? name[0] : name,
+          value: totals[index],
+        }))}
+      />
+    </section>
+  );
+}
+function ByMonth({ habit, year, today }: { habit: Habit; year: number; today: string }) {
+  const bars = yearMonths(year).map((month) => ({
+    key: month,
+    label: format(`${month}-01`, { month: "short" }),
+    value: habit.completions.filter((event) => event.day.startsWith(month)).length,
+    current: today.startsWith(month),
+  }));
+  return (
+    <section aria-label="By Month">
+      <div className="chart-head">
+        <h2>By Month</h2>
+        <span className="mono">
+          {bars.reduce((sum, bar) => sum + bar.value, 0).toLocaleString("en")} Total
+        </span>
+      </div>
+      <Bars bars={bars} />
+    </section>
+  );
+}
+
+function recentMonths(today: string) {
+  const [year, month] = today.split("-").map(Number);
+  return [2, 1, 0].map((back) =>
+    new Date(Date.UTC(year, month - 1 - back, 1)).toISOString().slice(0, 7)
+  );
+}
+
+function PhoneDetail(props: DetailProps) {
+  const { habit, today, sunday, edit, archive, fullYear, change, correct } = props;
+  const { current, best } = run(habit, today);
+  const year = today.slice(0, 4);
+  const stats = [
+    ["Streak", current],
+    ["Best", best],
+    ["Total", habit.completions.length],
+    [year, percentage(settled(habit, `${year}-01-01`, today).success)],
+  ];
   return (
     <>
-      {phone && (
-        <div className="between detail-nav">
-          <button type="button" aria-label="Back" onClick={back}>
-            <Icon name="back" />
-          </button>
-          {habit.archived ? archiveButton : editButton}
+      <header className="detail-head">
+        <h1>{habit.name}</h1>
+        <p>
+          {cadence(habit)} · Since {monthDay(habit.schedules[0].starts)}
+        </p>
+        <div className="actions">
+          {habit.archived ? (
+            <button type="button" onClick={archive}>
+              Restore
+            </button>
+          ) : (
+            <>
+              <MarkToday habit={habit} today={today} change={change} />
+              <button type="button" onClick={edit}>
+                Edit
+              </button>
+            </>
+          )}
         </div>
-      )}
-      <header className="page-head">
-        <div>
-          <p className="wide">
-            <button type="button" className="text-link" onClick={back}>
-              {habit.archived ? "Archived" : "Home"}
-            </button>{" "}
-            / {habit.group}
-          </p>
-          <h1>{habit.name}</h1>
-          <div className="chips">
-            <span>{cadence(habit)}</span>
-            <span className="phone">{habit.group}</span>
-            <code className="wide">
-              {recurrence(schedule)}
-              {schedule.cadence === "weekly" && `, Target ${schedule.target}`}
-            </code>
-            <span className="wide">Since {format(habit.schedules[0].starts)}</span>
-          </div>
-        </div>
-        {!phone && (
-          <div className="actions">
-            {archiveButton}
-            {editButton}
-            {mark}
-          </div>
-        )}
       </header>
-      <section className="stats detail-stats" aria-label="Habit Statistics">
-        <div className="card stat">
-          <span>This Week</span>
-          <strong>
-            {week.complete} <small>Of {week.expected}</small>
-          </strong>
-        </div>
-        <div className="card stat">
-          <span>Current Streak</span>
-          <strong>{quantity(stats.current, stats.unit)}</strong>
-        </div>
-        <div className="card stat">
-          <span>Best Streak</span>
-          <strong>{quantity(stats.best, stats.unit)}</strong>
-        </div>
-        <div className="card stat">
-          <span>Total</span>
-          <strong>{habit.completions.length}</strong>
-        </div>
-        <div className="card stat wide">
-          <span>Success</span>
-          <strong>{percentage(success(habit, today))}</strong>
-        </div>
-      </section>
-      <div className="details-layout">
-        <div className="stack">
-          <History habit={habit} today={today} change={change} phone={phone} />
-          <div className="charts">
-            <Frequency habit={habit} today={today} />
-            <section className="card recent" aria-label="Recent Completions">
-              <h2 className="wide">Recent Completions</h2>
-              <div className="pair wide">
-                <span>Date</span>
-                <span>Recorded At</span>
-              </div>
-              {recent.map((item) => (
-                <div className="pair" key={item.id}>
-                  <strong>{shortDate(item.day)}</strong>
-                  <time
-                    dateTime={item.recordedAt}
-                    title={new Date(item.recordedAt).toLocaleString()}
-                  >
-                    {new Date(item.recordedAt).toLocaleTimeString("en", {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                </div>
-              ))}
-              {!recent.length && <p className="empty">No Completions Yet</p>}
-            </section>
+      <section className="stats" aria-label="Habit Statistics">
+        {stats.map(([label, value]) => (
+          <div className="stat" key={label}>
+            <span>{label}</span>
+            <strong>{value}</strong>
           </div>
-          {phone && mark}
+        ))}
+      </section>
+      <section aria-label="Planner">
+        <div className="chart-head plain-head">
+          <h2>Planner</h2>
+          {!habit.archived && (
+            <button type="button" className="text-link" onClick={fullYear}>
+              Full Year
+            </button>
+          )}
         </div>
-        <div className="stack">
-          <section className="card wide">
-            <h2>Linked Apps</h2>
-            {linkedApps.map(([app, name]) => {
-              const server = linkedServer(habit, app);
-              return (
-                <div className="pair linked-app" key={app}>
-                  <strong>{name}</strong>
-                  <span title={server ?? undefined}>{server ?? "Not Connected"}</span>
-                </div>
-              );
-            })}
-          </section>
-          <section className="card reminders">
-            <h2 className="wide">Reminders</h2>
-            {next && (
-              <div className="pair">
-                <strong>Next Due</strong>
-                <span>{next === today ? "Today" : shortDate(next)}</span>
-              </div>
-            )}
-            <div className="pair">
-              <strong>Reminder</strong>
-              <span>{habit.reminder || "Off"}</span>
-            </div>
-            {phone && !habit.archived && archiveButton}
-          </section>
-          <section className="card wide">
-            <div className="between">
-              <h2>All Habits</h2>
-              <button type="button" className="text-link" onClick={all}>
-                View All
-              </button>
-            </div>
-            {active.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="jump plain"
-                aria-current={habit.id === item.id ? "page" : undefined}
-                onClick={() => open(item)}
-              >
-                <strong>{item.name}</strong>
-                {percentage(success(item, today))}
-              </button>
-            ))}
-          </section>
+        <Months
+          label={`Last Three Months, ${habit.name}`}
+          months={recentMonths(today)}
+          today={today}
+          sunday={sunday}
+          phone
+          short={false}
+          total={(month) => monthTotal(habit, month, today)}
+          cell={habitCell(habit, today)}
+          select={(day) => correct(day, [habit])}
+        />
+      </section>
+      <ByWeekday habit={habit} year={Number(year)} phone />
+      <Recent habit={habit} phone change={change} correct={correct} />
+      {!habit.archived && (
+        <button type="button" className="archive" onClick={archive}>
+          Archive Habit
+        </button>
+      )}
+    </>
+  );
+}
+
+export function Detail(props: DetailProps) {
+  const { habit, today, sunday, phone, edit, archive, back, change, correct } = props;
+  const last = Number(today.slice(0, 4));
+  const [year, setYear] = useState(last);
+  if (phone) return <PhoneDetail {...props} />;
+  const perDay = habit.schedules.at(-1)?.perDay ?? 1;
+  const state = dueState(habit, today);
+  return (
+    <>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <button type="button" className="text-link" onClick={back}>
+          {habit.archived ? "Archived" : "Tracker"}
+        </button>{" "}
+        / {habit.group}
+      </nav>
+      <header className="page-head detail-head">
+        <div>
+          <h1>{habit.name}</h1>
+          <p>
+            <span>{cadence(habit).replace(/, \d+ Per Day$/, "")}</span>
+            <span>{perDay} Per Day</span>
+            <span>Since {format(habit.schedules[0].starts, { dateStyle: "long" })}</span>
+            <span className={state === "Due Today" ? "today-text" : ""}>{state}</span>
+          </p>
+        </div>
+        <div className="actions">
+          {!habit.archived && (
+            <button type="button" onClick={edit}>
+              Edit Habit
+            </button>
+          )}
+          <button type="button" onClick={archive}>
+            {habit.archived ? "Restore" : "Archive"}
+          </button>
+          {!habit.archived && <MarkToday habit={habit} today={today} change={change} />}
+        </div>
+      </header>
+      <div className="sheet detail">
+        <div>
+          <div className="planner-head">
+            <h2>{year} Year Planner</h2>
+            <YearButtons
+              year={year}
+              first={Math.min(last, Number(habit.schedules[0].starts.slice(0, 4)))}
+              last={last}
+              change={setYear}
+            />
+          </div>
+          <Months
+            label={`${year}, ${habit.name}`}
+            months={yearMonths(year)}
+            today={today}
+            sunday={sunday}
+            phone={false}
+            total={(month) => monthTotal(habit, month, today)}
+            cell={habitCell(habit, today)}
+            select={(day) => correct(day, [habit])}
+          />
+          <div className="charts">
+            <ByWeekday habit={habit} year={year} phone={false} />
+            <ByMonth habit={habit} year={year} today={today} />
+          </div>
+        </div>
+        <div className="detail-side">
+          <Figures habit={habit} today={today} />
+          <Success habit={habit} today={today} />
+          <Recent habit={habit} phone={false} change={change} correct={correct} />
+          <LinkedApps habit={habit} />
         </div>
       </div>
     </>

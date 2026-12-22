@@ -55,7 +55,7 @@ function Credentials({
   }
 
   return (
-    <form method="post" onSubmit={submit} className="stack">
+    <form method="post" onSubmit={submit}>
       {setup && <p>Use your server’s setup token to create the first administrator.</p>}
       <label>
         Username
@@ -98,7 +98,6 @@ function Credentials({
           />
           <button
             type="button"
-            className="plain"
             aria-controls="password"
             aria-label={show ? "Hide Password" : "Show Password"}
             onClick={() => setShow(!show)}
@@ -215,9 +214,9 @@ export default function Hosted({ children }: AccountProps) {
     setScreen({ page: "loading" });
   }
   return (
-    <main className="app account-page" data-theme="Match System" data-accent="Sage">
+    <main className="app account-page" data-theme="Match System">
       <PageTitle page={title} />
-      <div className="card stack">
+      <div>
         <div className="brand">
           <img src={logo} alt="" />
           Habits

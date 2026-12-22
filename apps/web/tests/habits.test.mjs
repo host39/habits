@@ -5,12 +5,16 @@ import { indexedDB } from "fake-indexeddb";
 
 const model = new URL("../src/habits/model.ts", import.meta.url);
 const {
+  atRisk,
+  dayState,
+  forget,
   scheduled,
+  settled,
+  toggle,
   description,
   slot,
   due,
   streaks,
-  success,
   weeklyCount,
   record,
   undo,
@@ -52,7 +56,7 @@ test("streaks skip unscheduled days and break only on a missed scheduled day", (
   assert.equal(streaks(habit, "2026-12-15").current, 0);
   assert.equal(streaks(habit, "2026-12-15").best, 3);
   assert.equal(nextDue(habit, "2026-12-11"), "2026-12-14");
-  assert.equal(success(habit, "2026-12-15"), 75);
+  assert.equal(period(habit, "2026-12-07", "2026-12-15").success, 75);
   assert.equal(scheduled({ ...habit, archived: true }, "2026-12-11"), true);
 });
 
@@ -74,7 +78,7 @@ test("cadence and daily target changes take effect from their start date", () =>
   assert.equal(scheduled(changed, "2026-12-12"), false);
   assert.equal(scheduled(changed, "2026-12-14"), true);
   assert.equal(description(changed, "2026-12-06"), "No Schedule");
-  assert.equal(description(changed, "2026-12-12"), "Mon, Wed, Fri");
+  assert.equal(description(changed, "2026-12-12"), "Mon, Wed And Fri");
   assert.equal(description(changed, "2026-12-14"), "Daily");
   assert.equal(description(changed), "Daily");
   const once = record(changed, "2026-12-14", "2026-12-14");
@@ -84,6 +88,68 @@ test("cadence and daily target changes take effect from their start date", () =>
   assert.equal(streaks(twice, "2026-12-14").current, 4);
   assert.equal(count(undo(twice, "2026-12-14", "2026-12-14"), "2026-12-14"), 1);
   assert.equal(count(record(twice, "2026-12-15", "2026-12-14"), "2026-12-15"), 0);
+});
+
+test("an open day puts a streak at risk but is not a miss yet", () => {
+  assert.equal(atRisk(habit, "2026-12-13"), false);
+  assert.equal(atRisk(habit, "2026-12-14"), true);
+  assert.equal(atRisk({ ...habit, completions: [] }, "2026-12-14"), false);
+  assert.equal(settled(habit, "2026-12-07", "2026-12-14").success, 100);
+  const finished = record(habit, "2026-12-14", "2026-12-14");
+  assert.equal(atRisk(finished, "2026-12-14"), false);
+  assert.equal(settled(finished, "2026-12-07", "2026-12-14").expected, 4);
+  assert.equal(settled(habit, "2026-12-07", "2026-12-15").success, 75);
+});
+
+test("each tracker day has one state", () => {
+  const twice = {
+    ...habit,
+    schedules: [{ ...habit.schedules[0], perDay: 2 }],
+    completions: [
+      event("2026-12-07", "a"),
+      event("2026-12-07", "b"),
+      event("2026-12-09", "c"),
+      event("2026-12-14", "d"),
+    ],
+  };
+  const states = (value, days) =>
+    days.map((day) => dayState(value, `2026-12-${day}`, "2026-12-14"));
+  assert.deepEqual(states(twice, ["06", "07", "08", "09", "11", "14", "15", "16"]), [
+    "blank",
+    "done",
+    "off",
+    "partial",
+    "missed",
+    "due-partial",
+    "blank",
+    "upcoming",
+  ]);
+  assert.deepEqual(states(habit, ["14"]), ["due"]);
+  assert.deepEqual(states(record(habit, "2026-12-14", "2026-12-14"), ["14"]), ["done-today"]);
+  assert.deepEqual(states({ ...habit, archived: true }, ["14", "16"]), ["off", "blank"]);
+  const weekly = { ...habit, schedules: [quota] };
+  assert.deepEqual(states(weekly, ["07", "08", "14", "16"]), ["done", "off", "off", "blank"]);
+});
+
+test("a check fills the daily target and unchecking reopens it", () => {
+  const twice = { ...habit, schedules: [{ ...habit.schedules[0], perDay: 2 }], completions: [] };
+  const day = "2026-12-14";
+  const full = toggle(twice, day, day);
+  assert.equal(count(full, day), 2);
+  assert.equal(count(toggle(full, day, day), day), 1);
+  const extra = record(full, day, day);
+  assert.equal(count(toggle(extra, day, day), day), 1);
+  assert.equal(toggle(twice, "2026-12-15", day), twice);
+  assert.equal(toggle({ ...twice, archived: true }, day, day).completions.length, 0);
+});
+
+test("forgetting an event removes only that event", () => {
+  assert.deepEqual(
+    forget(habit, "b").completions.map(({ id }) => id),
+    ["a", "c"]
+  );
+  const archived = { ...habit, archived: true };
+  assert.equal(forget(archived, "b"), archived);
 });
 
 test("extra unscheduled completions count in totals but not scheduled success", () => {
@@ -143,7 +209,7 @@ test("weekly goals credit distinct days only after each daily goal is met", () =
   assert.equal(streaks(corrected, "2026-12-14").current, 1);
   const reverted = undo(undo(corrected, "2026-12-09", "2026-12-14"), "2026-12-11", "2026-12-14");
   assert.equal(streaks(reverted, "2026-12-14").current, 0);
-  assert.equal(success(reverted, "2026-12-14"), 50);
+  assert.equal(period(reverted, "2026-12-07", "2026-12-14").success, 50);
 });
 
 test("switching away from a weekly goal cancels pending slots without creating earlier misses", () => {
@@ -204,7 +270,7 @@ test("raising a target late keeps prior streaks and only claims dates still avai
   assert.equal(period(increased, "2026-12-07", "2026-12-13").expected, 3);
   const met = record(record(increased, "2026-12-12", "2026-12-13"), "2026-12-13", "2026-12-13");
   assert.equal(streaks(met, "2026-12-13").current, 1);
-  assert.equal(success(met, "2026-12-13"), 100);
+  assert.equal(period(met, "2026-12-07", "2026-12-13").success, 100);
 });
 
 test("a later target increase only uses remaining days before a cadence change", () => {

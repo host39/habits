@@ -26,7 +26,7 @@ try {
   const fresh = await browser.newPage(phone);
   await fresh.goto(address);
   await checkRegressions(fresh);
-  console.log("Mobile best streak, keyboard focus and calendar navigation passed.");
+  console.log("Mobile best streak, keyboard focus and year planner corrections passed.");
 } finally {
   await browser.close();
 }

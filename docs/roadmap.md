@@ -25,7 +25,7 @@
 
 Chrome, the Android 15 emulator and the iPhone simulator each recorded a daily habit in a fresh profile. After reopening, all three showed one completion on the correct date, 100% success and one-day current and best streaks. The native checks terminated the app between launches. The first iOS run on `main` timed out loading the page. The retry passed on the same commit.
 
-The browser checks also cover the historical best streak after a missed day, keyboard focus between completions and the selected calendar date after Back. Chromium and WebKit passed the habit lifecycle checks.
+The browser checks also cover the historical best streak after a missed day, keyboard focus between completions and correcting a past day from the year planner. Chromium and WebKit passed the habit lifecycle checks.
 
 ## Hosted Checks
 

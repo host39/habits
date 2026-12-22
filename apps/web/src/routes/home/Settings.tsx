@@ -1,35 +1,44 @@
 import type { Account } from "@web/auth/AccountGate";
 import type { Habit } from "@web/habits/model";
-import { colours, exportFile, initials, type Preferences } from "@web/habits/preferences";
-import { linkedApps, linkedServer, quantity } from "@web/routes/home/display";
-import { useState } from "react";
+import {
+  type Alert,
+  colours,
+  exportFile,
+  homeSections,
+  moveSection,
+  type Preferences,
+} from "@web/habits/preferences";
+import { format, hourName, linkedApps, linkedServer, quantity } from "@web/routes/home/display";
+import { Icon } from "@web/routes/home/Icon";
+import { type PointerEvent, type ReactNode, useEffect, useState } from "react";
 import "@web/assets/styles/settings.css";
 
 const sections = {
   general: "General",
   appearance: "Appearance",
-  notifications: "Notifications",
+  home: "Home",
+  reminders: "Reminders",
   links: "Linked Apps",
   data: "Data And Export",
   account: "Account",
 };
-const themes = ["Light", "Dark", "Match System"] as const;
-const densities = ["Comfortable", "Compact"] as const;
 const accents = Object.keys(colours) as (keyof typeof colours)[];
-const alerts = [
-  ["morning", "Morning Summary", "What Is Due Today, At 7:00 AM"],
-  ["atRisk", "Streak At Risk", "At 8:00 PM If A Due Habit Is Open"],
-  ["review", "Weekly Review", "Sunday At 6:00 PM"],
-] as const;
+// January 7, 2024 is a Sunday.
+const days = Array.from({ length: 7 }, (_, index) =>
+  format(`2024-01-${String(7 + index).padStart(2, "0")}`, { weekday: "long" })
+);
 
 type SettingsProps = {
   account: Account;
   options: Preferences;
   setOptions: (patch: Partial<Preferences>) => void;
   habits: Habit[];
+  phone: boolean;
+  /** The section to open on. */
+  section?: string;
   archived: () => void;
-  help: () => void;
 };
+type OptionProps = Pick<SettingsProps, "options" | "setOptions" | "phone">;
 
 function csvCell(text: string) {
   // Quoting protects delimiters, but spreadsheets can still evaluate a quoted formula.
@@ -47,58 +56,146 @@ function exportCompletions(habits: Habit[]) {
   exportFile("completions.csv", rows.join("\r\n"), "text/csv;charset=utf-8");
 }
 
-function Appearance({ options, setOptions }: Pick<SettingsProps, "options" | "setOptions">) {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section
-      className="card preferences-appearance"
-      id="appearance"
-      tabIndex={-1}
-      aria-label="Appearance"
-    >
-      <h2 className="wide">Appearance</h2>
-      <div className="preference">
-        <label htmlFor="theme">Theme</label>
+    <section id={id} tabIndex={-1} aria-label={title}>
+      <div className="section-head">
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+function Row({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="setting">
+      <span>
+        {label}
+        {note && <small>{note}</small>}
+      </span>
+      <div>{children}</div>
+    </div>
+  );
+}
+function Choice<Value extends string | number>({
+  label,
+  values,
+  value,
+  name = String,
+  phone,
+  change,
+}: {
+  label: string;
+  values: readonly Value[];
+  value: Value;
+  name?: (value: Value) => string;
+  phone: boolean;
+  change: (value: Value) => void;
+}) {
+  if (phone)
+    return (
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => change(values[event.target.selectedIndex])}
+      >
+        {values.map((item) => (
+          <option key={item} value={item}>
+            {name(item)}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <fieldset className="segments" aria-label={label}>
+      {values.map((item) => (
+        <button type="button" key={item} aria-pressed={item === value} onClick={() => change(item)}>
+          {name(item)}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+function Switch({
+  label,
+  on,
+  change,
+}: {
+  label: string;
+  on: boolean;
+  change: (on: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      className="switch"
+      aria-label={label}
+      aria-checked={on}
+      checked={on}
+      onChange={(event) => change(event.target.checked)}
+    />
+  );
+}
+
+function General({ account, options, setOptions, phone }: OptionProps & { account: Account }) {
+  return (
+    <Section id="general" title="General">
+      <Row label="Display Name">
+        {account ? (
+          <span>{account.displayName}</span>
+        ) : (
+          <input
+            type="text"
+            className="name-field"
+            aria-label="Display Name"
+            placeholder="Local Profile"
+            value={options.name}
+            maxLength={60}
+            onChange={(event) => setOptions({ name: event.target.value })}
+          />
+        )}
+      </Row>
+      <Row label="Week Starts On" note="Weekly Goals Always Start On Monday">
+        <Choice
+          label="Week Starts On"
+          phone={phone}
+          values={["Monday", "Sunday"]}
+          value={options.weekStart}
+          change={(weekStart) => setOptions({ weekStart })}
+        />
+      </Row>
+      <Row label="Day Ends At">
         <select
-          className="phone"
-          id="theme"
-          value={options.theme}
-          onChange={(event) => setOptions({ theme: themes[event.target.selectedIndex] })}
+          aria-label="Day Ends At"
+          value={options.dayEnd}
+          onChange={(event) => setOptions({ dayEnd: Number(event.target.value) })}
         >
-          {themes.map((theme) => (
-            <option key={theme}>{theme}</option>
+          {[0, 1, 2, 3, 4, 5].map((hour) => (
+            <option key={hour} value={hour}>
+              {hourName(hour)}
+            </option>
           ))}
         </select>
-        <div className="choices wide">
-          {themes.map((theme) => (
-            <button
-              key={theme}
-              type="button"
-              aria-pressed={options.theme === theme}
-              onClick={() => setOptions({ theme })}
-            >
-              {theme}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="preference">
-        <div className="between">
-          <label htmlFor="accent">Accent Colour</label>
-          <span className="wide">{options.accent}</span>
-        </div>
-        <div className="accent-choice phone">
-          <i aria-hidden="true" />
-          <select
-            id="accent"
-            value={options.accent}
-            onChange={(event) => setOptions({ accent: accents[event.target.selectedIndex] })}
-          >
-            {accents.map((accent) => (
-              <option key={accent}>{accent}</option>
-            ))}
-          </select>
-        </div>
-        <div className="swatches wide">
+      </Row>
+    </Section>
+  );
+}
+
+function Appearance({ options, setOptions, phone }: OptionProps) {
+  return (
+    <Section id="appearance" title="Appearance">
+      <Row label="Theme">
+        <Choice
+          label="Theme"
+          phone={phone}
+          values={["Match System", "Light", "Dark"]}
+          value={options.theme}
+          change={(theme) => setOptions({ theme })}
+        />
+      </Row>
+      <Row label="Accent Colour" note={phone ? undefined : options.accent}>
+        <fieldset className="swatches" aria-label="Accent Colour">
           {accents.map((accent) => (
             <button
               key={accent}
@@ -106,239 +203,249 @@ function Appearance({ options, setOptions }: Pick<SettingsProps, "options" | "se
               title={accent}
               aria-label={accent}
               aria-pressed={options.accent === accent}
-              style={{ backgroundColor: colours[accent] }}
+              style={{ backgroundColor: `light-dark(${colours[accent].join()})` }}
               onClick={() => setOptions({ accent })}
             />
           ))}
-        </div>
-        <div className="accent-preview wide">
-          Preview{" "}
-          <span aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
+        </fieldset>
+        {!phone && (
+          <span className="primary preview-button" aria-hidden="true">
+            Preview Button
           </span>
-          <span>Done Days, Progress And Buttons. Today Stays Ember.</span>
-        </div>
-      </div>
-      <div className="preference">
-        <label htmlFor="density">Density</label>
-        <select
-          className="phone"
-          id="density"
-          value={options.density}
-          onChange={(event) => setOptions({ density: densities[event.target.selectedIndex] })}
-        >
-          {densities.map((density) => (
-            <option key={density}>{density}</option>
-          ))}
-        </select>
-        <div className="choices wide">
-          {densities.map((density) => (
-            <button
-              key={density}
-              type="button"
-              aria-pressed={options.density === density}
-              onClick={() => setOptions({ density })}
-            >
-              {density}
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
+        )}
+      </Row>
+      {!phone && (
+        <Row label="Tracker Range">
+          <Choice
+            label="Tracker Range"
+            phone={false}
+            values={[2, 4, 8]}
+            value={options.range}
+            name={(weeks) => `${weeks} Weeks`}
+            change={(range) => setOptions({ range })}
+          />
+        </Row>
+      )}
+    </Section>
   );
 }
 
-export function Settings({ account, options, setOptions, habits, archived, help }: SettingsProps) {
-  const [current, setCurrent] = useState("general");
+function HomeSections({ options, setOptions }: OptionProps) {
+  const { sections: items } = options;
+  function move(from: number, to: number) {
+    const next = moveSection(items, from, to);
+    if (next !== items) setOptions({ sections: next });
+  }
+  function drag(event: PointerEvent<HTMLButtonElement>, from: number) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const row = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-position]");
+    if (row) move(from, Number(row.dataset.position));
+  }
   return (
-    <>
-      <header className="page-head">
-        <div>
-          <p className="wide">Habits</p>
-          <h1>Settings</h1>
-        </div>
-      </header>
-      <div className="preferences">
-        <nav className="wide" aria-label="Settings">
-          {Object.entries(sections).map(([id, title]) => (
+    <Section id="home" title="Home Sections">
+      {items.map(({ id, shown }, index) => {
+        const title = homeSections[id];
+        return (
+          <div className="setting home-section" key={id} data-position={index}>
             <button
               type="button"
-              key={id}
-              aria-current={current === id ? "location" : undefined}
-              onClick={() => {
-                setCurrent(id);
-                document.getElementById(id)?.focus();
-              }}
+              className="grip"
+              tabIndex={-1}
+              aria-label={`Drag ${title}`}
+              onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+              onPointerMove={(event) => drag(event, index)}
             >
-              {title}
+              <Icon name="grip" />
             </button>
-          ))}
-        </nav>
-        <div className="settings-grid">
-          <h2 className="group-label phone">General</h2>
-          <section
-            className="card preferences-general"
-            tabIndex={-1}
-            id="general"
-            aria-label="General"
-          >
-            <h2 className="wide">General</h2>
-            <label className="pair">
-              <span>
-                Week Starts On
-                <small className="wide">Calendar Only · Weekly Goals Start Monday</small>
-              </span>
-              <select
-                aria-label="Week Starts On"
-                value={options.weekStart}
-                onChange={(event) =>
-                  setOptions({ weekStart: event.target.value === "Sunday" ? "Sunday" : "Monday" })
+            <span>{title}</span>
+            <div>
+              <button
+                type="button"
+                className="square-button"
+                aria-label={`Move ${title} Up`}
+                disabled={!index}
+                onClick={() => move(index, index - 1)}
+              >
+                <Icon name="up" />
+              </button>
+              <button
+                type="button"
+                className="square-button"
+                aria-label={`Move ${title} Down`}
+                disabled={index === items.length - 1}
+                onClick={() => move(index, index + 1)}
+              >
+                <Icon name="down" />
+              </button>
+              <Switch
+                label={`Show ${title}`}
+                on={shown}
+                change={(on) =>
+                  setOptions({
+                    sections: items.map((item) => (item.id === id ? { id, shown: on } : item)),
+                  })
                 }
-              >
-                <option>Monday</option>
-                <option>Sunday</option>
-              </select>
-            </label>
-            <label className="pair">
-              Day Ends At
-              <select
-                value={options.dayEnd}
-                onChange={(event) => setOptions({ dayEnd: Number(event.target.value) })}
-              >
-                {[0, 1, 2, 3, 4, 5].map((hour) => (
-                  <option key={hour} value={hour}>
-                    {hour || 12}:00 AM
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="pair wide">
-              Time Zone<strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>
+              />
             </div>
-          </section>
-          <Appearance options={options} setOptions={setOptions} />
-          <h2 className="group-label phone">Notifications</h2>
-          <section className="card" tabIndex={-1} id="notifications" aria-label="Notifications">
-            <h2 className="wide">Notifications</h2>
-            <p className="alert-note">While Habits Is Open</p>
-            {alerts.map(([key, title, hint]) => (
-              <label key={key} className="pair notification">
-                <span>
-                  {title}
-                  <small>{hint}</small>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-checked={options[key]}
-                  aria-label={title}
-                  checked={options[key]}
-                  onChange={(event) => setOptions({ [key]: event.target.checked })}
-                />
-              </label>
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
+function AlertFields<Value extends Alert>({
+  label,
+  alert,
+  change,
+  children,
+}: {
+  label: string;
+  alert: Value;
+  change: (alert: Value) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <Row label={label}>
+      {children}
+      <input
+        type="time"
+        required
+        aria-label={`${label} Time`}
+        value={alert.time}
+        onChange={(event) => {
+          if (event.target.value) change({ ...alert, time: event.target.value });
+        }}
+      />
+      <Switch label={label} on={alert.on} change={(on) => change({ ...alert, on })} />
+    </Row>
+  );
+}
+function Reminders({ options, setOptions }: OptionProps) {
+  const { morning, atRisk, review } = options;
+  return (
+    <Section id="reminders" title="Reminders">
+      <AlertFields
+        label="Morning Summary"
+        alert={morning}
+        change={(next) => setOptions({ morning: next })}
+      />
+      <AlertFields
+        label="Streak At Risk"
+        alert={atRisk}
+        change={(next) => setOptions({ atRisk: next })}
+      />
+      <AlertFields
+        label="Weekly Review"
+        alert={review}
+        change={(next) => setOptions({ review: next })}
+      >
+        <select
+          aria-label="Weekly Review Day"
+          value={review.day}
+          onChange={(event) =>
+            setOptions({ review: { ...review, day: event.target.selectedIndex } })
+          }
+        >
+          {days.map((day, index) => (
+            <option key={day} value={index}>
+              {day}
+            </option>
+          ))}
+        </select>
+      </AlertFields>
+      <p className="notes">Reminders appear while Habits is open.</p>
+    </Section>
+  );
+}
+
+export function Settings(props: SettingsProps) {
+  const { account, habits, archived, phone, section } = props;
+  const [current, setCurrent] = useState(section ?? "general");
+  useEffect(() => {
+    if (section) document.getElementById(section)?.focus();
+  }, [section]);
+  return (
+    <>
+      <header className="page-head compact">
+        <h1>Settings</h1>
+      </header>
+      <div className="settings">
+        {!phone && (
+          <nav aria-label="Settings">
+            {Object.entries(sections).map(([id, title]) => (
+              <button
+                type="button"
+                key={id}
+                aria-current={current === id ? "location" : undefined}
+                onClick={() => {
+                  setCurrent(id);
+                  document.getElementById(id)?.focus();
+                }}
+              >
+                {title}
+              </button>
             ))}
-          </section>
-          <h2 className="group-label phone">Linked Apps And Data</h2>
-          <section
-            className="card preferences-links"
-            tabIndex={-1}
-            id="links"
-            aria-label="Linked Apps"
-          >
-            <h2 className="wide">Linked Apps</h2>
+          </nav>
+        )}
+        <div>
+          <General {...props} />
+          <Appearance {...props} />
+          {!phone && <HomeSections {...props} />}
+          <Reminders {...props} />
+          <Section id="links" title="Linked Apps">
             {linkedApps.map(([app, name]) => {
               const linked = habits.filter((habit) => linkedServer(habit, app)).length;
               return (
-                <div key={app} className="pair">
-                  {name}
-                  <span>{linked ? `${quantity(linked, "Habit")} Linked` : "Not Connected"}</span>
-                </div>
+                <Row
+                  key={app}
+                  label={name}
+                  note={!phone && linked ? `${quantity(linked, "Habit")} Linked` : undefined}
+                >
+                  <span className={linked ? "connected" : "muted"}>
+                    {linked ? "Connected" : "Not Connected"}
+                  </span>
+                </Row>
               );
             })}
-          </section>
-          <section
-            className="card preferences-data"
-            tabIndex={-1}
-            id="data"
-            aria-label="Data And Export"
-          >
-            <h2 className="wide">Data And Export</h2>
-            <div className="pair">
-              Export Completions
+          </Section>
+          <Section id="data" title="Data And Export">
+            <Row label="Completion Events">
               <button type="button" onClick={() => exportCompletions(habits)}>
-                <span className="wide">Download </span>CSV
+                Download CSV
               </button>
-            </div>
-            <div className="pair">
-              Export Habits
+            </Row>
+            <Row label="Profile">
               <button
                 type="button"
                 onClick={() =>
                   exportFile("habits.json", JSON.stringify(habits, null, 2), "application/json")
                 }
               >
-                <span className="wide">Download </span>JSON
+                Download JSON
               </button>
-            </div>
-            <div className="pair">
-              Archived Habits
-              <button type="button" className="text-link" onClick={archived}>
-                View
+            </Row>
+            <Row label="Archived Habits">
+              <button type="button" onClick={archived}>
+                Open Archived
               </button>
-            </div>
-          </section>
-          <section
-            className="card preferences-account"
-            tabIndex={-1}
-            id="account"
-            aria-label="Account"
-          >
-            <h2 className="wide">Account</h2>
+            </Row>
+          </Section>
+          <Section id="account" title="Account">
             {account ? (
-              <div className="profile-name">
-                <span className="avatar" aria-hidden="true">
-                  {initials(account.displayName)}
-                </span>
-                <span className="signed-in">
-                  <strong>{account.displayName}</strong>
-                  <small>Signed In As {account.username}</small>
-                </span>
-              </div>
-            ) : (
-              <label className="profile-name">
-                <span className="avatar" aria-hidden="true">
-                  {initials(options.name)}
-                </span>
-                <span>
-                  <input
-                    type="text"
-                    placeholder="Local Profile"
-                    aria-label="Display Name"
-                    value={options.name}
-                    maxLength={60}
-                    onChange={(event) => setOptions({ name: event.target.value })}
-                  />
-                  <small>Stored On This Device Only</small>
-                </span>
-              </label>
-            )}
-            <div className="actions">
-              {account && (
-                <button type="button" onClick={account.signOut}>
+              <Row label={`Signed In As ${account.displayName}`} note={account.username}>
+                <button type="button" className="warning" onClick={account.signOut}>
                   Sign Out
                 </button>
-              )}
-              <button className="wide" type="button" onClick={help}>
-                Help
-              </button>
-            </div>
-          </section>
-          <button className="phone" type="button" onClick={help}>
-            Help
-          </button>
+              </Row>
+            ) : (
+              <Row label="Local Profile">
+                <span className="muted">Stored On This Device</span>
+              </Row>
+            )}
+          </Section>
         </div>
       </div>
     </>

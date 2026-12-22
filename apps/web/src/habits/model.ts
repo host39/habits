@@ -105,11 +105,13 @@ export function description(habit: Habit, day?: string): string {
       return schedule.target === 1 ? "Once Per Week" : `${schedule.target} Times Per Week`;
     case "custom":
       return schedule.interval === 1 ? "Daily" : `Every ${schedule.interval} Days`;
-    case "days":
-      return weekOrder
-        .filter((day) => schedule.days.includes(day))
+    case "days": {
+      const days = weekOrder.filter((day) => schedule.days.includes(day));
+      return days
         .map((day) => weekdays[day])
-        .join(", ");
+        .join(", ")
+        .replace(/, (?=\w+$)/, " And ");
+    }
   }
 }
 
@@ -197,9 +199,11 @@ export function streaks(habit: Habit, today: string) {
   }
   return { current, best };
 }
-export function success(habit: Habit, today: string): number | null {
-  return period(habit, habit.schedules[0]?.starts ?? today, today).success;
+/** A running streak that ends with this day unless the habit is done. */
+export function atRisk(habit: Habit, today: string): boolean {
+  return slot(habit, today) && !done(habit, today) && streaks(habit, today).current > 0;
 }
+
 export function record(habit: Habit, day: string, today: string): Habit {
   if (habit.archived || day > today || !scheduleAt(habit, day) || count(habit, day) >= 20)
     return habit;
@@ -220,6 +224,52 @@ export function undo(habit: Habit, day: string, today: string): Habit {
   return index >= habit.completions.length
     ? habit
     : { ...habit, completions: habit.completions.filter((_event, current) => current !== index) };
+}
+
+/** Remove one recorded event, whichever day it counts for. */
+export function forget(habit: Habit, id: string): Habit {
+  if (habit.archived) return habit;
+  return { ...habit, completions: habit.completions.filter((event) => event.id !== id) };
+}
+/** Fill the day's target, or undo just enough events to open it again. */
+export function toggle(habit: Habit, day: string, today: string): Habit {
+  const finished = done(habit, day);
+  const change = finished ? undo : record;
+  let next = habit;
+  while (done(next, day) === finished) {
+    const step = change(next, day, today);
+    if (step === next) break;
+    next = step;
+  }
+  return next;
+}
+
+export type DayState =
+  | "blank"
+  | "off"
+  | "missed"
+  | "partial"
+  | "done"
+  | "due"
+  | "due-partial"
+  | "done-today"
+  | "upcoming";
+/** How one day looks in the tracker. A weekly goal has no due day, so its open days are off. */
+export function dayState(habit: Habit, day: string, today: string): DayState {
+  const schedule = scheduleAt(habit, day);
+  if (!schedule) return "blank";
+  const expected = schedule.cadence !== "weekly" && scheduled(habit, day);
+  if (day > today) return expected && !habit.archived ? "upcoming" : "blank";
+  if (done(habit, day)) return day === today ? "done-today" : "done";
+  if (count(habit, day)) return day === today ? "due-partial" : "partial";
+  if (!expected) return "off";
+  if (day < today) return "missed";
+  return habit.archived ? "off" : "due";
+}
+
+/** Totals up to today. Today counts once it is done, because an open day is not a miss yet. */
+export function settled(habit: Habit, start: string, today: string) {
+  return period(habit, start, done(habit, today) ? today : shiftDay(today, -1));
 }
 
 export function period(habit: Habit, start: string, end: string) {

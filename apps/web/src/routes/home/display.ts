@@ -1,12 +1,18 @@
 import {
+  count,
+  type DayState,
   description,
+  done,
   type Group,
   type Habit,
   monday,
+  nextDue,
   period,
   scheduleAt,
+  scheduled,
   shiftDay,
   streaks,
+  weeklyCount,
 } from "@web/habits/model";
 
 export const groups: Group[] = ["Health", "Mind", "Home"];
@@ -25,8 +31,17 @@ export function format(
   }
   return formatter.format(new Date(day));
 }
-export function shortDate(day: string) {
-  return format(day, { weekday: "short", month: "short", day: "numeric" });
+export function monthDay(day: string) {
+  return format(day, { month: "short", day: "numeric" });
+}
+export function fullDay(day: string) {
+  return format(day, { weekday: "long", month: "long", day: "numeric" });
+}
+export function hourName(hour: number) {
+  return hour ? `${hour}:00 AM` : "Midnight";
+}
+export function recordedTime(recordedAt: string) {
+  return new Date(recordedAt).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
 }
 export function percentage(value: number | null) {
   return value === null ? "—" : `${value}%`;
@@ -43,7 +58,6 @@ export function run(habit: Habit, today: string) {
   return {
     ...streaks(habit, today),
     unit: weekly ? "Week" : "Day",
-    short: weekly ? "Wk" : "D",
     daysPerUnit: weekly ? 7 : 1,
   };
 }
@@ -70,4 +84,60 @@ export function linkedServer(habit: Habit | null, app: LinkedApp) {
   if (!link) return null;
   return URL.canParse(link.server) ? new URL(link.server).host : link.server;
 }
-export type Change = (habit: Habit, day: string, action: "add" | "remove") => void;
+/** The first day a week shows, following the Week Starts On preference. */
+export function weekStart(day: string, sunday: boolean) {
+  return sunday ? shiftDay(monday(shiftDay(day, 1)), -1) : monday(day);
+}
+export function isWeekly(habit: Habit, day: string) {
+  return scheduleAt(habit, day)?.cadence === "weekly";
+}
+export function isDue(habit: Habit, day: string) {
+  return !isWeekly(habit, day) && scheduled(habit, day);
+}
+export function weekly(habit: Habit, today: string) {
+  const target = scheduleAt(habit, today)?.target ?? 0;
+  const complete = weeklyCount(habit, today);
+  return { target, complete, left: Math.max(0, target - complete) };
+}
+export function nextLabel(habit: Habit, today: string) {
+  if (isWeekly(habit, today) && !habit.archived) {
+    const { left } = weekly(habit, today);
+    return left ? `${left} This Week` : "Next Week";
+  }
+  const next = nextDue(habit, today);
+  if (!next) return "—";
+  if (next === today) return "Today";
+  if (next === shiftDay(today, 1)) return "Tomorrow";
+  return next < shiftDay(today, 7) ? format(next, { weekday: "long" }) : monthDay(next);
+}
+/** Where a habit stands right now, for search results. */
+export function status(habit: Habit, today: string) {
+  if (habit.archived) return "Archived";
+  if (isWeekly(habit, today)) {
+    const { complete, target } = weekly(habit, today);
+    return `${complete} Of ${target} This Week`;
+  }
+  if (!isDue(habit, today)) return `Next ${nextLabel(habit, today)}`;
+  if (done(habit, today)) return "Done Today";
+  const target = scheduleAt(habit, today)?.perDay ?? 1;
+  return target > 1 ? `${count(habit, today)} Of ${target} Today` : "Due Today";
+}
+
+const states: Record<DayState, string> = {
+  blank: "No Schedule",
+  off: "Not Scheduled",
+  missed: "Missed",
+  partial: "Partly Done",
+  done: "Done",
+  due: "Due Today",
+  "due-partial": "Partly Done",
+  "done-today": "Done",
+  upcoming: "Coming Up",
+};
+export function stateLabel(habit: Habit, day: string, state: DayState) {
+  const target = scheduleAt(habit, day)?.perDay ?? 1;
+  const progress = target > 1 && state !== "upcoming" && state !== "off";
+  return states[state] + (progress ? `, ${count(habit, day)} Of ${target}` : "");
+}
+
+export type Change = (habit: Habit, next: Habit) => void;

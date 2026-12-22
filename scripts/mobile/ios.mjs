@@ -42,8 +42,9 @@ export async function checkIOS(phase) {
     if (!visible(`${due} h3`, "No Habits Yet")) {
       throw new Error("Expected a fresh profile without active habits");
     }
-    await press("Settings", "nav");
-    await press("View", 'section[aria-label="Data And Export"]');
+    await press("Account Menu");
+    await press("Settings", ".menu");
+    await press("Open Archived", 'section[aria-label="Data And Export"]');
     const archived = 'section[aria-label="Archived Habits"]';
     await wait(archived);
     if (!visible(`${archived} .empty`, "No Archived Habits")) {
@@ -51,12 +52,11 @@ export async function checkIOS(phase) {
     }
     await home();
     await press("New Habit");
-    const input = await wait("dialog[open] .habit-name-field input");
+    const input = await wait('dialog[open] input[name="habit"]');
     // Use the native setter so React observes the change on the input event.
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, name);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    await press("Daily", "dialog");
-    await press("More Options", "dialog");
+    await press("Every Day", "dialog");
     const start = await wait('dialog input[type="date"]');
     if (start.value !== day) throw new Error("Expected the start date to be today");
     await press("Create Habit", "dialog");
@@ -72,31 +72,22 @@ export async function checkIOS(phase) {
   const habit = await wait(`${due} button strong`, name);
   habit.closest("button").click();
   await wait("h1", name);
-  await wait(".chips span", "Daily");
-  const daysLeft = 7 - ((now.getDay() + 6) % 7);
   for (const [label, expected] of [
-    ["This Week", `1 Of ${daysLeft}`],
-    ["Current Streak", "1 Day"],
-    ["Best Streak", "1 Day"],
+    ["Streak", "1"],
+    ["Best", "1"],
     ["Total", "1"],
+    [day.slice(0, 4), "100%"],
   ]) {
     const stat = await wait('[aria-label="Habit Statistics"] .stat span', label);
-    if (stat.nextElementSibling?.textContent.trim() !== expected) {
+    if (stat.nextElementSibling?.textContent !== expected) {
       throw new Error(`Expected ${label} to be ${expected}`);
     }
   }
 
   const completed = await wait(
-    `fieldset[aria-label^="Activity By Day"] button[data-date="${day}"][aria-label$=", 1 Completion, 1 Of 1 Scheduled Done"]`
+    `fieldset[aria-label^="Last Three Months"] button[data-date="${day}"][aria-label$=", Done"]`
   );
   completed.click();
-  await wait("button", `Undo Last For ${name}`);
-  await wait(".history span", "100% Success");
-  const totals = await wait("summary", "Completion Totals");
-  totals.click();
-  const week = await wait("details[open] .pair strong", "Week");
-  if (week.nextElementSibling?.textContent !== "1 Completion · 100%") {
-    throw new Error("Expected one completion and 100% success this week");
-  }
+  await wait("dialog[open] button", `Undo Last For ${name}`);
   return "passed";
 }

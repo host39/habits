@@ -1,6 +1,7 @@
+// The page styles build on these, so they load first.
+import "@web/assets/styles/main.css";
 import Home from "@web/routes/home/page";
 import { Route, Routes } from "react-router-dom";
-import "@web/assets/styles/main.css";
 
 export function AppRouter() {
   return (
