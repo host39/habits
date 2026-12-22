@@ -293,9 +293,12 @@ export function vault(account: NonNullable<Account>) {
         from.recoverySlot(fresh, from.newSlotId(), "Recovery Key", recovery),
         ...(password ? passwordSlot(from, fresh) : []),
       ];
-      const body = from.createVault(fresh, slots, Math.max(next, seen() + 1));
+      const epoch = Math.max(next, seen() + 1);
+      const body = from.createVault(fresh, slots, epoch);
       pending = fresh;
       await request(authRoutes.vault, "POST", body);
+      // From here on this device does not believe a server that says there is no encryption.
+      remember(epoch);
     },
 
     /** Replaces the key. Only the ways to unlock given here open the new one. */

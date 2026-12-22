@@ -275,7 +275,7 @@ test("a device with habits open follows when another one turns encryption on or 
   assert.deepEqual(shown(back), shown([{ ...plain[0], name: "Secret run" }]));
 });
 
-test("a record moved, changed or replaced by plaintext on the server is not shown", async () => {
+test("a record moved or changed on the server is not shown", async () => {
   const { backend, first, keys } = await filled();
   await first.encrypt(newRecoveryKey());
   const [one, two] = [...backend.records.values()].filter((entry) => entry.kind === "completions");
@@ -304,6 +304,26 @@ test("a server that hides the vault gets nothing until the person agrees", async
   backend.state.header = { ...header, epoch: header.epoch - 1 };
   await assert.rejects(first.load(), /Nothing was sent/);
   assert.equal(backend.state.bodies.length, before);
+});
+
+test("a server that takes the new vault and then denies it gets nothing", async () => {
+  const { backend, first } = await filled();
+  const honest = backend.request;
+  let sent;
+  backend.request = async (path, init) => {
+    const response = await honest(path, init);
+    if (init?.method === "POST" && path === "/api/auth/vault") {
+      backend.state.header = null;
+      sent = backend.state.bodies.length;
+    }
+    return response;
+  };
+  const tab = device(backend, password(), first.storage);
+  await tab.load();
+  await assert.rejects(tab.encrypt(newRecoveryKey()), Locked);
+  await assert.rejects(tab.save([], [walking]), Locked);
+  assert.equal(tab.lock.status, "unproven");
+  assert.equal(backend.state.bodies.length, sent);
 });
 
 test("ways to unlock can be added, replaced and removed", async () => {
