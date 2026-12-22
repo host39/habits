@@ -52,10 +52,7 @@ try {
   await button("Mark Done Exercise").click();
   await ready();
   const due = page.getByRole("region", { name: "Due Today", exact: true });
-  await due
-    .getByRole("button")
-    .filter({ has: page.getByText("Exercise", { exact: true }) })
-    .click();
+  await due.getByText("Exercise", { exact: true }).click();
   const detail = page.getByRole("heading", { level: 1, name: "Exercise", exact: true });
   await detail.waitFor();
   const link = new URL(page.url());
@@ -70,10 +67,11 @@ try {
   await ready();
   await detail.waitFor();
   assert.equal(page.url(), link.href);
-  await page.getByRole("heading", { name: "Completions By Month", exact: true }).waitFor();
-  const daily = page.getByRole("group", { name: /^Activity By Day/ });
-  await daily.getByRole("button", { name: /, 1 Completion, 1 Of 1 Scheduled Done$/ }).waitFor();
+  await page.getByRole("heading", { name: "By Month", exact: true }).waitFor();
+  const planner = page.getByRole("group", { name: /^\d{4}, Exercise$/ });
+  await planner.getByRole("button", { name: /, Done$/ }).waitFor();
   await button("Calendar").click();
+  await button("Correct Exercise").click();
   await button("Undo Last For Exercise").waitFor();
 
   // Another device removes the completion. Returning to this tab should show it.
@@ -82,6 +80,7 @@ try {
   await phone.locator('input[name="username"]').fill("test_admin");
   await phone.locator('input[name="password"]').fill(password);
   await phone.getByRole("button", { name: "Sign In", exact: true }).click();
+  await phone.getByRole("button", { name: "Correct Exercise", exact: true }).click();
   const undo = phone.getByRole("button", { name: "Undo Last For Exercise", exact: true });
   await undo.click();
   await undo.waitFor({ state: "detached" });
@@ -100,6 +99,7 @@ try {
   await button("Try Again").click();
   await button("Add Completion For Exercise").click();
   await button("Undo Last For Exercise").waitFor();
+  await button("Close").click();
   await leave();
   assert.deepEqual(errors, []);
   console.log(

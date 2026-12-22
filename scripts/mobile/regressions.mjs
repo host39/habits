@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkStatistics } from "#mobile/scenario";
 
 const name = "Drink Water";
 const days = ["2026-06-06", "2026-06-07", "2026-06-08"];
@@ -45,50 +46,54 @@ async function seed(page) {
   await page.reload();
 }
 
-async function checkBestStreak(page) {
-  const progress = page.getByRole("region", { name: "Progress", exact: true });
-  const label = progress.getByText("Best Streak", { exact: true });
-  await label.waitFor();
-  const value = label.locator("..").locator("strong");
-  assert.equal(await value.textContent(), "3 Days", "Expected the historical best streak on Home");
-}
-
 async function checkKeyboard(page) {
   const due = page.getByRole("region", { name: "Due Today", exact: true });
-  const button = (state) => due.getByRole("button", { name: `${state} ${name}`, exact: true });
-  await button("Mark Done, 0 Of 2").focus();
+  const button = (label) => due.getByRole("button", { name: `${label} ${name}`, exact: true });
+  const add = button("Add One");
+  await button("Mark Done, 0 Of 2").waitFor();
+  await add.focus();
   await page.keyboard.press("Enter");
-  await button("Mark Done, 1 Of 2").and(page.locator(":focus")).waitFor();
+  await button("Mark Done, 1 Of 2").waitFor();
+  await add.and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Enter");
   await button("Done, Undo").waitFor();
 }
 
 async function checkCalendar(page) {
   await page.getByRole("navigation").getByRole("button", { name: "Calendar", exact: true }).tap();
-  const day = days.at(-1);
-  const calendar = page.getByRole("heading", { level: 1, name: "Calendar", exact: true });
-  const date = page.getByLabel("Select Date", { exact: true });
+  const calendar = page.getByRole("heading", { level: 1, name: "2026 Year Planner", exact: true });
   await calendar.waitFor();
-  const cell = page
-    .getByRole("group", { name: /^Activity By Day/ })
-    .getByRole("button")
-    .and(page.locator(`[data-date="${day}"]`));
-  await cell.tap();
-  await cell.and(page.getByRole("button", { pressed: true })).waitFor();
-  assert.equal(await date.inputValue(), day, "Expected the tapped Calendar date");
-  await page
-    .getByRole("button")
-    .filter({ has: page.getByText(name, { exact: true }) })
-    .tap();
+  const chip = page.getByRole("button", { name, exact: true });
+  await chip.tap();
+  await chip.and(page.getByRole("button", { pressed: true })).waitFor();
+
+  const planner = page.getByRole("group", { name: `2026, ${name}`, exact: true });
+  const day = planner.locator(`[data-date="${days.at(-1)}"]`);
+  const button = (label) =>
+    page.getByRole("dialog").getByRole("button", { name: label, exact: true });
+  assert.equal(await day.getAttribute("aria-label"), "Jun 8, Done, 2 Of 2");
+  await day.tap();
+  await button(`Undo Last For ${name}`).tap();
+  await planner.getByRole("button", { name: "Jun 8, Partly Done, 1 Of 2" }).waitFor({
+    state: "attached",
+  });
+  await button(`Add Completion For ${name}`).tap();
+  await page.getByRole("dialog").getByText(name, { exact: true }).tap();
+
   await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+  await checkStatistics(page, [
+    ["Streak", "1"],
+    ["Best", "3"],
+    ["Total", "8"],
+    ["2026", "80%"],
+  ]);
   await page.getByRole("button", { name: "Back", exact: true }).tap();
   await calendar.waitFor();
-  assert.equal(await date.inputValue(), day, "Expected Back to retain the selected Calendar date");
+  await chip.and(page.getByRole("button", { pressed: true })).waitFor();
 }
 
 export async function checkRegressions(page) {
   await seed(page);
-  await checkBestStreak(page);
   await checkKeyboard(page);
   await checkCalendar(page);
 }

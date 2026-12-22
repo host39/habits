@@ -1,6 +1,6 @@
 import { type Account, AccountGate } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
-import { dateKey, done, due, type Habit, record, undo, weekday } from "@web/habits/model";
+import { atRisk, dateKey, done, due, type Habit, weekday } from "@web/habits/model";
 import {
   colours,
   exportFile,
@@ -8,28 +8,25 @@ import {
   type Preferences,
   preferenceKey,
   preferences,
+  reached,
 } from "@web/habits/preferences";
 import { draftConflict } from "@web/habits/save-gate";
 import { key as storageKey } from "@web/habits/storage";
-import { Calendar } from "@web/routes/home/Calendar";
-import { AllHabits, Dashboard } from "@web/routes/home/Dashboard";
+import { DayDialog } from "@web/routes/home/DayDialog";
 import { Detail } from "@web/routes/home/Detail";
-import { type Change, format, quantity } from "@web/routes/home/display";
+import { Dialog } from "@web/routes/home/Dialog";
+import { type Change, cadence, isDue, quantity } from "@web/routes/home/display";
 import HabitForm from "@web/routes/home/HabitForm";
-import { Icon } from "@web/routes/home/Icon";
-import { Navigation } from "@web/routes/home/Navigation";
+import { type HomeProps, TrackerHome } from "@web/routes/home/Home";
+import { PhoneToday, PhoneTracker } from "@web/routes/home/Phone";
+import { type Selection, YearPlanner } from "@web/routes/home/Planner";
+import { Search, SearchDialog } from "@web/routes/home/Search";
 import { Settings } from "@web/routes/home/Settings";
+import { TabBar, TopBar } from "@web/routes/home/TopBar";
 import { useHabits } from "@web/routes/home/useHabits";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import "@web/assets/styles/home.css";
 
 function currentHabit(path: string, habits: Habit[]): Habit | undefined {
   if (!path.startsWith("/habits/")) return undefined;
@@ -40,134 +37,68 @@ function currentHabit(path: string, habits: Habit[]): Habit | undefined {
     return undefined;
   }
 }
-function currentView(path: string, habit: Habit | undefined): string {
+const views: Record<string, string> = {
+  "/calendar": "calendar",
+  "/settings": "settings",
+  "/archived": "archived",
+};
+function currentView(path: string, habit: Habit | undefined, phone: boolean): string {
   if (habit) return "detail";
-  const views: Record<string, string> = {
-    "/all": "all",
-    "/calendar": "calendar",
-    "/settings": "settings",
-    "/archived": "archived",
-  };
+  // The desktop home already holds the tracker, and its search is a dialog.
+  if (phone && (path === "/tracker" || path === "/search")) return path.slice(1);
   return views[path] ?? "home";
 }
 const titles: Record<string, string> = {
   detail: "Habit Details",
-  all: "All Habits",
+  tracker: "Tracker",
+  search: "Search",
   calendar: "Calendar",
   settings: "Settings",
   archived: "Archived Habits",
 };
 
-function OptionsDialog({
-  help,
-  options,
-  update,
-  close,
-}: {
-  help: boolean;
-  options: Preferences;
-  update: (patch: Partial<Preferences>) => void;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const modal = dialog.current;
-    modal?.showModal();
-    return () => modal?.close();
-  }, []);
+function Help({ close }: { close: () => void }) {
   return (
-    <dialog
-      ref={dialog}
-      className="card options-dialog"
-      aria-labelledby="options-title"
-      onCancel={close}
-    >
-      <div className="between">
-        <h2 id="options-title">{help ? "Habits Help" : "Customize Home"}</h2>
-        <button type="button" className="plain" onClick={close} aria-label="Close">
-          ×
-        </button>
+    <Dialog title="Habits Help" className="help-dialog" close={close}>
+      <div className="dialog-body">
+        <p>
+          Use New Habit to pick a schedule. Select today’s square or the check box to mark a habit
+          done, and select it again to undo. Weekly goals count separate days that reach the daily
+          target.
+        </p>
+        <p>To correct a past day, select its square. Future days stay locked.</p>
+        <p>
+          {import.meta.env.HABITS_SERVER
+            ? "Your habits are saved to your account. You can export a copy from Settings."
+            : "Habits are saved on this device. You can export a copy from Settings. Clearing browser or app data removes local habits."}
+        </p>
       </div>
-      {help ? (
-        <div className="stack">
-          <p>
-            Use New Habit to pick a schedule. Mark it done once for each completion. Weekly targets
-            count separate days that reach the daily goal.
-          </p>
-          <p>
-            To correct a past day, select its date in Calendar and use Add Completion or Undo Last.
-            Future days stay locked.
-          </p>
-          <p>
-            {import.meta.env.HABITS_SERVER
-              ? "Your habits are saved to your account. You can export a copy from Settings."
-              : "Habits are saved on this device. You can export a copy from Settings. Clearing browser or app data removes local habits."}
-          </p>
-        </div>
-      ) : (
-        <>
-          <label className="pair">
-            Progress Summary
-            <input
-              type="checkbox"
-              checked={options.showStats}
-              onChange={(event) => update({ showStats: event.target.checked })}
-            />
-          </label>
-          <label className="pair">
-            Activity Map
-            <input
-              type="checkbox"
-              checked={options.showActivity}
-              onChange={(event) => update({ showActivity: event.target.checked })}
-            />
-          </label>
-          <label className="pair">
-            History
-            <select
-              value={options.weeks}
-              disabled={!options.showActivity}
-              onChange={(event) => update({ weeks: event.target.value === "26" ? 26 : 53 })}
-            >
-              <option value="26">Last 26 Weeks</option>
-              <option value="53">Last 365 Days</option>
-            </select>
-          </label>
-        </>
-      )}
-      <button className="primary" type="button" onClick={close}>
-        Done
-      </button>
-    </dialog>
+    </Dialog>
   );
 }
 
-function Reminders({
-  active,
-  now,
-  today,
-  options,
-}: {
-  active: Habit[];
-  now: Date;
-  today: string;
-  options: Preferences;
-}) {
-  const [dismissed, setDismissed] = useState("");
-  const unfinished = active.filter((habit) => due(habit, today) && !done(habit, today));
-  const hour = now.getHours();
-  const time = now.toTimeString().slice(0, 5);
-  const messages = unfinished.filter((habit) => habit.reminder === time).map((habit) => habit.name);
-  if (unfinished.length && options.morning && hour === 7)
-    messages.push(`${quantity(unfinished.length, "Habit")} Due Today`);
-  if (unfinished.length && options.atRisk && hour === 20)
-    messages.push(`${quantity(unfinished.length, "Habit")} Still Open`);
-  if (options.review && weekday(today) === 0 && hour === 18)
+function reminders(active: Habit[], now: Date, today: string, options: Preferences) {
+  const { morning, atRisk: risk, review } = options;
+  const messages = active
+    .filter((habit) => habit.reminder && reached(habit.reminder, now))
+    .filter((habit) => due(habit, today) && !done(habit, today))
+    .map((habit) => habit.name);
+  const open = active.filter((habit) => isDue(habit, today) && !done(habit, today)).length;
+  if (open && morning.on && reached(morning.time, now))
+    messages.push(`${quantity(open, "Habit")} Due Today`);
+  const risky = active.filter((habit) => atRisk(habit, today)).length;
+  if (risky && risk.on && reached(risk.time, now))
+    messages.push(`${quantity(risky, "Streak")} At Risk Tonight`);
+  if (review.on && weekday(today) === review.day && reached(review.time, now))
     messages.push("Time For Your Weekly Review");
+  return messages;
+}
+function Reminders({ messages, today }: { messages: string[]; today: string }) {
+  const [dismissed, setDismissed] = useState("");
   const key = [today, ...messages].join("|");
   if (!messages.length || key === dismissed) return null;
   return (
-    <div role="status" className="between card reminder">
+    <div role="status" className="banner">
       <strong>{messages.join(" · ")}</strong>
       <button type="button" onClick={() => setDismissed(key)}>
         Dismiss
@@ -176,47 +107,46 @@ function Reminders({
   );
 }
 
-type Modal = "help" | "customize" | { habit: Habit | null; day: string } | null;
-
-function greeting(now: Date, name: string) {
-  const hour = now.getHours();
-  const salutation = hour < 12 ? "Good Morning" : hour < 18 ? "Good Afternoon" : "Good Evening";
-  const first = name.trim().split(/\s+/)[0];
-  return first ? `${salutation}, ${first}` : salutation;
-}
-
-function selectedDate(day: unknown, today: string) {
-  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today) return today;
-  const value = new Date(day);
-  return Number.isFinite(value.getTime()) && value.toISOString().startsWith(day) ? day : today;
-}
-
-function PhoneSearch({
-  query,
-  search,
-  focus,
-}: {
-  query: string;
-  search: (query: string) => void;
-  focus: boolean;
-}) {
-  const field = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    if (focus) field.current?.focus();
-  }, [focus]);
+function Archived({ habits, open }: { habits: Habit[]; open: (habit: Habit) => void }) {
   return (
-    <label className="search-box">
-      <Icon name="search" />
-      <input
-        ref={field}
-        aria-label="Search Habits"
-        placeholder="Search Habits"
-        type="search"
-        value={query}
-        onChange={(event) => search(event.target.value)}
-      />
-    </label>
+    <section aria-label="Archived Habits">
+      <header className="page-head compact">
+        <h1>Archived Habits</h1>
+        <span className="mono">{habits.length} Archived</span>
+      </header>
+      {habits.map((habit) => (
+        <button
+          type="button"
+          className="habit-name archived-row"
+          key={habit.id}
+          onClick={() => open(habit)}
+        >
+          <span>
+            <strong>{habit.name}</strong>
+            <small>{cadence(habit)}</small>
+          </span>
+          <span className="mono">{quantity(habit.completions.length, "Completion")}</span>
+        </button>
+      ))}
+      {!habits.length && <p className="empty">No Archived Habits</p>}
+    </section>
   );
+}
+
+type Modal =
+  | { kind: "help" | "search" }
+  | { kind: "day"; day: string; ids: string[] }
+  | { kind: "form"; habit: Habit | null; day: string; name: string };
+
+/** Navigation state can come from an older session, so read only what still fits. */
+function plannerSelection(state: unknown, today: string): Selection {
+  if (!state || typeof state !== "object") return {};
+  const { day, habit, year } = state as Record<string, unknown>;
+  return {
+    day: typeof day === "string" && day <= today ? day : undefined,
+    habit: typeof habit === "string" ? habit : undefined,
+    year: typeof year === "number" ? year : undefined,
+  };
 }
 
 function StorageError({ error, notify }: { error: string; notify: (message: string) => void }) {
@@ -247,26 +177,15 @@ export default function HomePage() {
   );
 }
 
-function Home({ account }: { account: Account }) {
-  const { habits, error, notice, setNotice, saving, retry, update } = useHabits(account);
-  const key = account ? `${preferenceKey}.${account.id}` : preferenceKey;
+const compact = "(max-width: 700px)";
+
+/** The clock, the phone layout and the stored preferences, kept current while the app is open. */
+function useDevice(key: string, notify: (message: string) => void) {
   const [options, setPreferences] = useState(() => preferences(key));
   const [now, setNow] = useState(() => new Date());
-  const [phone, setPhone] = useState(() => matchMedia("(max-width: 700px)").matches);
-  const [modal, setModal] = useState<Modal>(null);
-  const draft = typeof modal === "object" ? modal : null;
-  const [group, setGroup] = useState("All");
-  const [query, setQuery] = useState("");
-  const navigate = useNavigate();
-  const location = useLocation();
-  const path = location.pathname;
-  const current = currentHabit(path, habits);
-  const view = currentView(path, current);
-  const today = dateKey(localDay(now, options.dayEnd));
-  const active = useMemo(() => habits.filter((habit) => !habit.archived), [habits]);
-  const archived = view === "archived";
+  const [phone, setPhone] = useState(() => matchMedia(compact).matches);
   useEffect(() => {
-    const media = matchMedia("(max-width: 700px)");
+    const media = matchMedia(compact);
     function resize() {
       setPhone(media.matches);
     }
@@ -287,11 +206,38 @@ function Home({ account }: { account: Account }) {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [key]);
+  function setOptions(patch: Partial<Preferences>) {
+    const next = { ...options, ...patch };
+    setPreferences(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      notify("Preferences Could Only Be Applied For This Session.");
+    }
+  }
+  return { options, setOptions, now, setNow, phone };
+}
+
+function Home({ account }: { account: Account }) {
+  const { habits, error, notice, setNotice, saving, retry, update } = useHabits(account);
+  const key = account ? `${preferenceKey}.${account.id}` : preferenceKey;
+  const { options, setOptions, now, setNow, phone } = useDevice(key, setNotice);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const draft = modal?.kind === "form" ? modal : null;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const path = location.pathname;
+  const current = currentHabit(path, habits);
+  const view = currentView(path, current, phone);
+  const today = dateKey(localDay(now, options.dayEnd));
+  const active = useMemo(() => habits.filter((habit) => !habit.archived), [habits]);
+  const sunday = options.weekStart === "Sunday";
+  const name = account?.displayName ?? options.name;
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !modal && !phone) {
         event.preventDefault();
-        document.getElementById("side-search")?.focus();
+        setModal({ kind: "search" });
       }
     }
     window.addEventListener("keydown", shortcut);
@@ -301,33 +247,27 @@ function Home({ account }: { account: Account }) {
     if (path) window.scrollTo(0, 0);
     setModal(null);
   }, [path]);
-  function setOptions(patch: Partial<Preferences>) {
-    const next = { ...options, ...patch };
-    setPreferences(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      setNotice("Preferences Could Only Be Applied For This Session.");
-    }
+  function go(target: string) {
+    navigate(target, { state: { origin: path } });
   }
-  function go(target: string, filter = "All") {
-    setGroup(filter);
-    setQuery("");
-    navigate(target);
+  function back() {
+    if (phone && location.state?.origin) navigate(-1);
+    else go(current?.archived ? "/archived" : "/");
   }
-  const open = useCallback(
-    (habit: Habit) => {
-      navigate(`/habits/${encodeURIComponent(habit.id)}`, {
-        state: { origin: path.startsWith("/habits/") ? "/all" : path },
-      });
-    },
-    [navigate, path]
-  );
-  function editor(habit: Habit | null) {
+  function open(habit: Habit) {
+    setModal(null);
+    go(`/habits/${encodeURIComponent(habit.id)}`);
+  }
+  function editor(habit: Habit | null, typed = "") {
     const opened = new Date();
     setNow(opened);
     setNotice("");
-    setModal({ habit, day: dateKey(localDay(opened, options.dayEnd)) });
+    const day = dateKey(localDay(opened, options.dayEnd));
+    setModal({ kind: "form", habit, day, name: typed });
+  }
+  function correct(day: string, items: Habit[]) {
+    setNotice("");
+    setModal({ kind: "day", day, ids: items.map((habit) => habit.id) });
   }
   function currentDay(day: string) {
     const time = new Date();
@@ -355,180 +295,167 @@ function Home({ account }: { account: Account }) {
     const saved = await update(
       editing ? habits.map((item) => (item.id === habit.id ? habit : item)) : [...habits, habit]
     );
-    if (!saved) return;
-    setModal(null);
-    if (!editing) {
-      setQuery("");
-      setGroup("All");
-    }
+    if (saved) setModal(null);
   }
-  const change: Change = (habit, day, action) => {
+  const change: Change = (habit, next) => {
     if (!currentDay(today)) {
       setNotice("The Day Changed. Review Today And Retry Your Change.");
       return;
     }
-    const next = action === "add" ? record(habit, day, today) : undo(habit, day, today);
     if (next !== habit) void update(habits.map((item) => (item.id === habit.id ? next : item)));
   };
   async function archive(habit: Habit) {
-    if (
-      await update(
-        habits.map((item) =>
-          item.id === habit.id ? { ...habit, archived: !habit.archived } : item
-        )
-      )
-    )
-      go(habit.archived ? "/all" : "/archived");
-  }
-  const newHabit = (
-    <button
-      type="button"
-      className="primary new-habit"
-      aria-label="New Habit"
-      onClick={() => editor(null)}
-    >
-      <Icon name="plus" />
-      <span>New Habit</span>
-    </button>
-  );
-  const title = draft ? (draft.habit ? "Edit Habit" : "New Habit") : titles[view];
-  const help = () => setModal("help");
-  function directory() {
-    const items = archived ? habits.filter((habit) => habit.archived) : active;
-    return (
-      <div className="directory">
-        <header className="page-head">
-          <div>
-            <p>
-              {items.length} {archived ? "Archived" : "Active"}
-            </p>
-            <h1>{titles[view]}</h1>
-          </div>
-          {!archived && newHabit}
-        </header>
-        {phone && (
-          <PhoneSearch query={query} search={setQuery} focus={location.state?.search === true} />
-        )}
-        <AllHabits
-          habits={items}
-          today={today}
-          archived={archived}
-          group={group}
-          setGroup={setGroup}
-          query={query}
-          open={open}
-        />
-      </div>
-    );
-  }
-
-  function home() {
-    return (
-      <>
-        <header className="page-head">
-          <div>
-            <p>
-              {format(today, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-                year: phone ? undefined : "numeric",
-              })}
-            </p>
-            <h1>{phone ? "Today" : greeting(now, account?.displayName ?? options.name)}</h1>
-          </div>
-          {phone ? (
-            <button
-              type="button"
-              className="square"
-              aria-label="Search Habits"
-              onClick={() => {
-                setGroup("All");
-                setQuery("");
-                navigate("/all", { state: { search: true } });
-              }}
-            >
-              <Icon name="search" />
-            </button>
-          ) : (
-            <div className="actions">
-              <button type="button" onClick={() => setModal("customize")}>
-                Customize Home
-              </button>
-              {newHabit}
-            </div>
-          )}
-        </header>
-        <Dashboard
-          habits={active}
-          today={today}
-          open={open}
-          change={change}
-          options={options}
-          group={group}
-          setGroup={setGroup}
-          create={() => editor(null)}
-          calendar={(day) => navigate("/calendar", { state: { day } })}
-        />
-        {phone && <div className="floating">{newHabit}</div>}
-      </>
-    );
+    const next = { ...habit, archived: !habit.archived };
+    if (await update(habits.map((item) => (item.id === habit.id ? next : item))))
+      go(next.archived ? "/archived" : "/");
   }
 
   function content() {
-    if (view === "calendar")
-      return (
-        <Calendar
-          today={today}
-          selected={selectedDate(location.state?.day, today)}
-          setDate={(day) => navigate("/calendar", { replace: true, state: { day } })}
-          sunday={options.weekStart === "Sunday"}
-          habits={active}
-          open={open}
-          change={change}
-          phone={phone}
-        />
-      );
+    const home: HomeProps = {
+      habits: active,
+      today,
+      options,
+      open,
+      change,
+      correct,
+      create: () => editor(null),
+    };
     if (current)
       return (
         <Detail
           key={current.id}
           habit={current}
-          active={active}
           today={today}
+          sunday={sunday}
           phone={phone}
-          open={open}
           change={change}
+          correct={correct}
           edit={() => editor(current)}
           archive={() => archive(current)}
-          back={() => {
-            if (phone && location.state?.origin) navigate(-1);
-            else go(current.archived ? "/archived" : "/");
-          }}
-          all={() => go("/all")}
+          back={back}
+          fullYear={() => navigate("/calendar", { state: { habit: current.id } })}
         />
       );
-    if (view === "settings")
-      return (
-        <Settings
-          account={account}
-          habits={habits}
-          options={options}
-          setOptions={setOptions}
-          archived={() => go("/archived")}
-          help={help}
-        />
-      );
-    return view === "all" || archived ? directory() : home();
+    switch (view) {
+      case "calendar":
+        return (
+          <YearPlanner
+            habits={active}
+            today={today}
+            sunday={sunday}
+            phone={phone}
+            selection={plannerSelection(location.state, today)}
+            setSelection={(selection) =>
+              navigate("/calendar", { replace: true, state: { ...location.state, ...selection } })
+            }
+            correct={correct}
+          />
+        );
+      case "settings":
+        return (
+          <Settings
+            account={account}
+            habits={habits}
+            options={options}
+            setOptions={setOptions}
+            phone={phone}
+            section={location.state?.section}
+            archived={() => go("/archived")}
+          />
+        );
+      case "archived":
+        return <Archived habits={habits.filter((habit) => habit.archived)} open={open} />;
+      case "tracker":
+        return <PhoneTracker {...home} />;
+      case "search":
+        return (
+          <Search
+            habits={habits}
+            today={today}
+            open={open}
+            create={(typed) => editor(null, typed)}
+          />
+        );
+      default:
+        return phone ? (
+          <PhoneToday {...home} />
+        ) : (
+          <TrackerHome
+            {...home}
+            customize={() => navigate("/settings", { state: { section: "home" } })}
+          />
+        );
+    }
   }
+
+  function dialog() {
+    // Only the form shows messages of its own. Anything else would cover them.
+    const covered = error || (modal?.kind === "day" && notice);
+    if (!modal || (covered && modal.kind !== "form")) return null;
+    const close = () => setModal(null);
+    switch (modal.kind) {
+      case "help":
+        return <Help close={close} />;
+      case "search":
+        return (
+          <SearchDialog
+            habits={habits}
+            today={today}
+            open={open}
+            create={(typed) => editor(null, typed)}
+            close={close}
+          />
+        );
+      case "day":
+        return (
+          <DayDialog
+            day={modal.day}
+            habits={habits.filter((habit) => modal.ids.includes(habit.id))}
+            today={today}
+            open={open}
+            change={change}
+            close={close}
+          />
+        );
+      default:
+        return (
+          <HabitForm
+            today={modal.day}
+            editing={modal.habit}
+            name={modal.name}
+            create={submit}
+            notice={error || notice}
+            phone={phone}
+            sunday={sunday}
+            close={close}
+          />
+        );
+    }
+  }
+
+  const failure = account ? (
+    <div className="error-banner" role="alert">
+      <p>{error}</p>
+      <div className="actions">
+        <button type="button" onClick={retry}>
+          Try Again
+        </button>
+        <button type="button" onClick={account.signOut}>
+          Sign Out
+        </button>
+      </div>
+    </div>
+  ) : (
+    <StorageError error={error} notify={setNotice} />
+  );
+  const title = draft ? (draft.habit ? "Edit Habit" : "New Habit") : titles[view];
+  const nested = ["detail", "settings", "archived"].includes(view);
 
   return (
     <div
       className="app"
-      data-density={options.density}
       data-theme={options.theme}
-      data-accent={options.accent}
-      style={{ "--accent": colours[options.accent] } as CSSProperties}
+      style={{ "--accent": `light-dark(${colours[options.accent].join()})` } as CSSProperties}
       aria-busy={saving}
     >
       <PageTitle page={title} />
@@ -539,27 +466,21 @@ function Home({ account }: { account: Account }) {
       )}
       <fieldset className="save-guard" disabled={saving}>
         <legend className="sr-only">Habits Controls</legend>
-        <Navigation
+        <TopBar
           view={view}
+          title={nested ? (current?.name ?? titles[view]) : undefined}
           phone={phone}
-          active={active}
           account={account}
-          name={account?.displayName ?? options.name}
-          group={group}
-          query={query}
+          name={name}
           go={go}
-          help={help}
-          search={(value) => {
-            setQuery(value);
-            if (view !== "all" && !archived) {
-              setGroup("All");
-              navigate("/all");
-            }
-          }}
+          back={back}
+          create={() => editor(null)}
+          search={() => setModal({ kind: "search" })}
+          help={() => setModal({ kind: "help" })}
         />
-        <main className="content">
-          {notice && !modal && (
-            <div role="status" className="error-banner between">
+        <main className={`content ${view}-view`}>
+          {notice && !draft && (
+            <div role="status" className="error-banner">
               {notice}
               <button type="button" onClick={() => setNotice("")}>
                 Dismiss
@@ -567,45 +488,16 @@ function Home({ account }: { account: Account }) {
             </div>
           )}
           {error ? (
-            account ? (
-              <div className="error-banner" role="alert">
-                <p>{error}</p>
-                <div className="actions">
-                  <button type="button" onClick={retry}>
-                    Try Again
-                  </button>
-                  <button type="button" onClick={account.signOut}>
-                    Sign Out
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <StorageError error={error} notify={setNotice} />
-            )
+            failure
           ) : (
             <>
-              <Reminders active={active} now={now} today={today} options={options} />
+              <Reminders messages={reminders(active, now, today, options)} today={today} />
               {content()}
             </>
           )}
         </main>
-        {draft && (
-          <HabitForm
-            today={draft.day}
-            editing={draft.habit}
-            create={submit}
-            notice={error || notice}
-            close={() => setModal(null)}
-          />
-        )}
-        {(modal === "help" || modal === "customize") && (
-          <OptionsDialog
-            help={modal === "help"}
-            options={options}
-            update={setOptions}
-            close={() => setModal(null)}
-          />
-        )}
+        {phone && <TabBar view={view} go={go} />}
+        {dialog()}
       </fieldset>
     </div>
   );

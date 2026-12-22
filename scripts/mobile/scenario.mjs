@@ -6,10 +6,7 @@ function button(scope, name) {
 }
 
 async function home(page) {
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: /^(Home|Today)$/ })
-    .click();
+  await button(page.getByRole("navigation"), "Today").click();
   const due = page.getByRole("region", { name: "Due Today", exact: true });
   await due.waitFor();
   return due;
@@ -22,11 +19,10 @@ async function checkEmpty(page) {
     "Expected a fresh profile without active habits"
   );
 
-  const account = button(page, "Account Menu");
-  if (await account.isVisible()) await account.click();
+  await button(page, "Account Menu").click();
   await button(page, "Settings").click();
   const data = page.getByRole("region", { name: "Data And Export", exact: true });
-  await button(data, "View").click();
+  await button(data, "Open Archived").click();
   const archived = page.getByRole("region", { name: "Archived Habits", exact: true });
   await archived.waitFor();
   assert.ok(
@@ -36,49 +32,37 @@ async function checkEmpty(page) {
   return home(page);
 }
 
-async function checkDetails(page, due, { name, day }) {
-  await button(due, `Done, Undo ${name}`).waitFor();
-  await due
-    .getByRole("button")
-    .filter({ has: page.getByText(name, { exact: true }) })
-    .click();
-  await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
-
+/** The four figures of the open habit on a phone. */
+export async function checkStatistics(page, expected) {
   const stats = page.getByRole("region", { name: "Habit Statistics", exact: true });
-  const daysLeft = 7 - ((new Date(day).getUTCDay() + 6) % 7);
-  for (const [label, expected] of [
-    ["This Week", `1 Of ${daysLeft}`],
-    ["Current Streak", "1 Day"],
-    ["Best Streak", "1 Day"],
-    ["Total", "1"],
-  ]) {
-    const value = stats
+  for (const [label, value] of expected) {
+    const figure = stats
       .locator(".stat")
       .filter({ has: page.getByText(label, { exact: true }) })
       .locator("strong");
-    await value.waitFor();
-    assert.equal((await value.textContent()).replace(/\s+/g, " ").trim(), expected, label);
+    await figure.waitFor();
+    assert.equal(await figure.textContent(), value, label);
   }
+}
 
-  const activity = page.getByRole("group", { name: /^Activity By Day/ });
-  const completed = activity
-    .getByRole("button", { name: /, 1 Completion, 1 Of 1 Scheduled Done$/ })
-    .and(page.locator(`[data-date="${day}"]`));
-  await completed.click();
+async function checkDetails(page, due, { name, day }) {
+  await button(due, `Done, Undo ${name}`).waitFor();
+  await due.getByText(name, { exact: true }).click();
+  await page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+  await checkStatistics(page, [
+    ["Streak", "1"],
+    ["Best", "1"],
+    ["Total", "1"],
+    [day.slice(0, 4), "100%"],
+  ]);
+
+  const planner = page.getByRole("group", { name: `Last Three Months, ${name}`, exact: true });
+  await planner
+    .getByRole("button", { name: /, Done$/ })
+    .and(page.locator(`[data-date="${day}"]`))
+    .click();
   await button(page, `Undo Last For ${name}`).waitFor();
-
-  const totals = page.getByText("Completion Totals", { exact: true });
-  if (await totals.isVisible()) {
-    await page.getByText("100% Success", { exact: true }).waitFor();
-    await totals.click();
-    await page
-      .locator("details .pair")
-      .filter({ has: page.getByText("Week", { exact: true }) })
-      .getByText("1 Completion · 100%", { exact: true })
-      .waitFor();
-  } else {
-    await page.getByText("This Year · 1 Completion · 100% Success", { exact: true }).waitFor();
-  }
+  await button(page, "Close").click();
 }
 
 export async function recordHabit(page) {
@@ -87,10 +71,8 @@ export async function recordHabit(page) {
   await button(page, "New Habit").click();
   const form = page.getByRole("dialog", { name: "New Habit", exact: true });
   await form.getByLabel("Name", { exact: true }).fill(name);
-  await button(form, "Daily").click();
-  const options = button(form, "More Options");
-  if (await options.isVisible()) await options.click();
-  const day = await form.getByLabel("Starts", { exact: true }).inputValue();
+  await button(form, "Every Day").click();
+  const day = await form.getByLabel("Start Date", { exact: true }).inputValue();
   assert.match(day, /^\d{4}-\d{2}-\d{2}$/, "Expected the default start date");
   await button(form, "Create Habit").click();
   await form.waitFor({ state: "hidden" });

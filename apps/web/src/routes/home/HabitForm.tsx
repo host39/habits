@@ -1,29 +1,49 @@
 import {
+  dayState,
   type Group,
   type Habit,
-  nextDue,
   recurrence,
   type Schedule,
   secureId,
   shiftDay,
 } from "@web/habits/model";
-import { format, groups, linkedServer, weekdays } from "@web/routes/home/display";
-import { type FormEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Dialog } from "@web/routes/home/Dialog";
+import {
+  groups,
+  linkedServer,
+  monthDay,
+  quantity,
+  stateLabel,
+  weekdays,
+  weekStart,
+} from "@web/routes/home/display";
+import { Icon } from "@web/routes/home/Icon";
+import { DayLetter, Square } from "@web/routes/home/Square";
+import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import "@web/assets/styles/form.css";
 
 const choices = [
-  ["daily", "Daily"],
-  ["alternate", "Every Other Day"],
-  ["days", "Days Of Week"],
+  ["daily", "Every Day"],
+  ["days", "Selected Days"],
+  ["custom", "Every Few Days"],
   ["weekly", "Times Per Week"],
-  ["custom", "Custom"],
 ] as const;
 
-const compact = window.matchMedia("(max-width: 700px)");
-function watchLayout(render: () => void) {
-  compact.addEventListener("change", render);
-  return () => compact.removeEventListener("change", render);
-}
+type Draft = {
+  name: string;
+  group: Group;
+  reminder: string;
+  kind: (typeof choices)[number][0];
+  days: number[];
+  target: number;
+  perDay: number;
+  interval: number;
+  starts: string;
+};
+type Fields = {
+  draft: Draft;
+  change: (updates: Partial<Draft>) => void;
+};
 
 function revisions(habit: Habit | null, schedule: Schedule) {
   if (!habit) return [schedule];
@@ -40,100 +60,187 @@ function revisions(habit: Habit | null, schedule: Schedule) {
   return [...habit.schedules.filter((item) => item.starts < schedule.starts), schedule];
 }
 
-function dueLabel(habit: Habit, today: string) {
-  const day = nextDue(habit, today);
-  if (!day) return "—";
-  if (day !== today) return format(day);
-  return habit.schedules.at(-1)?.cadence === "weekly" ? "Any Day This Week" : "Today";
+function Stepper({
+  label,
+  value,
+  max,
+  change,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  change: (value: number) => void;
+}) {
+  return (
+    <fieldset className="stepper">
+      <legend>{label}</legend>
+      <div>
+        <button
+          type="button"
+          className="square-button"
+          aria-label={`Decrease ${label}`}
+          disabled={value <= 1}
+          onClick={() => change(value - 1)}
+        >
+          <Icon name="minus" />
+        </button>
+        <output aria-label={label}>{value}</output>
+        <button
+          type="button"
+          className="square-button"
+          aria-label={`Increase ${label}`}
+          disabled={value >= max}
+          onClick={() => change(value + 1)}
+        >
+          <Icon name="plus" />
+        </button>
+      </div>
+    </fieldset>
+  );
 }
 
-type Draft = Required<Omit<Schedule, "rule">> & {
-  name: string;
-  group: Group;
-  reminder: string;
-};
-type Fields = {
-  draft: Draft;
-  change: (updates: Partial<Draft>) => void;
-};
-
-function Frequency({ draft: { cadence, days, target, interval }, change }: Fields) {
+function ScheduleFields({ draft: { kind, days, target, interval }, change }: Fields) {
   function toggle(day: number) {
     change({ days: days.includes(day) ? days.filter((item) => item !== day) : [...days, day] });
   }
   return (
-    <fieldset className="habit-frequency">
-      <legend>How Often</legend>
-      <div className="habit-choices">
-        {choices.map(([value, label]) => (
-          <button
-            type="button"
-            key={value}
-            aria-pressed={cadence === value}
-            onClick={() => change({ cadence: value })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {cadence === "days" && (
-        <div className="habit-choices habit-weekdays">
-          {weekdays.map((label, index) => {
-            const day = (index + 1) % 7;
-            return (
-              <button
-                type="button"
-                key={label}
-                aria-pressed={days.includes(day)}
-                onClick={() => toggle(day)}
-              >
-                {label}
-              </button>
-            );
-          })}
+    <>
+      <fieldset>
+        <legend>Schedule</legend>
+        <div className="segments schedule-kinds">
+          {choices.map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={kind === value}
+              onClick={() => change({ kind: value })}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+      </fieldset>
+      {kind === "days" && (
+        <fieldset>
+          <legend>Days Of Week</legend>
+          <div className="segments schedule-days">
+            {weekdays.map((label, index) => {
+              const day = (index + 1) % 7;
+              return (
+                <button
+                  type="button"
+                  key={label}
+                  aria-label={label}
+                  aria-pressed={days.includes(day)}
+                  onClick={() => toggle(day)}
+                >
+                  {label[0]}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
       )}
-      {cadence === "weekly" && (
-        <div className="habit-target">
-          <button
-            type="button"
-            aria-label="Decrease Weekly Target"
-            disabled={target === 1}
-            onClick={() => change({ target: target - 1 })}
-          >
-            −
-          </button>
-          <output aria-label="Weekly Target">{target}</output>
-          <button
-            type="button"
-            aria-label="Increase Weekly Target"
-            disabled={target === 7}
-            onClick={() => change({ target: target + 1 })}
-          >
-            +
-          </button>
-          <span>
-            {target === 1 ? "Time" : "Times"} Each Week
-            <span className="habit-wide">, Any Days</span>
-          </span>
-        </div>
-      )}
-      {cadence === "custom" && (
-        <label className="habit-target">
-          Every
+      {kind === "custom" && (
+        <label className="interval">
+          Interval In Days
           <input
-            aria-label="Interval In Days"
             type="number"
+            inputMode="numeric"
             required
             min={1}
             max={365}
             value={interval || ""}
             onChange={(event) => change({ interval: Number(event.target.value) })}
           />
-          {interval === 1 ? "Day" : "Days"}
         </label>
       )}
-    </fieldset>
+      {kind === "weekly" && (
+        <Stepper
+          label="Weekly Target"
+          value={target}
+          max={7}
+          change={(value) => change({ target: value })}
+        />
+      )}
+    </>
+  );
+}
+
+function Reminder({ draft: { reminder }, change }: Fields) {
+  return (
+    <div className="reminder-field">
+      <label>
+        Reminder
+        <input
+          type="time"
+          value={reminder}
+          onChange={(event) => change({ reminder: event.target.value })}
+        />
+      </label>
+      {reminder && (
+        <button type="button" aria-label="Clear Reminder" onClick={() => change({ reminder: "" })}>
+          <Icon name="close" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Preview({
+  habit,
+  today,
+  phone,
+  sunday,
+  error,
+}: {
+  habit: Habit;
+  today: string;
+  phone: boolean;
+  sunday: boolean;
+  error: string;
+}) {
+  const start = weekStart(today, sunday);
+  const days = Array.from({ length: phone ? 7 : 14 }, (_, index) => {
+    const day = shiftDay(start, index);
+    const state = day < today ? "blank" : dayState(habit, day, today);
+    const open = state === "blank" && day >= today && day >= habit.schedules[0].starts;
+    return { day, state: open ? ("off" as const) : state };
+  });
+  const goal = habit.schedules.at(-1);
+  const total = days.filter(({ state }) => !["blank", "off"].includes(state)).length;
+  const note =
+    goal?.cadence === "weekly"
+      ? `Any ${quantity(goal.target, "Day")} A Week`
+      : quantity(total, "Scheduled Day");
+  if (error)
+    return (
+      <div role="alert" className="error-banner">
+        {error}
+      </div>
+    );
+  return (
+    <section className="preview" aria-label={phone ? "This Week" : "Next Two Weeks"}>
+      <div>
+        <span>{phone ? "This Week" : "Next Two Weeks"}</span>
+        <span className="mono" aria-live="polite">
+          {note}
+        </span>
+      </div>
+      <div className="preview-days">
+        {days.map(({ day, state }) => (
+          <div key={day}>
+            <DayLetter day={day} />
+            <Square
+              day={day}
+              shade={state}
+              label={`${monthDay(day)}, ${stateLabel(habit, day, state)}`}
+            />
+            <small className="mono">{Number(day.slice(8))}</small>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -142,52 +249,56 @@ type Props = {
   create: (habit: Habit) => void;
   today: string;
   editing: Habit | null;
+  /** A name typed before the form opened. */
+  name: string;
   notice: string;
+  phone: boolean;
+  sunday: boolean;
 };
 
-function newDraft({ editing, today }: Props): Draft {
+function newDraft({ editing, name, today }: Props): Draft {
   const initial = editing?.schedules.at(-1);
+  const kind = initial?.cadence ?? "daily";
   return {
-    name: editing?.name ?? "",
+    name: editing?.name ?? name,
     group: editing?.group ?? "Health",
     reminder: editing?.reminder ?? "",
-    cadence: initial?.cadence ?? "daily",
-    days: initial?.days ?? [1, 2, 3, 4, 5],
+    kind: kind === "alternate" ? "custom" : kind,
+    days: initial?.days.length ? initial.days : [1, 2, 3, 4, 5],
     target: initial?.target ?? 3,
     perDay: initial?.perDay ?? 1,
-    interval: initial?.interval ?? 3,
+    interval: kind === "alternate" ? 2 : (initial?.interval ?? 3),
     starts: editing?.schedules[0].starts ?? today,
   };
 }
 
-function preview(draft: Draft, editing: Habit | null, today: string): Habit {
-  const { cadence, perDay, interval, days, target, starts } = draft;
-  const schedule: Schedule = {
+function build(draft: Draft, editing: Habit | null, today: string): Habit {
+  const { kind, perDay, interval, days, target, starts } = draft;
+  const cadence = kind === "custom" && interval === 2 ? "alternate" : kind;
+  const schedule: Omit<Schedule, "rule"> = {
     starts: editing && starts < today ? today : starts,
     cadence,
     days,
     target,
     perDay,
     ...(cadence === "custom" && { interval }),
-    rule: recurrence(draft),
   };
   return {
     id: editing?.id ?? "",
     name: draft.name.trim(),
     group: draft.group,
     reminder: draft.reminder || undefined,
-    schedules: revisions(editing, schedule),
+    schedules: revisions(editing, { ...schedule, rule: recurrence(schedule) }),
     completions: editing?.completions ?? [],
     archived: editing?.archived ?? false,
   };
 }
 
 function scheduleError(draft: Draft, editing: Habit | null, today: string) {
-  const { cadence, days, interval, perDay, starts } = draft;
-  if (cadence === "days" && !days.length) return "Choose At Least One Day";
-  if (cadence === "custom" && (!Number.isInteger(interval) || interval < 1 || interval > 365))
-    return "Enter An Interval Of 1–365 Days";
-  if (!Number.isInteger(perDay) || perDay < 1 || perDay > 20) return "Enter 1–20 Times Per Day";
+  const { kind, days, interval, starts } = draft;
+  if (kind === "days" && !days.length) return "Choose At Least One Day";
+  if (kind === "custom" && (!Number.isInteger(interval) || interval < 1 || interval > 365))
+    return "Enter An Interval Of 1 To 365 Days";
   if (
     !editing &&
     (starts.length !== 10 || starts < shiftDay(today, -3650) || starts > shiftDay(today, 365))
@@ -196,142 +307,31 @@ function scheduleError(draft: Draft, editing: Habit | null, today: string) {
   return "";
 }
 
-function Reminder({ draft: { reminder }, change }: Fields) {
-  return (
-    <div className="habit-reminder">
-      <label>
-        Reminder
-        <input
-          aria-describedby={reminder ? "habit-reminder-note" : undefined}
-          type="time"
-          value={reminder}
-          onChange={(event) => change({ reminder: event.target.value })}
-        />
-      </label>
-      {reminder && (
-        <button type="button" aria-label="Clear Reminder" onClick={() => change({ reminder: "" })}>
-          ×
-        </button>
-      )}
-    </div>
-  );
-}
-
-function ScheduleFields({
-  draft,
-  change,
-  mobile,
-  expanded,
-  editing,
-  taskies,
-  today,
-}: Fields & {
-  mobile: boolean;
-  expanded: boolean;
-  editing: boolean;
-  taskies: string | null;
-  today: string;
-}) {
-  const dailyGoal = (
-    <label>
-      Times Per Day
-      <input
-        type="number"
-        min={1}
-        max={20}
-        required
-        value={draft.perDay || ""}
-        onChange={(event) => change({ perDay: Number(event.target.value) })}
-      />
-    </label>
-  );
-  return (
-    <>
-      {!mobile && dailyGoal}
-      <Reminder draft={draft} change={change} />
-      {expanded && (
-        <>
-          {mobile && dailyGoal}
-          <label>
-            Starts
-            <input
-              type="date"
-              disabled={editing}
-              required
-              min={shiftDay(today, -3650)}
-              max={shiftDay(today, 365)}
-              value={draft.starts}
-              onChange={(event) => change({ starts: event.target.value })}
-            />
-          </label>
-          {editing && (
-            <p>
-              Schedule Changes Apply {draft.starts > today ? "On The Start Date" : "Today"}. Earlier
-              History Stays The Same.
-            </p>
-          )}
-        </>
-      )}
-      {draft.reminder && <p id="habit-reminder-note">Reminders Appear While Habits Is Open</p>}
-      {expanded && (
-        <label className="habit-taskies">
-          Link To A Taskies Task
-          <select disabled>
-            <option>{taskies ? `Linked On ${taskies}` : "Taskies Not Connected"}</option>
-          </select>
-        </label>
-      )}
-    </>
-  );
-}
-
-function Rule({
-  error,
-  habit,
-  today,
-  mobile,
-}: {
-  error: string;
-  habit: Habit;
-  today: string;
-  mobile: boolean;
-}) {
-  if (error) return <div role="alert">{error}</div>;
-  const schedule = habit.schedules.at(-1);
-  return (
-    <div aria-live="polite">
-      Rule{" "}
-      <code>
-        {schedule?.rule}
-        {schedule?.cadence === "weekly" && `, Target ${schedule.target}`}
-      </code>
-      {!mobile && (
-        <span>
-          Next Due <strong>{dueLabel(habit, today)}</strong>
-        </span>
-      )}
-    </div>
-  );
+function Notes({ draft, editing, today }: { draft: Draft; editing: Habit | null; today: string }) {
+  const server = linkedServer(editing, "taskies");
+  const notes: ReactNode[] = [];
+  if (editing)
+    notes.push(
+      `Schedule changes apply ${draft.starts > today ? "on the start date" : "today"}. Earlier history stays the same.`
+    );
+  if (draft.reminder) notes.push("Reminders appear while Habits is open.");
+  if (server) notes.push(`Shown in Taskies on ${server}.`);
+  return !!notes.length && <p className="notes">{notes.join(" ")}</p>;
 }
 
 export default function HabitForm(props: Props) {
-  const { close, create, today, editing, notice } = props;
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { close, create, today, editing, notice, phone, sunday } = props;
   const nameField = useRef<HTMLInputElement>(null);
-  const mobile = useSyncExternalStore(watchLayout, () => compact.matches);
-  const [expanded, setExpanded] = useState(false);
   const [id] = useState(() => editing?.id ?? secureId());
   const [draft, setDraft] = useState(() => newDraft(props));
   const change = (updates: Partial<Draft>) => setDraft({ ...draft, ...updates });
-  const habit = preview(draft, editing, today);
   const error = scheduleError(draft, editing, today);
+  const habit = build(draft, editing, today);
   const ready = !!habit.name && !error;
 
   useLayoutEffect(() => {
-    const modal = dialog.current;
-    modal?.showModal();
-    if (!compact.matches) nameField.current?.focus();
-    return () => modal?.close();
+    // Focusing the field on a phone would cover the sheet with the keyboard.
+    if (!matchMedia("(max-width: 700px)").matches) nameField.current?.focus();
   }, []);
 
   function submit(event: FormEvent) {
@@ -339,83 +339,72 @@ export default function HabitForm(props: Props) {
     if (ready) create({ ...habit, id });
   }
 
-  const groupField = (
-    <label>
-      Group
-      <select
-        value={draft.group}
-        onChange={(event) => change({ group: event.target.value as Group })}
-      >
-        {groups.map((item) => (
-          <option key={item}>{item}</option>
-        ))}
-      </select>
-    </label>
-  );
-
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="habit-title"
-      className="habit-dialog"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+    <Dialog
+      title={editing ? "Edit Habit" : "New Habit"}
+      className="habit-dialog sheet-dialog"
+      close={close}
+      dismissable={false}
     >
       <form onSubmit={submit}>
-        <header>
-          <h2 id="habit-title">{editing ? "Edit Habit" : "New Habit"}</h2>
-          <button type="button" aria-label={mobile ? "Cancel" : "Close"} onClick={close}>
-            {mobile ? "Cancel" : "×"}
-          </button>
-        </header>
         <div className="habit-fields">
           {notice && (
             <div role="alert" className="error-banner">
               {notice}
             </div>
           )}
-          <label className="habit-name-field">
-            Name
-            <input
-              ref={nameField}
-              required
-              maxLength={120}
-              placeholder="e.g. Exercise"
-              value={draft.name}
-              onChange={(event) => change({ name: event.target.value })}
-            />
-          </label>
-          {!mobile && groupField}
-          <div className="habit-pattern">
-            <Frequency draft={draft} change={change} />
-            <div className="habit-rule">
-              <Rule error={error} habit={habit} today={today} mobile={mobile} />
-              {mobile && (
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => setExpanded(!expanded)}
-                >
-                  {expanded ? "Less" : "More Options"}
-                </button>
-              )}
-            </div>
+          <div className="name-row">
+            <label>
+              Name
+              <input
+                ref={nameField}
+                name="habit"
+                required
+                autoComplete="off"
+                maxLength={120}
+                value={draft.name}
+                onChange={(event) => change({ name: event.target.value })}
+              />
+            </label>
+            <label>
+              Group
+              <select
+                value={draft.group}
+                onChange={(event) => change({ group: event.target.value as Group })}
+              >
+                {groups.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
           </div>
-          {mobile && groupField}
-          <ScheduleFields
-            draft={draft}
-            change={change}
-            mobile={mobile}
-            expanded={!mobile || expanded}
-            editing={!!editing}
-            taskies={linkedServer(editing, "taskies")}
-            today={today}
-          />
+          <ScheduleFields draft={draft} change={change} />
+          <div className="target-row">
+            <Stepper
+              label="Per Day Target"
+              value={draft.perDay}
+              max={20}
+              change={(perDay) => change({ perDay })}
+            />
+            <label>
+              Start Date
+              <input
+                type="date"
+                disabled={!!editing}
+                required
+                min={shiftDay(today, -3650)}
+                max={shiftDay(today, 365)}
+                value={draft.starts}
+                onChange={(event) => change({ starts: event.target.value })}
+              />
+            </label>
+            <Reminder draft={draft} change={change} />
+          </div>
+          <Preview habit={habit} today={today} phone={phone} sunday={sunday} error={error} />
+          <Notes draft={draft} editing={editing} today={today} />
         </div>
         <footer>
-          {!mobile && (
+          {!phone && (
             <button type="button" onClick={close}>
               Cancel
             </button>
@@ -425,6 +414,6 @@ export default function HabitForm(props: Props) {
           </button>
         </footer>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
