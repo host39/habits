@@ -1,33 +1,33 @@
-import loadingIllustration from "@web/assets/images/loading.svg";
-import { CenteredPage } from "@web/components/Layout/CenteredPage";
-import type { FC } from "react";
 import "@web/components/Suspense/loading.css";
 
-export const DefaultLoading: FC = () => {
+/** One string per habit; `x` is a day it was done. */
+const WEEK = ["xxx.xxx", "x.xx.xx", ".xx.x.x", "xxxxxx."];
+const DAYS = WEEK.flatMap((days, row) =>
+  [...days].map((day, column) => ({ key: `${row}-${column}`, row, column, done: day === "x" }))
+);
+
+/** Days on the tracker fill in, one after the other. */
+export function DefaultLoading({ label = "Opening Habits" }: { label?: string }) {
   return (
-    <CenteredPage innerClassName="flex flex-col items-center">
-      <img
-        src={loadingIllustration}
-        alt="Illustration of the application loading"
-        className="mx-auto mb-6 h-96 w-auto"
-      />
-      <div className="flex items-center gap-2 text-sm font-medium uppercase tracking-[0.2em] text-slate-400">
-        <span className="flex items-center gap-1">
-          <span>Loading</span>
-          <span
-            className="block h-2 w-2 rounded-full bg-blue-500 animate-dotFlash"
-            style={{ animationDelay: "0s" }}
-          />
-          <span
-            className="block h-2 w-2 rounded-full bg-blue-500 animate-dotFlash"
-            style={{ animationDelay: "0.2s" }}
-          />
-          <span
-            className="block h-2 w-2 rounded-full bg-blue-500 animate-dotFlash"
-            style={{ animationDelay: "0.4s" }}
-          />
-        </span>
-      </div>
-    </CenteredPage>
+    <div role="status" className="app app-loading" data-theme="Match System">
+      <svg aria-hidden="true" className="app-loading-art" viewBox="0 0 120 80">
+        {DAYS.map(({ key, row, column, done }) => {
+          const place = { x: 6 + column * 16, y: 10 + row * 16, width: 12, height: 12, rx: 3 };
+          return (
+            <g key={key}>
+              <rect className="art-line" {...place} />
+              {done && (
+                <rect
+                  className="art-accent art-on"
+                  {...place}
+                  style={{ animationDelay: `${column * 0.2 + row * 0.06}s` }}
+                />
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      {label}
+    </div>
   );
-};
+}

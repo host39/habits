@@ -83,7 +83,7 @@ async function checkRecovery(page, address) {
     history.replaceState({ usr: { day: "!" }, key: "broken", idx: 0 }, "", "/calendar");
   });
   await page.reload();
-  await button(page, "Go home").click({ timeout: 5000 });
+  await button(page, "Go Home").click({ timeout: 5000 });
   await page.getByRole("region", { name: "Due Today", exact: true }).waitFor();
   assert.equal(page.url(), address);
 }
