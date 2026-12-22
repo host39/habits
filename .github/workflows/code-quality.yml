@@ -16,12 +16,42 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: CI scope
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+      web: ${{ steps.scope.outputs.web }}
+      markdown: ${{ steps.scope.outputs.markdown }}
+      image: ${{ steps.scope.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select checks
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bash scripts/test-ci-scope.sh
+          bash scripts/ci-scope.sh "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
+
   # Cheap checks on the smallest runner (1 vCPU, no Docker, no Rust), so they fail fast.
   lint:
     name: Lint and web
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true' || needs.scope.outputs.markdown == 'true') }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,32 +61,46 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+        run: |
+          if [ "$WEB" = true ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm --filter habits install --frozen-lockfile
+          fi
 
       - name: Run Biome
+        if: needs.scope.outputs.web == 'true'
         run: pnpm biome ci .
 
       - name: Run markdownlint
+        if: needs.scope.outputs.markdown == 'true'
         run: pnpm check:markdown
 
       - name: Type check
+        if: needs.scope.outputs.web == 'true'
         run: pnpm type-check
 
       - name: Test the Habits frontend
+        if: needs.scope.outputs.web == 'true'
         run: pnpm test
 
       - name: Build web
+        if: needs.scope.outputs.web == 'true'
         run: pnpm --filter @habits/web build
 
   # Everything that needs Rust or Postgres.
   rust:
     name: Rust and Postgres
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -76,6 +120,10 @@ jobs:
           --health-interval 2s
           --health-retries 10
     steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,14 +141,14 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Validate lockfiles
         run: |
-          pnpm install --frozen-lockfile
+          pnpm --filter habits install --frozen-lockfile
           cargo fetch --locked
 
       - name: Prepare API env for CI
@@ -113,22 +161,21 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-
-      - name: Run Clippy without the docs feature, as the image is built
-        run: cargo clippy -p habits-api --all-targets --no-default-features --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          cargo clippy -p habits-api --all-targets --no-default-features --locked -- -D warnings
 
       - name: Check Rust import paths
         run: bash scripts/lint-rust-imports.sh
 
       - name: Enforce dependency boundaries
-        run: make boundaries
+        run: pnpm boundaries
 
       - name: Run unit tests
         run: cargo test --workspace --all-features --locked
 
       - name: Run database tests
-        run: make test-db
+        run: bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored
 
       - name: Check contract bindings are current
         run: |
@@ -140,13 +187,21 @@ jobs:
         run: cargo build --release --locked -p habits-api -p habits-database
 
       - name: Run Bruno smoke tests
-        run: make test-bruno
+        env:
+          BRUNO_API_EXECUTABLE: target/release/server
+        run: bash scripts/test-bruno.sh
 
   hosted:
     name: Hosted sign-in and persistence
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.rust == 'true' || needs.scope.outputs.web == 'true' || needs.scope.outputs.image == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,7 +211,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
