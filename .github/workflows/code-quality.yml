@@ -220,7 +220,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the self-hosted image
-        run: docker build -t habits:local .
+        run: docker build -f apps/api/Dockerfile -t habits:local .
 
       - name: Test a fresh installation in Chrome
         timeout-minutes: 5
@@ -230,6 +230,6 @@ jobs:
           export AUTH_ENCRYPTION_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
           export AUTH_SETUP_TOKEN="$(openssl rand -hex 32)"
           export AUTH_OPAQUE_SETUP="$(docker run --rm --log-driver=none habits:local opaque-setup)"
-          docker compose -f compose.example.yml up -d --wait
+          docker compose -f deploy/compose.yml up -d --wait
           curl --retry 30 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/health/ready
           HABITS_TEST_SETUP="$AUTH_SETUP_TOKEN" node scripts/test-hosted.mjs

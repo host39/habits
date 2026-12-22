@@ -22,7 +22,7 @@ One version covers the whole repository. Change all of these together, in one co
 | `CHANGELOG.md` | Rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a fresh empty `## [Unreleased]` above it; update the compare links at the bottom if the file has them |
 | `packages/native/Cargo.toml`, `packages/native/Cargo.lock` | The Tauri workspace version, which `apps/dap`, `apps/apk`, and `apps/ios` inherit; refresh the lock with `make native-check` |
 | `apps/dap/tauri.conf.json`, `apps/apk/tauri.conf.json`, `apps/ios/tauri.conf.json` | `"version"`, when the file sets one |
-| `README.md`, `docs/`, `compose.example.yml` | Any place that names the current version, such as an example image tag |
+| `README.md`, `docs/`, `deploy/compose.yml` | Any place that names the current version, such as an example image tag |
 
 Do not change versions inside released changelog entries, migrations, or examples that only illustrate a procedure.
 

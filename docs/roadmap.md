@@ -33,7 +33,7 @@ The browser checks also cover the historical best streak after a missed day, key
 | --- | --- | --- | --- | --- | --- | --- |
 | F7.a | Sign in and revoke | Astra | Protect accounts | F6 | Provider and browser tests | `packages/middleware`, `apps/web/src/auth` |
 | F7.b | Save and synchronize | Astra | Preserve ownership and history | F7.a | PostgreSQL router and contract tests | `packages`, `apps/api` |
-| F7.c | Start a fresh installation | Astra and Sol | Verify deployment | F7.b | Compose, readiness and Chrome | `Dockerfile`, `compose.example.yml`, `scripts/test-hosted.mjs` |
+| F7.c | Start a fresh installation | Astra and Sol | Verify deployment | F7.b | Compose, readiness and Chrome | `apps/api/Dockerfile`, `deploy/compose.yml`, `scripts/test-hosted.mjs` |
 | F7.d | Verify access and input limits | Astra and Sol | Protect hosted data | F7.b | Two-account tests and dependency review | `apps/api/tests`, `packages/middleware` |
 | F7.e.1 | Check the Habits side | Astra and Sol | Give client developers a tested API baseline | F7.b and F7.c | Contract tests, PostgreSQL and Chrome | `packages/contracts`, `apps/api`, `scripts/test-hosted.mjs` |
 | F7.e.2 | Gate linked writes | Astra and Sol | Preserve undo across retries | F7.e.1 and Taskies #148 | PostgreSQL, API-only and browser tests | `apps/api`, `packages`, `apps/web/src/habits` |

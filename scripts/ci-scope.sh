@@ -18,7 +18,7 @@ classify() (
   while IFS= read -r -d '' path; do
     case "$path" in
       *.md) markdown=true ;;
-      Dockerfile|.dockerignore|compose.example.yml|apps/api/src/bin/*|packages/database/migrations/*|\
+      apps/api/Dockerfile|.dockerignore|deploy/compose.yml|apps/api/src/bin/*|packages/database/migrations/*|\
       Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*|apps/api/Cargo.toml|packages/*/Cargo.toml)
         rust=true image=true
         [[ "$path" != packages/contracts/* ]] || web=true ;;

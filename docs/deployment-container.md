@@ -1,13 +1,13 @@
 # Self-Hosting With Docker Compose
 
-The [Dockerfile](../Dockerfile) packages the web app and API in one image. The [example Compose file](../compose.example.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits with `AUTO_MIGRATE=false`, so the server only checks the schema. A server started without that setting applies pending migrations itself before listening. You need Docker with Compose v2.
+The [Dockerfile](../apps/api/Dockerfile) packages the web app and API in one image. The [example Compose file](../deploy/compose.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits with `AUTO_MIGRATE=false`, so the server only checks the schema. A server started without that setting applies pending migrations itself before listening. You need Docker with Compose v2.
 
 ## Install
 
 From the repository root, build the image and create a private environment file:
 
 ```bash
-docker build -t habits:local .
+docker build -f apps/api/Dockerfile -t habits:local .
 umask 077
 touch ../habits-hosted.env
 chmod 600 ../habits-hosted.env
@@ -29,7 +29,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database.
 
 ```bash
-docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait
 curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
@@ -46,7 +46,7 @@ With the default registration policy, first setup ends when an administrator exi
 ## Upgrade
 
 1. Read the target version's release notes and make a backup. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
-2. Tag the running image for rollback with `docker image tag habits:local habits:rollback`, then build the target checkout with `docker build -t habits:local .`. Keep the matching backup with the rollback image.
+2. Tag the running image for rollback with `docker image tag habits:local habits:rollback`, then build the target checkout with `docker build -f apps/api/Dockerfile -t habits:local .`. Keep the matching backup with the rollback image.
 3. Stop `app` with Compose, then repeat the install command to apply migrations and restart Habits. Preserve the environment file and database volume.
 4. Check `/health/ready`, then sign in and verify that an existing habit and its completion history are present. If a schema change prevents rollback to the old image, restore the matching backup into a fresh database.
 
@@ -56,17 +56,17 @@ Back up the whole Habits database, including the `auth` schema. Store the dump a
 
 ```bash
 umask 077
-docker compose --env-file ../habits-hosted.env -f compose.example.yml exec -T postgres \
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
   pg_dump -U postgres -d habits -Fc > habits.dump
 ```
 
 Restore into a fresh volume, such as on a recovery host, using the matching image, Compose file and secrets. Start PostgreSQL alone so it creates the database and role before the restore. Start Habits after the restore command succeeds.
 
 ```bash
-docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait postgres
-docker compose --env-file ../habits-hosted.env -f compose.example.yml exec -T postgres \
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait postgres
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
   pg_restore -U postgres -d habits --exit-on-error --single-transaction < habits.dump
-docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wait
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait
 ```
 
 Check readiness, sign in with an existing account and check the restored completion history. See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.
