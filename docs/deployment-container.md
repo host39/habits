@@ -33,7 +33,7 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wai
 curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
-For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
+For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. On `SIGTERM` it stops accepting connections, gives open requests 8 seconds to finish, drops the rest and exits. Docker kills a container after 10 seconds. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
 
 ## First Administrator
 
