@@ -11,6 +11,8 @@ Habits runs locally or with a hosted account. The Rust (axum) API serves RSAuth,
 | Area | Local guidance |
 | --- | --- |
 | Layers and dependencies | [Architecture](.claude/skills/architecture/SKILL.md), [ADR-001](docs/adr/001-domain-driven-design.md) and [boundary checks](boundaries.config.mjs) |
+| Habit rules | `packages/domain`, used by the server and as WebAssembly by the web app. Run `make wasm` after a change |
+| Encryption | [ADR-006](docs/adr/006-end-to-end-encryption.md) and the shared vault in RSAuth |
 | Domain features | [Add a domain](.claude/skills/add-domain/SKILL.md) in `packages/core`, implement ports in `packages/database` and wire services in `apps/api` |
 | HTTP and shared types | [API response patterns](.claude/skills/api-response-patterns/SKILL.md), [contract generation](docs/adr/004-contracts-and-type-sharing.md) and [Bruno tests](.claude/skills/bruno-tests/SKILL.md) |
 | Authentication | [RSAuth integration](.claude/rules/rsauth.md) in `packages/middleware` |
@@ -30,7 +32,7 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | --- | --- |
 | Markdown, rules or skills | `pnpm check:markdown` and `pnpm exec markdownlint ".claude/**/*.md"` for hidden instructions. Verify changed links and examples. |
 | Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace`, `pnpm boundaries` |
-| Web | `pnpm check:all`, `pnpm type-check`, `pnpm test`, `pnpm --filter @habits/web build` |
+| Web | `make wasm`, `pnpm check:all`, `pnpm type-check`, `pnpm test`, `pnpm --filter @habits/web build` |
 | Contracts | `make contracts` regenerates `packages/contracts/ts/generated/`. Review new files, update the Zod validators and check API and web consumers. |
 | Database or API behavior | `bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored` runs PostgreSQL tests. `bash scripts/test-bruno.sh` runs API tests and can start the server. Verify that both use isolated fixtures first. |
 | Desktop and mobile apps | `make native-check` (needs WebKitGTK); `scripts/mobile` holds the browser, emulator and simulator tests that `native.yml` runs |
@@ -47,7 +49,9 @@ After a Biome upgrade, run `pnpm biome migrate --write` if fields are deprecated
 
 ## Repository Rules
 
-- Domain logic lives in `habits-core`; sqlx adapters in `habits-database`. No domain logic in repositories or handlers.
+- Server services live in `habits-core`; sqlx adapters in `habits-database`. No domain logic in repositories or handlers.
+- Habit rules (validation, schedules, streaks, statistics) live in `habits-domain` and nowhere else. It does no IO and takes the day as an argument. The web app calls it through `@habits/wasm` and never repeats a rule in TypeScript.
+- An encrypted account sends and stores only sealed records. Every new content field goes inside the envelope, and every new server feature that reads records answers `ENCRYPTION_REQUIRED` for such an account.
 - `habits-core` must not depend on `axum`, `sqlx`, `utoipa`, contracts, database, middleware, logger, or apps (`pnpm boundaries`).
 - Services fail with `DomainError` variants carrying human-readable messages; HTTP mapping lives in `habits-middleware` (`HttpError`). Infrastructure failures use `DomainError::internal("<dotted.key>", error)`.
 - Wire services in the composition root (`ApiContext::create` / `create_app`), store them in `AppState`, and never construct repositories in handlers.

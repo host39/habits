@@ -1,14 +1,27 @@
+FROM mirror.gcr.io/library/rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS wasm
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+RUN rustup target add wasm32-unknown-unknown \
+  && cargo install wasm-bindgen-cli --locked --version "$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)"
+COPY apps/api apps/api
+COPY packages packages
+RUN bash packages/wasm/scripts/build.sh
+
 FROM mirror.gcr.io/library/node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS web
 WORKDIR /build
 RUN npm install --global --no-fund --no-audit pnpm@10.33.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/wasm/package.json packages/wasm/
 RUN pnpm --filter @habits/web... install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json ./
 COPY apps/web apps/web
 COPY packages/contracts/tsconfig.json packages/contracts/
 COPY packages/contracts/ts packages/contracts/ts
+COPY packages/wasm/tsconfig.json packages/wasm/
+COPY packages/wasm/ts packages/wasm/ts
+COPY --from=wasm /build/packages/wasm/pkg packages/wasm/pkg
 RUN HABITS_SERVER=1 pnpm --filter @habits/web build && chmod -R a+rX apps/web/dist
 
 FROM mirror.gcr.io/library/rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS api

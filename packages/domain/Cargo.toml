@@ -1,0 +1,16 @@
+[package]
+name = "habits-domain"
+description = "Habit rules shared by the server and the clients: validation, schedules, streaks and statistics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,86 @@
+# ADR-006: End-to-End Encryption
+
+## Status
+
+Accepted
+
+## Context
+
+A hosted account stores habit names, schedules and check-ins that anyone with the database can read. Some people want a server that keeps their habits without being able to read them. The server also calculates summaries, accepts edits over REST and answers the Taskies and Milestones links, which all need to read the records.
+
+RSAuth holds the account's key vault and the shared record format ([RSAuth ADR-023](https://github.com/atb00ker/rsauth/blob/main/docs/adr/023-shared-record-encryption.md)). Habits writes no cryptography of its own.
+
+## Decision
+
+Encryption is a switch for the whole account, off by default. While it is on, every record travels and rests as `{kid, sealed}`, sealed and opened on the person's devices.
+
+### One Set of Rules
+
+`packages/domain` calculates schedules, streaks, statistics and the next due day. The server uses the crate directly and the web app runs the same crate as WebAssembly (`packages/wasm`). An encrypted account therefore shows the same numbers as a plain one. `packages/vault` compiles RSAuth's vault to a module of its own, which the browser only loads for accounts that use encryption.
+
+### What the Server Sees
+
+| Visible | Hidden |
+| --- | --- |
+| Record ids, whether a record is a habit or a completion, its version and time of change, its padded size | Names, groups, schedules, goals, reminders, archived state, links, which habit a completion belongs to, its day and time |
+| How many records an account has, and which key sealed them | The key, the passphrase and the recovery key |
+
+- The server refuses plaintext from an encrypted account and sealed records from a plain one (`ENCRYPTION_REQUIRED`, `ENCRYPTION_OFF`). It checks the key id in the transaction that writes the records.
+- Reading and writing over REST and the Taskies link answer `ENCRYPTION_REQUIRED`.
+- The plain id of a scheduled completion is a hash of the habit, the day and the slot, so anyone could test which day it stands for. Encrypted accounts use an HMAC of it under a key derived from the vault key. It is still the same on every device, so two devices that check off the same slot make one event. The server deletes the plain id without leaving a tombstone.
+- The time of change is visible. Checking off a habit on the day itself reveals that something changed that day.
+
+### Unlocking
+
+- A recovery key is required. The app shows it once, and creates the vault only after the person says that it is saved. It can be replaced but not removed.
+- The sign-in password unlocks by default, so signing in is enough on a new device. It can be turned off. A passphrase and security keys are optional.
+- The browser keeps the key in memory. A reload asks for sign-in again, as before.
+- A locked device sends nothing. If the server reports that encryption ended and the device cannot verify it, the app asks the person first.
+
+### Changing the Key Without Losing Records
+
+Each step leaves the account readable, so a closed tab or a lost connection never loses a record:
+
+1. **Turn on**: create the vault, then seal every record. Until all are sealed, a device that unlocks finds the plaintext ones and seals them.
+2. **Replace the key**: the vault keeps the old key sealed under the new one, then records are sealed again.
+3. **Turn off**: write every record back in plaintext through `POST /api/v1/sync/decrypt`, then delete the vault. If one record does not open, encryption stays on.
+
+Each device finishes what another one left behind on its next sync.
+
+### Records on the Device
+
+Encrypted accounts keep their sealed records in IndexedDB and download only changes. Plaintext is never written there. If the server was restored from a backup, the device notices that its newest record is missing and downloads everything again. Turning encryption off deletes these records from each device on its next sync.
+
+## Consequences
+
+### Positive
+
+- A database dump, a backup or an operator shows none of the content.
+- The calendar and statistics are the same for both kinds of accounts.
+
+### Negative
+
+- Losing every way to unlock loses the data.
+- Taskies and Milestones cannot use an encrypted account.
+- A server that wants to attack its users can still serve a changed web app. Encryption protects stored data, not a person who loads the app from a hostile server.
+- Building the web app needs Rust with the wasm32 target and the wasm-bindgen CLI (`make tools`).
+
+### Neutral
+
+- The desktop and mobile apps store habits on the device only and have no accounts, so encryption does not apply to them yet. An app that gains accounts keeps its key in the platform's secret store, as RSAuth ADR-023 describes.
+- Databases made before this change must be recreated.
+
+## Alternatives Considered
+
+| Alternative | Why rejected |
+| --- | --- |
+| Encrypt single habits | Links, summaries and counts would leak around them, and every rule would need two paths |
+| Keep the rules in TypeScript and Rust | Two implementations drift, and encrypted accounts would show other numbers |
+| Random ids for scheduled completions | Two devices that check off the same slot would record it twice |
+| Always encrypt | Taskies and Milestones links would never work |
+
+## References
+
+- [ADR-005: Authentication With rsauth](./005-authentication-with-rsauth.md)
+- [RSAuth integration guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md)
+- [#57](https://github.com/host39/habits/issues/57)

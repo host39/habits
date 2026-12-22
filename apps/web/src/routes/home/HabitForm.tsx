@@ -200,6 +200,12 @@ function Preview({
   sunday: boolean;
   error: string;
 }) {
+  if (error)
+    return (
+      <div role="alert" className="error-banner">
+        {error}
+      </div>
+    );
   const start = weekStart(today, sunday);
   const days = Array.from({ length: phone ? 7 : 14 }, (_, index) => {
     const day = shiftDay(start, index);
@@ -213,12 +219,6 @@ function Preview({
     goal?.cadence === "weekly"
       ? `Any ${quantity(goal.target, "Day")} A Week`
       : quantity(total, "Scheduled Day");
-  if (error)
-    return (
-      <div role="alert" className="error-banner">
-        {error}
-      </div>
-    );
   return (
     <section className="preview" aria-label={phone ? "This Week" : "Next Two Weeks"}>
       <div>
@@ -272,7 +272,8 @@ function newDraft({ editing, name, today }: Props): Draft {
   };
 }
 
-function build(draft: Draft, editing: Habit | null, today: string): Habit {
+/** `valid` is false while the schedule has a mistake, which has no rule. */
+function build(draft: Draft, editing: Habit | null, today: string, valid: boolean): Habit {
   const { kind, perDay, interval, days, target, starts } = draft;
   const cadence = kind === "custom" && interval === 2 ? "alternate" : kind;
   const schedule: Omit<Schedule, "rule"> = {
@@ -288,7 +289,7 @@ function build(draft: Draft, editing: Habit | null, today: string): Habit {
     name: draft.name.trim(),
     group: draft.group,
     reminder: draft.reminder || undefined,
-    schedules: revisions(editing, { ...schedule, rule: recurrence(schedule) }),
+    schedules: revisions(editing, { ...schedule, rule: valid ? recurrence(schedule) : "" }),
     completions: editing?.completions ?? [],
     archived: editing?.archived ?? false,
   };
@@ -326,7 +327,7 @@ export default function HabitForm(props: Props) {
   const [draft, setDraft] = useState(() => newDraft(props));
   const change = (updates: Partial<Draft>) => setDraft({ ...draft, ...updates });
   const error = scheduleError(draft, editing, today);
-  const habit = build(draft, editing, today);
+  const habit = build(draft, editing, today, !error);
   const ready = !!habit.name && !error;
 
   useLayoutEffect(() => {

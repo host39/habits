@@ -1,0 +1,17 @@
+[package]
+name = "habits-vault"
+description = "Builds RSAuth's key vault for the browser. The API is the npm package @rsauth/vault."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rsauth-vault-wasm = { workspace = true }
+
+[lints]
+workspace = true

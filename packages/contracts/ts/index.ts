@@ -20,6 +20,7 @@ import type { RecordVersion } from "@contracts/generated/RecordVersion";
 import type { RejectedChange } from "@contracts/generated/RejectedChange";
 import type { RootResponse } from "@contracts/generated/RootResponse";
 import type { Schedule } from "@contracts/generated/Schedule";
+import type { SealedRecord } from "@contracts/generated/SealedRecord";
 import type { SyncRecord } from "@contracts/generated/SyncRecord";
 import type { SyncRequest } from "@contracts/generated/SyncRequest";
 import type { SyncResponse } from "@contracts/generated/SyncResponse";
@@ -47,6 +48,7 @@ export type {
   RecordVersion,
   RejectedChange,
   Schedule,
+  SealedRecord,
   SyncRecord,
   SyncRequest,
   SyncResponse,
@@ -228,14 +230,20 @@ export const completionSchema = z.strictObject({
 }) satisfies z.ZodType<Completion>;
 
 export const recordKindSchema = z.enum(["habits", "completions"]) satisfies z.ZodType<RecordKind>;
+export const sealedRecordSchema = z.strictObject({
+  kid: z.string().min(1),
+  sealed: z.string().min(1),
+}) satisfies z.ZodType<SealedRecord>;
 export const recordDataSchema = z.union([
   habitSchema,
   completionSchema,
+  sealedRecordSchema,
   z.null(),
 ]) satisfies z.ZodType<RecordData>;
 
 function matchesRecord({ kind, id, data }: { kind: RecordKind; id: string; data: RecordData }) {
-  return data === null || (data.id === id && "habitId" in data === (kind === "completions"));
+  if (data === null || "sealed" in data) return true;
+  return data.id === id && "habitId" in data === (kind === "completions");
 }
 
 export const pushChangeSchema = z

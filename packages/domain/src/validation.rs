@@ -18,7 +18,8 @@ fn fields(data: &Value, names: &[&str]) -> bool {
         .is_some_and(|object| object.keys().all(|key| names.contains(&key.as_str())))
 }
 
-pub(crate) fn parse_day(value: &str) -> Option<Date> {
+/// A calendar date from 1900 through 2100 in `YYYY-MM-DD` format.
+pub fn parse_day(value: &str) -> Option<Date> {
     if value.len() != 10
         || !value.bytes().enumerate().all(|(index, byte)| match index {
             4 | 7 => byte == b'-',
@@ -201,31 +202,40 @@ fn schedule(entry: &Value) -> Result<(), &'static str> {
         selected[index] = true;
     }
     let rule = entry["rule"].as_str().ok_or("rule")?;
-    let matches = match entry["cadence"].as_str() {
-        Some("daily") => rule == "FREQ=DAILY",
-        Some("alternate") => rule == "FREQ=DAILY;INTERVAL=2",
-        Some("weekly") => rule == "FREQ=WEEKLY",
-        Some("custom") => match interval.ok_or("interval")? {
-            1 => rule == "FREQ=DAILY",
-            count => rule == format!("FREQ=DAILY;INTERVAL={count}"),
-        },
-        Some("days") => {
-            // The web client stores Sunday as 0 but writes RRULEs in Monday-first order.
-            let weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-            let days = [1, 2, 3, 4, 5, 6, 0]
-                .into_iter()
-                .filter(|&day| selected[day])
-                .map(|day| weekdays[day])
-                .collect::<Vec<_>>()
-                .join(",");
-            rule == format!("FREQ=WEEKLY;BYDAY={days}")
-        }
-        _ => return Err("cadence"),
-    };
-    if !matches {
+    let cadence = entry["cadence"].as_str().ok_or("cadence")?;
+    if cadence == "custom" && interval.is_none() {
+        return Err("interval");
+    }
+    if recurrence(cadence, interval, &selected).ok_or("cadence")? != rule {
         return Err("rule");
     }
     Ok(())
+}
+
+/// The RRULE of a cadence, or none for an unknown cadence or a custom one without its interval.
+/// Weekdays are indexed from Sunday and written in Monday-first order.
+pub fn recurrence(cadence: &str, interval: Option<u64>, days: &[bool; 7]) -> Option<String> {
+    let interval = match cadence {
+        "daily" => 1,
+        "alternate" => 2,
+        "custom" => interval?,
+        "weekly" => return Some("FREQ=WEEKLY".to_owned()),
+        "days" => {
+            let weekdays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+            let days = [1, 2, 3, 4, 5, 6, 0]
+                .into_iter()
+                .filter(|&day| days[day])
+                .map(|day| weekdays[day])
+                .collect::<Vec<_>>()
+                .join(",");
+            return Some(format!("FREQ=WEEKLY;BYDAY={days}"));
+        }
+        _ => return None,
+    };
+    Some(match interval {
+        1 => "FREQ=DAILY".to_owned(),
+        count => format!("FREQ=DAILY;INTERVAL={count}"),
+    })
 }
 
 fn valid_link(link: &Value) -> bool {

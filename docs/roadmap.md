@@ -14,6 +14,7 @@
 - [x] **F7.e.1**. Check canonical schedules, replay across two cursors, browser preflight and signed-out habit links in Habits.
 - [x] **F7.e.2**. Enforce opt-in and exact revisions for linked writes, and share scheduled slot IDs with Taskies.
 - [x] **F7.f**. Show linked apps from synced records, pick up changes from other devices when Habits returns to view, and recover from a lost connection without signing in again.
+- [x] **F7.g**. Encrypt accounts end to end, with one crate for the habit rules on the server and the device ([ADR-006](adr/006-end-to-end-encryption.md), #57).
 - [ ] **F7.e**. Verify the Taskies link against the published shared contract and a working Taskies client (#4).
 
 ## Mobile Checks

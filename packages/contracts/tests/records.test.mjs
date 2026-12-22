@@ -172,3 +172,13 @@ test("link setup requires the Habits capability and explicit consent state", () 
     assert.equal(taskiesCapabilitySchema.safeParse(value).success, false);
   }
 });
+
+test("an encrypted record holds only its key id and its sealed content", () => {
+  const change = { kind: "completions", id: "slot-1", base: 4, updatedAt: 100 };
+  const parse = (data) =>
+    syncRequestSchema.safeParse({ cursor: 0, push: [{ ...change, data }] }).success;
+  assert(parse({ kid: "key", sealed: "text" }));
+  assert.equal(parse({ kid: "key" }), false);
+  assert.equal(parse({ kid: "key", sealed: "" }), false);
+  assert.equal(parse({ kid: "key", sealed: "text", day: "2026-02-03" }), false);
+});

@@ -42,9 +42,10 @@ function send(path: string, init: RequestInit, token?: string) {
 
 export function request(path: string, init: RequestInit, token: string) {
   const url = new URL(path, location.origin);
+  const allowed = ["/api/v1/", `/api${authRoutes.vault}`];
   if (
-    !path.startsWith("/api/v1/") ||
-    !url.pathname.startsWith("/api/v1/") ||
+    url.pathname !== path ||
+    !allowed.some((prefix) => path.startsWith(prefix)) ||
     url.origin !== location.origin
   )
     throw new Error("Invalid Habits API path.");
@@ -125,15 +126,26 @@ async function registration(
           target.token
         );
   const { data } = opaqueRegisterStartBodySchema.parse(started);
-  const { registrationRecord } = opaque.client.finishRegistration({
+  const { registrationRecord, exportKey } = opaque.client.finishRegistration({
     clientRegistrationState,
     registrationResponse: data.registrationResponse,
     password,
   });
-  return { registration: data.registration, registrationRecord };
+  return {
+    record: { registration: data.registration, registrationRecord },
+    exportKey: decode(exportKey),
+  };
 }
 
-async function register(form: FormData) {
+function decode(base64url: string) {
+  const text = atob(base64url.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(text, (character) => character.charCodeAt(0));
+}
+
+/** `exportKeys` come from the password and never reach the server. The current one is first. */
+export type Session = SignInResponse & { exportKeys: Uint8Array[] };
+
+async function register(form: FormData): Promise<Session> {
   const fields = setupFields.safeParse({
     username: form.get("username"),
     password: form.get("password"),
@@ -142,15 +154,14 @@ async function register(form: FormData) {
   });
   if (!fields.success) throw new AccountError(fields.error.issues[0].message);
   const { username, password, displayName, setupToken } = fields.data;
-  const record = await registration(password, { username });
-  return signInBodySchema.parse(
+  const { record, exportKey } = await registration(password, { username });
+  const { data } = signInBodySchema.parse(
     await post(authRoutes.opaqueRegisterFinish, { ...record, displayName, setupToken })
-  ).data;
+  );
+  return { ...data, exportKeys: [exportKey] };
 }
 
-async function login(form: FormData) {
-  const username = String(form.get("username")).trim();
-  const password = String(form.get("password"));
+async function login(username: string, password: string): Promise<Session> {
   const opaque = await import("@serenity-kit/opaque");
   await opaque.ready;
   const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password });
@@ -163,6 +174,7 @@ async function login(form: FormData) {
     password,
   });
   if (!login) throw new AccountError("Invalid username or password.");
+  const exportKeys = [decode(login.exportKey)];
   const { data: session } = signInBodySchema.parse(
     await post(authRoutes.opaqueLoginFinish, {
       login: data.login,
@@ -172,18 +184,29 @@ async function login(form: FormData) {
   if (session.rekey) {
     try {
       const { rekey, token } = session;
-      const record = await registration(password, { rekey, token });
+      const { record, exportKey } = await registration(password, { rekey, token });
       await post(authRoutes.opaqueRekeyFinish, record, token);
+      exportKeys.unshift(exportKey);
     } catch {
       await signOut(session.token);
       throw new AccountError("Could not update sign-in details. Please try again.");
     }
   }
-  return session;
+  return { ...session, exportKeys };
 }
 
-export async function signIn(fields: FormData, setup: boolean): Promise<SignInResponse> {
-  const session = await (setup ? register(fields) : login(fields));
+/** A new session of the same person. The caller signs the old one out. */
+export async function confirm(username: string, id: string, password: string): Promise<Session> {
+  const session = await login(username, password);
+  if (session.user.id === id) return session;
+  await signOut(session.token);
+  throw new AccountError("This password belongs to another account.");
+}
+
+export async function signIn(fields: FormData, setup: boolean): Promise<Session> {
+  const session = await (setup
+    ? register(fields)
+    : login(String(fields.get("username")).trim(), String(fields.get("password"))));
   if (session.user.disabled || session.user.pending) {
     await signOut(session.token);
     throw new AccountError("This account is not active. Contact your administrator.");

@@ -6,6 +6,10 @@ export type Account =
   | (Pick<UserResponse, "id" | "username" | "displayName"> & {
       signOut: () => void;
       request: (path: string, init?: RequestInit) => Promise<Response>;
+      /** What the password gives at sign-in to unlock encrypted habits, the current one first. */
+      exportKeys: Uint8Array[];
+      /** Signs in again with the password, which the server asks for before encryption starts. */
+      confirm: (password: string) => Promise<void>;
     })
   | null;
 

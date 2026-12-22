@@ -21,14 +21,18 @@ classify() (
       apps/api/Dockerfile|.dockerignore|deploy/compose.yml|apps/api/src/bin/*|packages/database/migrations/*|\
       Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*|apps/api/Cargo.toml|packages/*/Cargo.toml)
         rust=true image=true
-        [[ "$path" != packages/contracts/* ]] || web=true ;;
+        case "$path" in
+          # The web app runs these as WebAssembly, or shares their types.
+          packages/contracts/*|packages/domain/*|packages/vault/*|packages/wasm/*|\
+          Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*) web=true ;;
+        esac ;;
       apps/web/*|scripts/mobile/*) web=true ;;
       # The Tauri shells have their own build in `native.yml`; the root checks lint their files.
       apps/apk/*|apps/dap/*|apps/ios/*|packages/native/*) rust=true web=true ;;
       apps/api/*|packages/core/*|packages/database/*|packages/logger/*|packages/middleware/*)
         rust=true ;;
       rustfmt.toml) rust=true ;;
-      packages/contracts/*) rust=true web=true ;;
+      packages/contracts/*|packages/domain/*|packages/vault/*|packages/wasm/*) rust=true web=true ;;
       *) return 1 ;;
     esac
   done < "$paths"

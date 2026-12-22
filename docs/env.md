@@ -48,7 +48,7 @@ Habits uses RSAuth with OPAQUE password sign-in. Keep its persistent secrets ide
 | `AUTH_REGISTRATION` | `off` | After first setup, password registration via the API can be `off`, `pending`, or `open` |
 | `AUTH_SESSION_TTL_DAYS` | `30` | Sliding session lifetime in days |
 | `AUTH_SESSION_MAX_DAYS` | `90` | Absolute session lifetime in days, at least the sliding lifetime |
-| `AUTH_RECENT_SIGNIN_MINUTES` | `10` | Recent sign-in window for sensitive operations such as OPAQUE rekey |
+| `AUTH_RECENT_SIGNIN_MINUTES` | `10` | Recent sign-in window for sensitive operations such as OPAQUE rekey and turning on encryption |
 | `AUTH_TRUSTED_PROXIES` | Empty | Comma-separated proxy IP addresses or CIDRs trusted to supply `X-Forwarded-For` |
 | `AUTH_LOCKOUT_THRESHOLD` | `5` | Consecutive unproven password attempts before lockout |
 | `AUTH_LOCKOUT_MINUTES` | `15` | First lockout length in minutes, doubling for subsequent lockouts |
@@ -56,7 +56,7 @@ Habits uses RSAuth with OPAQUE password sign-in. Keep its persistent secrets ide
 | `AUTH_IP_FAILURE_LIMIT` | `30` | Failed sign-ins allowed per client IP per 15 minutes |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `60` | Public authentication requests allowed per client IP per minute |
 | `AUTH_MFA` | `false` | Habits requires this to remain off |
-| `AUTH_VAULT` | `false` | Habits requires this to remain off |
+| `AUTH_VAULT` | `true` | Key vault for [end-to-end encryption](./adr/006-end-to-end-encryption.md), which each person turns on in Settings. Habits requires this to remain on |
 | `AUTH_ACCESS_TOKENS` | `false` | Habits requires this to remain off |
 
 The example Compose file exposes a subset of these settings. Set other supported overrides explicitly in the app service environment when customizing the deployment.

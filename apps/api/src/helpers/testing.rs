@@ -47,6 +47,7 @@ pub async fn auth() -> RsAuth {
     let config = AuthConfig::builder()
         .setup_token(SETUP_TOKEN)
         .opaque_setup(Fakes::SETUP)
+        .vault(true)
         .build()
         .expect("valid test auth config");
     RsAuth::builder()

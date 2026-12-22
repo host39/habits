@@ -55,6 +55,14 @@ pub enum DomainError {
         context: Context,
     },
 
+    /// The request does not fit the current state of the account. Maps to 409.
+    #[error("{message}")]
+    Conflict {
+        message: String,
+        code: String,
+        context: Context,
+    },
+
     /// Infrastructure failure. Maps to 500. `key` is a dotted log key, never shown to clients.
     #[error("{key}")]
     Internal {
@@ -103,6 +111,14 @@ impl DomainError {
         }
     }
 
+    pub fn conflict(message: impl Into<String>, code: impl Into<String>) -> Self {
+        Self::Conflict {
+            message: message.into(),
+            code: code.into(),
+            context: Context::new(),
+        }
+    }
+
     /// Wraps an infrastructure failure under a dotted log key.
     pub fn internal(key: impl Into<String>, source: impl Into<BoxError>) -> Self {
         Self::Internal {
@@ -128,7 +144,8 @@ impl DomainError {
             Self::Domain { context, .. }
             | Self::Validation { context, .. }
             | Self::Forbidden { context, .. }
-            | Self::BusinessRule { context, .. } => {
+            | Self::BusinessRule { context, .. }
+            | Self::Conflict { context, .. } => {
                 context.insert(key.into(), value.into());
             }
             Self::EntityNotFound { .. } | Self::Internal { .. } => {}
@@ -139,7 +156,7 @@ impl DomainError {
     /// Machine-readable error code for clients and log filters.
     pub fn code(&self) -> &str {
         match self {
-            Self::Domain { code, .. } => code,
+            Self::Domain { code, .. } | Self::Conflict { code, .. } => code,
             Self::EntityNotFound { .. } => "ENTITY_NOT_FOUND",
             Self::Validation { .. } => "VALIDATION_ERROR",
             Self::Forbidden { .. } => "FORBIDDEN",
@@ -154,7 +171,8 @@ impl DomainError {
             Self::Domain { context, .. }
             | Self::Validation { context, .. }
             | Self::Forbidden { context, .. }
-            | Self::BusinessRule { context, .. } => context.clone(),
+            | Self::BusinessRule { context, .. }
+            | Self::Conflict { context, .. } => context.clone(),
             Self::EntityNotFound {
                 entity_name,
                 entity_id,

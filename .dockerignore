@@ -10,6 +10,9 @@
 !apps/web/rsbuild.config.ts
 !apps/web/tsconfig.json
 !apps/web/src
+!packages/wasm/package.json
+!packages/wasm/tsconfig.json
+!packages/wasm/ts
 !packages/contracts/package.json
 !packages/contracts/tsconfig.json
 !packages/contracts/ts
@@ -24,10 +27,17 @@
 !packages/database/Cargo.toml
 !packages/database/migrations
 !packages/database/src
+!packages/domain/Cargo.toml
+!packages/domain/src
 !packages/logger/Cargo.toml
 !packages/logger/src
 !packages/middleware/Cargo.toml
 !packages/middleware/src
+!packages/vault/Cargo.toml
+!packages/vault/src
+!packages/wasm/Cargo.toml
+!packages/wasm/scripts
+!packages/wasm/src
 **/.env*
 **/*.key
 **/*.pem

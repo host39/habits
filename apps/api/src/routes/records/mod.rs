@@ -5,8 +5,8 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use habits_contracts::{
-    Completion, DetailsResponse, ErrorResponse, Habit, HabitSummary, ListResponse, SyncRequest,
-    SyncResponse,
+    Completion, DetailsResponse, ErrorResponse, Habit, HabitSummary, ListResponse, PushChange,
+    SyncRequest, SyncResponse,
 };
 use habits_core::records::{CivilDay, Push};
 use habits_core::{DEFAULT_PAGE_SIZE, DomainError, DomainResult};
@@ -27,6 +27,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(list_completions, create_completion))
         .routes(routes!(delete_completion))
         .routes(routes!(sync))
+        .routes(routes!(decrypt))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -80,6 +81,7 @@ async fn list(
         (status = OK, body = ListResponse<Habit>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
 )]
@@ -99,6 +101,7 @@ async fn list_habits(
         (status = CREATED, body = DetailsResponse<Habit>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
         (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, body = ErrorResponse),
@@ -125,6 +128,7 @@ async fn create_habit(
         (status = OK, body = DetailsResponse<Habit>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
@@ -154,6 +158,7 @@ struct SummaryQuery {
         (status = OK, body = DetailsResponse<HabitSummary>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
@@ -192,6 +197,7 @@ async fn habit_summary(
         (status = OK, body = DetailsResponse<Habit>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
         (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorResponse),
@@ -220,6 +226,7 @@ async fn update_habit(
         (status = NO_CONTENT),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
@@ -241,6 +248,7 @@ async fn delete_habit(
         (status = OK, body = ListResponse<Completion>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
@@ -263,6 +271,7 @@ async fn list_completions(
         (status = CREATED, description = "Recorded or replayed completion", body = DetailsResponse<Completion>),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
         (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorResponse),
@@ -291,6 +300,7 @@ async fn create_completion(
         (status = NO_CONTENT),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "The account is encrypted", body = ErrorResponse),
         (status = NOT_FOUND, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
     )
@@ -315,6 +325,7 @@ async fn delete_completion(
         (status = FORBIDDEN, body = ErrorResponse),
         (status = BAD_REQUEST, body = ErrorResponse),
         (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "A record does not match the account's key", body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
         (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorResponse),
         (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
@@ -337,7 +348,50 @@ async fn sync(
         }
         Some(_) => true,
     };
-    if request.push.len() > 500 {
+    let push = changes(request.push, taskies)?;
+    let result = if taskies {
+        state
+            .records
+            .sync_taskies(actor.id, request.cursor, push)
+            .await?
+    } else {
+        state.records.sync(actor.id, request.cursor, push).await?
+    };
+    Ok(Json(result))
+}
+
+/// Writes records of an encrypted account back in plaintext. Clients call it only while their
+/// owner turns encryption off, before they disable the key vault.
+#[utoipa::path(
+    post, path = "/sync/decrypt", tag = "sync",
+    security(("bearerAuth" = [])),
+    request_body = SyncRequest,
+    responses(
+        (status = OK, body = SyncResponse),
+        (status = BAD_REQUEST, body = ErrorResponse),
+        (status = UNAUTHORIZED, body = ErrorResponse),
+        (status = CONFLICT, description = "Encryption is off", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, body = ErrorResponse),
+        (status = UNSUPPORTED_MEDIA_TYPE, body = ErrorResponse),
+        (status = INTERNAL_SERVER_ERROR, body = ErrorResponse)
+    )
+)]
+async fn decrypt(
+    State(state): State<AppState>,
+    actor: Actor,
+    JsonBody(request): JsonBody<SyncRequest>,
+) -> Result<Json<Value>, HttpError> {
+    let push = changes(request.push, false)?;
+    Ok(Json(
+        state
+            .records
+            .decrypt(actor.id, request.cursor, push)
+            .await?,
+    ))
+}
+
+fn changes(push: Vec<PushChange>, taskies: bool) -> Result<Vec<Push>, HttpError> {
+    if push.len() > 500 {
         return Err(HttpError::Status {
             status: StatusCode::PAYLOAD_TOO_LARGE,
             body: Box::new(ErrorResponse::new(
@@ -346,8 +400,7 @@ async fn sync(
             )),
         });
     }
-    let push = request
-        .push
+    Ok(push
         .into_iter()
         .map(|change| Push {
             kind: change.kind,
@@ -357,10 +410,7 @@ async fn sync(
             base: change.base,
             taskies,
         })
-        .collect();
-    Ok(Json(
-        state.records.sync(actor.id, request.cursor, push).await?,
-    ))
+        .collect())
 }
 
 #[cfg(all(test, feature = "docs"))]
@@ -379,6 +429,7 @@ mod tests {
             ("/habits/{id}/completions", &["get", "post"]),
             ("/habits/{id}/completions/{eventId}", &["delete"]),
             ("/sync", &["post"]),
+            ("/sync/decrypt", &["post"]),
         ] {
             let operations = &doc["paths"][format!("/api/v1{path}")];
             for &method in methods {
@@ -404,7 +455,11 @@ mod tests {
                 variants[1]["$ref"], "#/components/schemas/Completion",
                 "{name}"
             );
-            assert_eq!(variants[2]["type"], "null", "{name}");
+            assert_eq!(
+                variants[2]["$ref"], "#/components/schemas/SealedRecord",
+                "{name}"
+            );
+            assert_eq!(variants[3]["type"], "null", "{name}");
         }
     }
 }
