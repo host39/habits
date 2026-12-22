@@ -13,9 +13,7 @@ pub mod shared;
 pub use crate::ports::logger::LogLevel;
 // Shared errors and types
 pub use crate::domains::records;
-pub use crate::shared::constants::{DEFAULT_PAGE_OFFSET, DEFAULT_PAGE_SIZE};
+pub use crate::shared::constants::DEFAULT_PAGE_SIZE;
 pub use crate::shared::errors::{BoxError, Context, DomainError, DomainResult};
-pub use crate::shared::types::{
-    Environment, PaginatedResult, PaginationOptions, SortDirection, SortOptions,
-};
+pub use crate::shared::types::{Environment, PaginatedResult, PaginationOptions};
 pub mod validation;

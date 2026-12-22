@@ -10,8 +10,9 @@ default-run = "server"
 
 [features]
 default = ["docs"]
-# The OpenAPI document route for local development. The container image is built without it.
-docs = []
+# The OpenAPI document and Swagger UI routes for local development. The container image is built
+# without it, so a deployed server carries neither the routes nor the Swagger UI assets.
+docs = ["dep:utoipa-swagger-ui"]
 # Builds the optional AWS Lambda entrypoint (`src/bin/lambda.rs`). See docs/deployment-lambda.md.
 lambda = ["dep:lambda_http"]
 
@@ -45,6 +46,7 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
+utoipa-swagger-ui = { workspace = true, optional = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }

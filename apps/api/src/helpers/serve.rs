@@ -2,7 +2,7 @@
 //! leaves out. Without a timer, hyper never closes a client that sends its request headers slowly
 //! or not at all, and nothing caps the number of open connections.
 //!
-//! The deadline for a whole request (handler and body) is in the `headers::protect` middleware.
+//! The deadline for a whole request (handler and body) is the `deadline` middleware.
 
 use std::future::Future;
 use std::io;
