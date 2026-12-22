@@ -18,6 +18,7 @@ Run these yourself from the repo root to verify work:
 | `make boundaries` | Crate dependency rules in `boundaries.config.mjs` |
 | `make contracts` | Regenerates `packages/contracts/ts/generated/` after contract changes |
 | `make check` | format + lint + type-check + test + boundaries |
+| `make audit` | `cargo deny` on both Cargo workspaces (rules in `deny.toml`) + `pnpm audit --prod`; needs `cargo-deny` and the network |
 | `make test-db` | Tests marked `#[ignore]` that need Postgres |
 | `make test-bruno` | Bruno API tests (needs Postgres; starts the API when it is not running) |
 | `make native-check` | rustfmt, Clippy, tests of the Tauri apps and `packages/native` (needs WebKitGTK; `apps/dap/README.md`) |
@@ -75,7 +76,8 @@ After bumping `@biomejs/biome` in the catalog, run `pnpm biome migrate --write` 
 - Migrations and seed: [docs/adr/002-database-migrations-and-seed.md](./docs/adr/002-database-migrations-and-seed.md)
 - Authentication with rsauth: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md)
 - Environment variables: [docs/env.md](./docs/env.md)
-- Shared vs local conventions, moving a change upstream or to other repos: [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) (log each one in `docs/template/changes.md`)
+- Dependency updates and accepted advisories: [docs/dependency-updates.md](./docs/dependency-updates.md), [docs/dependencies.md](./docs/dependencies.md)
+- Shared vs local conventions, moving a change upstream or to other repos: [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) (log each one in the template's `docs/template/changes.md`)
 - Dependency boundaries: [boundaries.config.mjs](./boundaries.config.mjs)
 
 ## Claude Code

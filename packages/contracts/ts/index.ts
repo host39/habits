@@ -62,7 +62,6 @@ export const taskiesCapabilitySchema = z.strictObject({
 
 export const rootResponseSchema = z.object({
   status: z.string(),
-  environment: z.string(),
 }) satisfies z.ZodType<RootResponse>;
 
 export const healthResponseSchema = z.object({

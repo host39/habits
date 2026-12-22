@@ -363,7 +363,7 @@ async fn sync(
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "docs"))]
 mod tests {
     use serde_json::json;
 

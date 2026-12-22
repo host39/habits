@@ -1,19 +1,31 @@
 //! Route modules. Each exposes `router()` with its OpenAPI-documented handlers; mount it here.
 
+#[cfg(feature = "docs")]
 pub mod docs;
 pub mod health;
 pub mod records;
 pub mod web;
 
 use axum::{Json, extract::State};
-use habits_contracts::TaskiesCapability;
+use habits_contracts::{ErrorResponse, TaskiesCapability};
 use habits_middleware::{RsAuth, not_found};
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::config::AppState;
-use crate::routes::docs::ApiDoc;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Habits API",
+        version = "0.0.0",
+        description = "Habits and account management."
+    ),
+    tags((name = "health", description = "Liveness and readiness checks"), (name="habits"), (name="completions"), (name="sync")),
+    components(schemas(ErrorResponse))
+)]
+pub struct ApiDoc;
 
 /// Every documented route, collected into one router plus the OpenAPI document.
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {

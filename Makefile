@@ -1,4 +1,4 @@
-.PHONY: help install update update-latest setup dev dev-api dev-web run-api migrate seed migrations contracts test test-db test-bruno lint format type-check boundaries check ci build clean
+.PHONY: help install update update-latest setup dev dev-api dev-web run-api migrate seed migrations contracts test test-db test-bruno lint format type-check boundaries check ci audit build clean
 
 .DEFAULT_GOAL := help
 
@@ -28,6 +28,7 @@ help:
 	@echo "  boundaries     Enforce crate dependency rules"
 	@echo "  check          format + lint + type-check + test + boundaries"
 	@echo "  ci             check without writes, plus contract drift"
+	@echo "  audit          Dependency advisories, licenses, and sources (needs cargo-deny and the network)"
 	@echo "  build          Release API binaries + production web bundle"
 	@if [ -f native.mk ]; then \
 		echo "  desktop        Build the Linux desktop app (.deb, AppImage) into packages/native/target"; \
@@ -96,6 +97,7 @@ test-bruno:
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	cargo clippy -p habits-api --all-targets --no-default-features -- -D warnings
 	bash scripts/lint-rust-imports.sh
 	pnpm check:all
 	pnpm check:markdown
@@ -117,6 +119,13 @@ check: format lint type-check test boundaries
 ci: lint type-check test boundaries contracts
 	git diff --exit-code -- $(CONTRACTS_TS) || (echo "Run 'make contracts' and commit the result." && false)
 	@test -z "$$(git ls-files --others --exclude-standard -- $(CONTRACTS_TS))" || (echo "Untracked bindings: run 'make contracts' and commit." && false)
+
+# The Security workflow runs the same checks; `deny.toml` holds the rules.
+audit:
+	@command -v cargo-deny >/dev/null || (echo "Install cargo-deny first: cargo install --locked cargo-deny" && false)
+	cargo deny --all-features check
+	cargo deny --all-features --manifest-path packages/native/Cargo.toml check
+	pnpm audit --prod
 
 build:
 	cargo build --release -p habits-api -p habits-database

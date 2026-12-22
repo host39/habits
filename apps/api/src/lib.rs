@@ -44,9 +44,17 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
     } else {
         router
     };
+    #[cfg(feature = "docs")]
+    let router = if state.config.environment.is_local() {
+        router.merge(routes::docs::router(openapi))
+    } else {
+        router
+    };
+    #[cfg(not(feature = "docs"))]
+    drop(openapi);
+
     // `layer` wraps everything added before it, so the last layer is the outermost.
     router
-        .merge(routes::docs::router(openapi))
         .fallback(not_found)
         .layer(from_fn(habits_middleware::headers::protect))
         .layer(from_fn(request_logger))

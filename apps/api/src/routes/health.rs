@@ -22,10 +22,9 @@ pub fn router() -> OpenApiRouter<AppState> {
     tag = "health",
     responses((status = OK, description = "API info", body = RootResponse))
 )]
-pub async fn root(State(state): State<AppState>) -> Json<RootResponse> {
+pub async fn root() -> Json<RootResponse> {
     Json(RootResponse {
         status: "ok".to_owned(),
-        environment: state.config.environment.to_string(),
     })
 }
 
@@ -80,10 +79,7 @@ mod tests {
     async fn root_returns_api_info() {
         let response = get(app().await, "/api").await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(
-            response.body,
-            json!({ "status": "ok", "environment": "local" })
-        );
+        assert_eq!(response.body, json!({ "status": "ok" }));
     }
 
     #[tokio::test]

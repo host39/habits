@@ -19,7 +19,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | --- | --- |
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password. Generate with `openssl rand -hex 32` |
 | `DB_PASSWORD` | Separate password for the `habits` database user. Generate with `openssl rand -hex 32` |
-| `AUTH_NAME_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
+| `AUTH_ENCRYPTION_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
 | `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
 | `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
 | `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
@@ -33,7 +33,7 @@ docker compose --env-file ../habits-hosted.env -f compose.example.yml up -d --wa
 curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
-For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
+For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers and serves up to 1,024 connections at once. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
 
 ## First Administrator
 
@@ -41,7 +41,7 @@ For remote use, terminate HTTPS at a reverse proxy and forward the full site to 
 2. On **Set Up Habits**, enter your username, display name, **Setup Token** and a password of at least 12 characters. Select **Create Administrator**.
 3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. The browser keeps its session token in memory, so refreshing or closing the page requires signing in again.
 
-With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the name key and OPAQUE setup stable.
+With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the encryption key and OPAQUE setup stable.
 
 ## Upgrade
 

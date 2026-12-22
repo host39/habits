@@ -22,6 +22,7 @@ fn local(url: &Url) -> bool {
 pub fn valid_origin(value: &str) -> bool {
     Url::parse(value).is_ok_and(|url| {
         url.origin().ascii_serialization() == value
+            && !value.contains('*')
             && (url.scheme() == "https" || (url.scheme() == "http" && local(&url)))
     })
 }
@@ -72,6 +73,7 @@ mod tests {
         for origin in [
             "null",
             "https://tasks.example.org:8000",
+            "https://*.example.org",
             "http://tasks.example.org",
             "https://tasks.example.org/",
             "https://other.example.org",

@@ -18,8 +18,8 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     if config.setup_token().is_none() {
         fields.push("AUTH_SETUP_TOKEN");
     }
-    if config.names().is_none() {
-        fields.push("AUTH_NAME_KEY");
+    if config.encryption().is_none() {
+        fields.push("AUTH_ENCRYPTION_KEY");
     }
     if config.methods() != [AuthMethod::Password] {
         fields.push("AUTH_METHODS");
@@ -29,6 +29,9 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     }
     if config.vault() {
         fields.push("AUTH_VAULT");
+    }
+    if config.access_tokens() {
+        fields.push("AUTH_ACCESS_TOKENS");
     }
     if fields.is_empty() {
         Ok(config)
@@ -71,17 +74,21 @@ mod tests {
     use rsauth::{Principal, Role, SessionId, UserId, Username};
 
     #[test]
-    fn requires_secrets_and_rejects_the_vault() {
+    fn requires_secrets_and_rejects_unused_features() {
         let mut env = HashMap::from([("AUTH_OPAQUE_SETUP".to_owned(), generate_setup())]);
-        let error = auth_config(&env).expect_err("missing setup token and name key");
-        assert_eq!(error.fields, ["AUTH_SETUP_TOKEN", "AUTH_NAME_KEY"]);
+        let error = auth_config(&env).expect_err("missing setup token and encryption key");
+        assert_eq!(error.fields, ["AUTH_SETUP_TOKEN", "AUTH_ENCRYPTION_KEY"]);
         env.insert("AUTH_SETUP_TOKEN".into(), "test-only-setup-token".into());
-        env.insert("AUTH_NAME_KEY".into(), rsauth::base64url::encode(&[7; 32]));
+        env.insert(
+            "AUTH_ENCRYPTION_KEY".into(),
+            rsauth::base64url::encode(&[7; 32]),
+        );
         auth_config(&env).expect("valid password configuration");
         env.insert("AUTH_VAULT".into(), "true".into());
+        env.insert("AUTH_ACCESS_TOKENS".into(), "true".into());
         assert_eq!(
-            auth_config(&env).expect_err("vault disabled").fields,
-            ["AUTH_VAULT"]
+            auth_config(&env).expect_err("features stay off").fields,
+            ["AUTH_VAULT", "AUTH_ACCESS_TOKENS"]
         );
     }
 
