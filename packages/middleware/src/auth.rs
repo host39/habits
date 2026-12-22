@@ -2,17 +2,25 @@
 
 use std::collections::HashMap;
 
+use async_trait::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use habits_core::records::Vaults;
+use habits_core::{DomainError, DomainResult};
 pub use rsauth::opaque::generate_setup;
-use rsauth::{AuthConfig, AuthError, AuthMethod, AuthUser, ConfigError};
+use rsauth::{AuthConfig, AuthError, AuthMethod, AuthUser, ConfigError, UserId, admit};
 pub use rsauth::{HttpError as AuthRejection, RsAuth};
 use uuid::Uuid;
 
 use crate::HttpError;
 
+/// RSAuth's settings. The key vault is on unless `AUTH_VAULT` says otherwise, which is refused:
+/// it holds no content, and without it an account could never turn on encryption.
 pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigError> {
-    let config = AuthConfig::parse(env)?;
+    let mut env = env.clone();
+    env.entry("AUTH_VAULT".to_owned())
+        .or_insert_with(|| "true".to_owned());
+    let config = AuthConfig::parse(&env)?;
     let mut fields = Vec::new();
     // Without a configured token RSAuth generates one and writes it to the startup log.
     if config.setup_token().is_none() {
@@ -27,7 +35,7 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     if config.mfa().is_some() {
         fields.push("AUTH_MFA");
     }
-    if config.vault() {
+    if !config.vault() {
         fields.push("AUTH_VAULT");
     }
     if config.access_tokens() {
@@ -43,6 +51,36 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
 impl From<AuthError> for HttpError {
     fn from(error: AuthError) -> Self {
         Self::Auth(Box::new(error.into()))
+    }
+}
+
+/// Asks RSAuth which key an account's records use.
+pub struct AccountVaults(RsAuth);
+
+impl AccountVaults {
+    pub fn new(auth: RsAuth) -> Self {
+        Self(auth)
+    }
+}
+
+#[async_trait]
+impl Vaults for AccountVaults {
+    async fn admit(&self, owner: Uuid, keys: &[Option<&str>]) -> DomainResult<bool> {
+        let Some(vault) = self.0.vault() else {
+            return Err(DomainError::internal(
+                "middleware.vault.missing",
+                "The key vault is off.",
+            ));
+        };
+        let status = vault
+            .status(UserId::from(owner))
+            .await
+            .map_err(|error| DomainError::internal("middleware.vault.read.failed", error))?;
+        for key in keys {
+            admit(status.as_ref(), *key)
+                .map_err(|refusal| DomainError::conflict(refusal.to_string(), refusal.code()))?;
+        }
+        Ok(status.is_some())
     }
 }
 
@@ -71,7 +109,7 @@ mod tests {
 
     use axum::http::{StatusCode, header::WWW_AUTHENTICATE};
     use axum::response::IntoResponse;
-    use rsauth::{Principal, Role, SessionId, UserId, Username};
+    use rsauth::{Principal, Role, SessionId, Username};
 
     #[test]
     fn requires_secrets_and_rejects_unused_features() {
@@ -84,10 +122,13 @@ mod tests {
             rsauth::base64url::encode(&[7; 32]),
         );
         auth_config(&env).expect("valid password configuration");
-        env.insert("AUTH_VAULT".into(), "true".into());
+        assert!(auth_config(&env).expect("valid configuration").vault());
+        env.insert("AUTH_VAULT".into(), "false".into());
         env.insert("AUTH_ACCESS_TOKENS".into(), "true".into());
         assert_eq!(
-            auth_config(&env).expect_err("features stay off").fields,
+            auth_config(&env)
+                .expect_err("the vault stays on, other features off")
+                .fields,
             ["AUTH_VAULT", "AUTH_ACCESS_TOKENS"]
         );
     }

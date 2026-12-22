@@ -18,6 +18,38 @@ export default {
       optional: true,
     },
     {
+      name: "domain-pure",
+      severity: "error",
+      comment:
+        "packages/domain holds the habit rules for the server and every device: no IO, no other workspace crate, builds for WebAssembly",
+      from: "habits-domain",
+      to: [
+        "habits-api",
+        "habits-contracts",
+        "habits-core",
+        "habits-database",
+        "habits-logger",
+        "habits-middleware",
+        "habits-wasm",
+        "axum",
+        "hyper",
+        "sqlx",
+        "tokio",
+        "tower",
+        "tracing-subscriber",
+        "utoipa",
+        "wasm-bindgen",
+      ],
+    },
+    {
+      name: "wasm-domain-only",
+      severity: "error",
+      comment:
+        "packages/wasm only binds the domain for the browser; the key vault is a module of its own (packages/vault), loaded for encrypted accounts",
+      from: "habits-wasm",
+      to: ["habits-api", "habits-contracts", "habits-core", "habits-database", "habits-vault"],
+    },
+    {
       name: "core-no-infrastructure",
       severity: "error",
       comment:

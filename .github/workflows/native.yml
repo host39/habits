@@ -11,7 +11,9 @@ on:
       - "apps/dap/**"
       - "apps/ios/**"
       - "apps/web/**"
+      - "packages/domain/**"
       - "packages/native/**"
+      - "packages/wasm/**"
       - "scripts/mobile/**"
       - "native.mk"
       - ".github/workflows/native.yml"
@@ -22,7 +24,9 @@ on:
       - "apps/dap/**"
       - "apps/ios/**"
       - "apps/web/**"
+      - "packages/domain/**"
       - "packages/native/**"
+      - "packages/wasm/**"
       - "scripts/mobile/**"
       - "native.mk"
       - ".github/workflows/native.yml"
@@ -62,13 +66,24 @@ jobs:
 
       # rustup ships with the runner, so no third-party action sets up Rust.
       - name: Setup Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt --target wasm32-unknown-unknown
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: desktop
-          workspaces: packages/native -> target
+          workspaces: |
+            . -> target
+            packages/native -> target
+
+      - name: Read the wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen-cli@${{ steps.bindgen.outputs.version }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -123,13 +138,24 @@ jobs:
 
       # rustup ships with the runner, so no third-party action sets up Rust.
       - name: Setup Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update --target aarch64-linux-android,x86_64-linux-android
+        run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: android
-          workspaces: packages/native -> target
+          workspaces: |
+            . -> target
+            packages/native -> target
+
+      - name: Read the wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen-cli@${{ steps.bindgen.outputs.version }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -201,13 +227,24 @@ jobs:
 
       # rustup ships with the runner, so no third-party action sets up Rust.
       - name: Setup Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update --target aarch64-apple-ios,x86_64-apple-ios
+        run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown,aarch64-apple-ios,x86_64-apple-ios
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ios
-          workspaces: packages/native -> target
+          workspaces: |
+            . -> target
+            packages/native -> target
+
+      - name: Read the wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen-cli@${{ steps.bindgen.outputs.version }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -221,6 +258,7 @@ jobs:
       - name: Build the embedded frontend
         run: |
           pnpm install --frozen-lockfile
+          make wasm
           HABITS_NATIVE=1 pnpm --filter @habits/web build
 
       - name: Compile for iPhone and the Intel simulator

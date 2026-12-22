@@ -30,9 +30,7 @@ export default defineConfig({
                 "http-equiv": "Content-Security-Policy",
                 content: [
                   "default-src 'self'",
-                  process.env.HABITS_SERVER === "1"
-                    ? "script-src 'self' 'wasm-unsafe-eval'"
-                    : "script-src 'self'",
+                  "script-src 'self' 'wasm-unsafe-eval'",
                   "style-src 'self' 'unsafe-inline'",
                   "img-src 'self' data: blob:",
                   "frame-src 'none'",

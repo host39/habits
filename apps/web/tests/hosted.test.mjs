@@ -1,17 +1,10 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { syncRequestSchema } from "@habits/contracts";
+import "./support.mjs";
 
-const model = new URL("../src/habits/model.ts", import.meta.url);
-const { record, undo, nextDue } = await import(model);
-const aliases = registerHooks({
-  resolve(specifier, context, resolve) {
-    return resolve(specifier === "@web/habits/model" ? model.href : specifier, context);
-  },
-});
-const { hosted } = await import(new URL("../src/habits/hosted.ts", import.meta.url));
-aliases.deregister();
+const { record, undo, nextDue } = await import("@web/habits/model");
+const { hosted } = await import("@web/habits/hosted");
 
 const day = "2024-02-29";
 const first = "occurrence-84e3e866351b814e1277e110d9265a5e21467495c4fe0db6b0ea1b7f98f610c1";
@@ -29,7 +22,7 @@ async function setup(schedule = daily) {
   const pull = [{ kind: "habits", id: habit.id, data: habit, seq: 1, updatedAt: 1 }];
   const sent = [];
   let seq = 1;
-  const store = hosted({
+  const account = {
     async request(path, { body }) {
       assert.equal(path, "/api/v1/sync");
       const { push } = syncRequestSchema.parse(JSON.parse(body));
@@ -43,7 +36,8 @@ async function setup(schedule = daily) {
         pull: pull.splice(0),
       });
     },
-  });
+  };
+  const store = hosted(account, { status: "off", kid: null, follow: async () => "off" });
   function receive(id, data) {
     pull.push({ kind: "completions", id, data, seq: ++seq, updatedAt: seq });
   }

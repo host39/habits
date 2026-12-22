@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { indexedDB } from "fake-indexeddb";
+import "./support.mjs";
 
-const model = new URL("../src/habits/model.ts", import.meta.url);
 const {
   atRisk,
   dayState,
@@ -24,14 +23,8 @@ const {
   nextDue,
   recurrence,
   shiftDay,
-} = await import(model);
-const aliases = registerHooks({
-  resolve(specifier, context, resolve) {
-    return resolve(specifier === "@web/habits/model" ? model.href : specifier, context);
-  },
-});
-const { load, save } = await import(new URL("../src/habits/storage.ts", import.meta.url));
-aliases.deregister();
+} = await import("@web/habits/model");
+const { load, save } = await import("@web/habits/storage");
 const event = (day, id) => ({ day, id, recordedAt: `${day}T12:00:00.000Z` });
 const habit = {
   id: "one",

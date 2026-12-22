@@ -17,7 +17,7 @@ pub mod panics;
 pub mod request_id;
 pub mod request_logger;
 
-pub use crate::auth::{Actor, RsAuth, auth_config, generate_setup};
+pub use crate::auth::{AccountVaults, Actor, RsAuth, auth_config, generate_setup};
 pub use crate::cors::{CorsOptions, TASKIES_LINK_HEADER, cors, origin};
 pub use crate::deadline::{REQUEST_TIMEOUT, deadline};
 pub use crate::error_handler::{HttpError, method_not_allowed, not_found};

@@ -13,6 +13,7 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 rsauth = { workspace = true, features = ["migrate"] }
 habits-core = { workspace = true }
+habits-domain = { workspace = true }
 habits-logger = { workspace = true }
 sqlx = { workspace = true, features = [
   "json",

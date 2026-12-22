@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "@habits/contracts": "workspace:*",
-    "@rsauth/contracts": "github:atb00ker/rsauth#2cf12dc00de6491a731037f6212d16d6ee1523e8&path:packages/contracts",
+    "@habits/wasm": "workspace:*",
+    "@rsauth/contracts": "github:atb00ker/rsauth#b80c6272c04650b304233bba5216b028e7eca7e2&path:packages/contracts",
+    "@rsauth/vault": "github:atb00ker/rsauth#b80c6272c04650b304233bba5216b028e7eca7e2&path:packages/vault",
     "@serenity-kit/opaque": "1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
     "react": "^19.3.1",

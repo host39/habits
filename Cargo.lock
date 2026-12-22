@@ -234,6 +234,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -246,6 +247,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -409,6 +411,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "data-encoding"
+version = "2.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "der"
@@ -750,10 +758,9 @@ name = "habits-core"
 version = "0.0.0"
 dependencies = [
  "async-trait",
- "jiff",
+ "habits-domain",
  "serde_json",
  "thiserror",
- "url",
  "uuid",
 ]
 
@@ -763,6 +770,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "habits-core",
+ "habits-domain",
  "habits-logger",
  "rsauth",
  "serde_json",
@@ -771,6 +779,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "habits-domain"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -787,6 +804,7 @@ dependencies = [
 name = "habits-middleware"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "axum",
  "habits-contracts",
  "habits-core",
@@ -800,6 +818,22 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "habits-vault"
+version = "0.0.0"
+dependencies = [
+ "rsauth-vault-wasm",
+]
+
+[[package]]
+name = "habits-wasm"
+version = "0.0.0"
+dependencies = [
+ "habits-domain",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1552,7 +1586,7 @@ dependencies = [
 [[package]]
 name = "rsauth"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "rsauth-axum",
  "rsauth-contracts",
@@ -1560,6 +1594,7 @@ dependencies = [
  "rsauth-crypto",
  "rsauth-opaque",
  "rsauth-postgres",
+ "rsauth-vault",
  "sqlx",
  "thiserror",
  "tracing",
@@ -1569,7 +1604,7 @@ dependencies = [
 [[package]]
 name = "rsauth-axum"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "axum",
  "rsauth-contracts",
@@ -1587,7 +1622,7 @@ dependencies = [
 [[package]]
 name = "rsauth-contracts"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "jiff",
  "rsauth-core",
@@ -1600,7 +1635,7 @@ dependencies = [
 [[package]]
 name = "rsauth-core"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "async-trait",
  "jiff",
@@ -1613,7 +1648,7 @@ dependencies = [
 [[package]]
 name = "rsauth-crypto"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
@@ -1627,7 +1662,7 @@ dependencies = [
 [[package]]
 name = "rsauth-opaque"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "argon2",
  "opaque-ke",
@@ -1641,7 +1676,7 @@ dependencies = [
 [[package]]
 name = "rsauth-postgres"
 version = "0.1.0"
-source = "git+https://github.com/atb00ker/rsauth?rev=2cf12dc00de6491a731037f6212d16d6ee1523e8#2cf12dc00de6491a731037f6212d16d6ee1523e8"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
 dependencies = [
  "async-trait",
  "jiff",
@@ -1651,6 +1686,41 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rsauth-vault"
+version = "0.1.0"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "data-encoding",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "subtle",
+ "thiserror",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "rsauth-vault-wasm"
+version = "0.1.0"
+source = "git+https://github.com/atb00ker/rsauth?rev=b80c6272c04650b304233bba5216b028e7eca7e2#b80c6272c04650b304233bba5216b028e7eca7e2"
+dependencies = [
+ "getrandom 0.4.3",
+ "js-sys",
+ "rsauth-vault",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "wasm-bindgen",
+ "zeroize",
 ]
 
 [[package]]
@@ -1741,6 +1811,17 @@ checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-wasm-bindgen"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b"
+dependencies = [
+ "js-sys",
+ "serde",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2819,6 +2900,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

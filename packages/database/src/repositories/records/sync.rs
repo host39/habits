@@ -21,6 +21,7 @@ async fn batch(
     owner: Uuid,
     changes: Vec<Push>,
     event: bool,
+    erase: bool,
     rejected: &mut Vec<Value>,
 ) -> DomainResult<Vec<(String, i64)>> {
     if changes.is_empty() {
@@ -88,17 +89,24 @@ async fn batch(
             rejected.push(invalid(&change, "habitId"));
             continue;
         }
-        writes.push(json!({"id":change.id,"data":change.data,"updated_at":change.updated_at,"habit_id":parent}));
+        writes.push(json!({"id":change.id,"data":change.data,"updated_at":change.updated_at,"erase":erase && change.erases()}));
     }
     if writes.is_empty() {
         return Ok(Vec::new());
     }
     let writes = Value::Array(writes);
     let statement = if event {
-        "INSERT INTO completions(owner_id,id,habit_id,data,updated_at)
-         SELECT $1,id,habit_id,data,updated_at FROM jsonb_to_recordset($2) AS i(id text,habit_id text,data jsonb,updated_at bigint)
-         ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,
-            habit_id=COALESCE(EXCLUDED.habit_id,completions.habit_id),data=EXCLUDED.data RETURNING id,seq"
+        "WITH i AS (
+             SELECT * FROM jsonb_to_recordset($2) AS i(id text,data jsonb,updated_at bigint,erase boolean)
+         ), erased AS (
+             DELETE FROM completions c USING i WHERE c.owner_id=$1 AND c.id=i.id AND i.erase
+             RETURNING c.id,nextval('habit_changes')
+         ), written AS (
+             INSERT INTO completions(owner_id,id,data,updated_at)
+             SELECT $1,id,data,updated_at FROM i WHERE NOT erase
+             ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,data=EXCLUDED.data
+             RETURNING id,seq
+         ) SELECT * FROM erased UNION ALL SELECT * FROM written"
     } else {
         sqlx::query(
             "UPDATE completions c SET data=NULL,seq=nextval('habit_changes'),updated_at=i.updated_at
@@ -123,6 +131,7 @@ pub(crate) async fn exchange(
     owner: Uuid,
     cursor: i64,
     push: Vec<Push>,
+    erase: bool,
 ) -> DomainResult<Value> {
     let mut accepted = Vec::new();
     let mut rejected = Vec::new();
@@ -143,7 +152,16 @@ pub(crate) async fn exchange(
         groups[usize::from(change.kind == "completions")].push(change);
     }
     for (kind, changes) in ["habits", "completions"].into_iter().zip(groups) {
-        for (id, seq) in batch(db, owner, changes, kind == "completions", &mut rejected).await? {
+        for (id, seq) in batch(
+            db,
+            owner,
+            changes,
+            kind == "completions",
+            erase,
+            &mut rejected,
+        )
+        .await?
+        {
             accepted.push((
                 order[&(kind.to_string(), id.clone())],
                 json!({"kind":kind,"id":id,"seq":seq}),

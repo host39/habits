@@ -16,4 +16,3 @@ pub use crate::domains::records;
 pub use crate::shared::constants::DEFAULT_PAGE_SIZE;
 pub use crate::shared::errors::{BoxError, Context, DomainError, DomainResult};
 pub use crate::shared::types::{Environment, PaginatedResult, PaginationOptions};
-pub mod validation;

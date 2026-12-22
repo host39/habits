@@ -1,7 +1,16 @@
-import type { SignInResponse } from "@rsauth/contracts";
+import { errorResponseSchema } from "@rsauth/contracts";
 import logo from "@web/assets/images/habits-icon.svg";
 import type { Account, AccountProps } from "@web/auth/AccountGate";
-import { AccountError, current, needsSetup, request, signIn, signOut } from "@web/auth/client";
+import {
+  AccountError,
+  confirm,
+  current,
+  needsSetup,
+  request,
+  type Session,
+  signIn,
+  signOut,
+} from "@web/auth/client";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { type SubmitEvent, useEffect, useState } from "react";
 import "@web/assets/styles/auth.css";
@@ -21,7 +30,7 @@ function Credentials({
 }: {
   setup: boolean;
   message?: string;
-  open: (session: SignInResponse) => void;
+  open: (session: Session) => void;
   refresh: () => void;
 }) {
   const [error, setError] = useState(message);
@@ -121,6 +130,17 @@ function Credentials({
   );
 }
 
+/** The server asks for a newer sign-in, and the session itself still works. */
+async function onlyOld(response: Response) {
+  const error = errorResponseSchema.safeParse(
+    await response
+      .clone()
+      .json()
+      .catch(() => null)
+  );
+  return error.data?.code === "REAUTH_REQUIRED";
+}
+
 export default function Hosted({ children }: AccountProps) {
   const [screen, setScreen] = useState<Screen>({
     page: window.isSecureContext ? "loading" : "insecure",
@@ -158,7 +178,8 @@ export default function Hosted({ children }: AccountProps) {
     };
   }, [screen]);
 
-  function open({ user, token }: SignInResponse) {
+  function open({ user, exportKeys, ...session }: Session) {
+    let { token } = session;
     const lifetime = new AbortController();
     function expire() {
       if (lifetime.signal.aborted) return;
@@ -195,12 +216,22 @@ export default function Hosted({ children }: AccountProps) {
         displayName: user.displayName,
         username: user.username,
         signOut: leave,
+        exportKeys,
+        async confirm(password) {
+          const next = await confirm(user.username, user.id, password);
+          if (lifetime.signal.aborted) return signOut(next.token);
+          const old = token;
+          token = next.token;
+          exportKeys.splice(0, exportKeys.length, ...next.exportKeys);
+          // It ends by itself if this fails.
+          await signOut(old).catch(() => undefined);
+        },
         async request(path, init) {
           const signal = init?.signal
             ? AbortSignal.any([lifetime.signal, init.signal])
             : lifetime.signal;
           const response = await request(path, { ...init, signal }, token);
-          if (response.status === 401) expire();
+          if (response.status === 401 && !(await onlyOld(response))) expire();
           return response;
         },
       },

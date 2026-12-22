@@ -3,8 +3,9 @@
 mod sync;
 
 use async_trait::async_trait;
-use habits_core::records::{CivilDay, DueWindow, HabitSummary, Push, RecordRepository};
+use habits_core::records::{CivilDay, HabitSummary, Push, RecordRepository};
 use habits_core::{DomainError, DomainResult};
+use habits_domain::{Date, Tracker};
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -84,16 +85,13 @@ async fn persist(
     time: i64,
 ) -> DomainResult<i64> {
     if event {
-        let parent = data.and_then(|value| value["habitId"].as_str());
         return sqlx::query_scalar(
-            "INSERT INTO completions(owner_id,id,habit_id,data,updated_at) VALUES($1,$2,$3,$4,$5)
-             ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,
-                habit_id=COALESCE(EXCLUDED.habit_id,completions.habit_id),data=EXCLUDED.data
+            "INSERT INTO completions(owner_id,id,data,updated_at) VALUES($1,$2,$3,$4)
+             ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,data=EXCLUDED.data
              RETURNING seq",
         )
         .bind(owner)
         .bind(id)
-        .bind(parent)
         .bind(data)
         .bind(time)
         .fetch_one(db)
@@ -184,9 +182,12 @@ impl RecordRepository for PostgresRecords {
         .fetch_one(&mut *tx)
         .await
         .map_err(failure)?;
-        if let Some(window) = DueWindow::from_habit(&habit, on)? {
-            let (start, end) = window.day_range();
-            let counts = sqlx::query_as(
+        let tracker = |counts: Vec<(Date, u32)>| {
+            Tracker::new(&habit, counts)
+                .map_err(|error| DomainError::internal("database.records.habit.invalid", error))
+        };
+        if let Some((start, end)) = tracker(Vec::new())?.next_due_range(on.0) {
+            let counts: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT data->>'day', count(*)
                  FROM completions
                  WHERE owner_id=$1 AND habit_id=$2 AND data IS NOT NULL
@@ -195,12 +196,16 @@ impl RecordRepository for PostgresRecords {
             )
             .bind(owner)
             .bind(id)
-            .bind(start)
-            .bind(end)
+            .bind(start.to_string())
+            .bind(end.to_string())
             .fetch_all(&mut *tx)
             .await
             .map_err(failure)?;
-            summary.next_occurrence = window.next(&counts);
+            let counts = counts
+                .into_iter()
+                .filter_map(|(day, count)| Some((day.parse().ok()?, u32::try_from(count).ok()?)))
+                .collect();
+            summary.next_occurrence = tracker(counts)?.next_due(on.0).map(|day| day.to_string());
         }
         tx.commit().await.map_err(failure)?;
         Ok(summary)
@@ -286,9 +291,15 @@ impl RecordRepository for PostgresRecords {
         tx.commit().await.map_err(failure)
     }
 
-    async fn sync(&self, owner: Uuid, cursor: i64, push: Vec<Push>) -> DomainResult<Value> {
+    async fn sync(
+        &self,
+        owner: Uuid,
+        cursor: i64,
+        push: Vec<Push>,
+        erase: bool,
+    ) -> DomainResult<Value> {
         let mut tx = self.begin(owner).await?;
-        let result = sync::exchange(&mut tx, owner, cursor, push).await?;
+        let result = sync::exchange(&mut tx, owner, cursor, push, erase).await?;
         tx.commit().await.map_err(failure)?;
         Ok(result)
     }

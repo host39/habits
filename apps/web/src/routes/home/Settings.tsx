@@ -11,14 +11,29 @@ import {
 } from "@web/habits/preferences";
 import { format, hourName, linkedApps, linkedServer, quantity } from "@web/routes/home/display";
 import { Icon } from "@web/routes/home/Icon";
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { Encryption } from "@web/routes/home/useHabits";
+import {
+  lazy,
+  type PointerEvent,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import "@web/assets/styles/settings.css";
+
+/** Only accounts on a server need encryption, so local builds leave it out. */
+const EncryptionSettings = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/routes/home/Encryption"))
+  : null;
 
 const sections = {
   general: "General",
   appearance: "Appearance",
   home: "Home",
   reminders: "Reminders",
+  ...(EncryptionSettings && { encryption: "Encryption" }),
   links: "Linked Apps",
   data: "Data And Export",
   account: "Account",
@@ -31,6 +46,7 @@ const days = Array.from({ length: 7 }, (_, index) =>
 
 type SettingsProps = {
   account: Account;
+  encryption: Encryption;
   options: Preferences;
   setOptions: (patch: Partial<Preferences>) => void;
   habits: Habit[];
@@ -377,7 +393,8 @@ function Reminders({ options, setOptions }: OptionProps) {
 }
 
 export function Settings(props: SettingsProps) {
-  const { account, habits, archived, phone, section } = props;
+  const { account, encryption, habits, archived, phone, section } = props;
+  const encrypted = encryption.status === "unlocked";
   const [current, setCurrent] = useState(section ?? "general");
   useEffect(() => {
     if (section) document.getElementById(section)?.focus();
@@ -410,9 +427,18 @@ export function Settings(props: SettingsProps) {
           <Appearance {...props} />
           {!phone && <HomeSections {...props} />}
           <Reminders {...props} />
+          {EncryptionSettings && account && (
+            <Section id="encryption" title="Encryption">
+              <Suspense>
+                <EncryptionSettings account={account} encryption={encryption} />
+              </Suspense>
+            </Section>
+          )}
           <Section id="links" title="Linked Apps">
             {linkedApps.map(([app, name]) => {
-              const linked = habits.filter((habit) => linkedServer(habit, app)).length;
+              const linked = encrypted
+                ? 0
+                : habits.filter((habit) => linkedServer(habit, app)).length;
               return (
                 <Row
                   key={app}
@@ -420,11 +446,14 @@ export function Settings(props: SettingsProps) {
                   note={!phone && linked ? `${quantity(linked, "Habit")} Linked` : undefined}
                 >
                   <span className={linked ? "connected" : "muted"}>
-                    {linked ? "Connected" : "Not Connected"}
+                    {encrypted ? "Off" : linked ? "Connected" : "Not Connected"}
                   </span>
                 </Row>
               );
             })}
+            {encrypted && (
+              <p className="notes">Linked apps cannot read habits while encryption is on.</p>
+            )}
           </Section>
           <Section id="data" title="Data And Export">
             <Row label="Completion Events">

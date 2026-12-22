@@ -5,10 +5,11 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 use habits_api::{AppConfig, AppDependencies, create_app};
-use habits_database::Env;
 use habits_database::config::{connect_options, pool_options};
+use habits_database::{DbPool, Env};
 use habits_middleware::{REQUEST_ID_HEADER, RsAuth};
 use rsauth::testing::{FakeOpaque, Fakes};
+use rsauth::vault::{Header, Keys, OsRandom, RecoveryKey, new_id};
 use rsauth::{AuthConfig, ClientInfo, SessionToken, Signups};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -20,9 +21,13 @@ const SUMMARY: &str = "/api/v1/habits/walk/summary";
 const EVENTS: &str = "/api/v1/habits/walk/completions";
 const EVENT: &str = "/api/v1/habits/walk/completions/first";
 const SYNC: &str = "/api/v1/sync";
+const DECRYPT: &str = "/api/v1/sync/decrypt";
+const VAULT: &str = "/api/auth/vault";
+const LABEL: &str = "habits/record/v1";
 
 struct Client {
     app: Router,
+    db: DbPool,
     token: Option<SessionToken>,
     markers: Vec<&'static str>,
 }
@@ -62,9 +67,9 @@ async fn clients_with_links(enabled: bool) -> (Client, Client) {
         .expect("test database");
     sqlx::raw_sql(
         "CREATE TEMP SEQUENCE habit_changes;
-         CREATE TEMP TABLE habits (LIKE public.habits INCLUDING CONSTRAINTS INCLUDING INDEXES);
+         CREATE TEMP TABLE habits (LIKE public.habits INCLUDING CONSTRAINTS INCLUDING GENERATED INCLUDING INDEXES);
          CREATE TEMP TABLE completions (
-             LIKE public.completions INCLUDING CONSTRAINTS INCLUDING INDEXES,
+             LIKE public.completions INCLUDING CONSTRAINTS INCLUDING GENERATED INCLUDING INDEXES,
              FOREIGN KEY (owner_id, habit_id) REFERENCES habits (owner_id, id) ON DELETE CASCADE
          );
          ALTER TABLE pg_temp.habits ALTER seq SET DEFAULT nextval('pg_temp.habit_changes');
@@ -78,19 +83,28 @@ async fn clients_with_links(enabled: bool) -> (Client, Client) {
         .registration(Signups::Open)
         .setup_token(SETUP)
         .opaque_setup(Fakes::SETUP)
+        .vault(true)
         .build()
         .expect("test settings");
+    // The provider falls back to its own digest, which checks the proofs of a real vault client.
+    let mut ports = Fakes::new().ports();
+    ports.digest = None;
     let auth = RsAuth::builder()
-        .ports(Fakes::new().ports())
+        .ports(ports)
         .config(settings)
         .build()
         .await
         .expect("test provider");
     let admin = register(&auth, "admin_test", Some(SETUP)).await;
     let user = register(&auth, "user_test", None).await;
-    let app = create_app(AppDependencies { config, db, auth });
+    let app = create_app(AppDependencies {
+        config,
+        db: db.clone(),
+        auth,
+    });
     let client = |token| Client {
         app: app.clone(),
+        db: db.clone(),
         token: Some(token),
         markers: Vec::new(),
     };
@@ -151,6 +165,29 @@ impl Client {
 
     async fn get(&self, path: &str, status: u16) -> Value {
         self.send("GET", path, Body::empty(), status).await
+    }
+
+    /// Turns encryption on with a recovery key as the only slot.
+    async fn create_vault(&self) -> Keys {
+        let keys = Keys::generate(&mut OsRandom);
+        let recovery = RecoveryKey::generate(&mut OsRandom);
+        let slot = keys
+            .recovery(
+                &mut OsRandom,
+                &new_id(&mut OsRandom),
+                "Recovery Key",
+                &recovery,
+            )
+            .expect("recovery slot");
+        let vault = keys.create(vec![slot], 1).expect("vault");
+        let body = serde_json::to_value(vault).expect("vault body");
+        self.post(VAULT, &body, 201).await;
+        keys
+    }
+
+    async fn vault(&self) -> Header {
+        let body = self.get(VAULT, 200).await;
+        serde_json::from_value(body["data"].clone()).expect("vault header")
     }
 
     async fn sync(&self, request: Value) -> Value {
@@ -684,4 +721,200 @@ async fn scheduled_undo_and_readd_require_the_latest_revision() {
     let replay = owner.sync(json!({"push":[stale]})).await;
     assert_eq!(replay["rejected"][0]["current"]["data"], event(&id));
     assert_eq!(owner.get(EVENTS, 200).await["items"], json!([event(&id)]));
+}
+
+fn seal(keys: &Keys, kind: &str, id: &str, data: &Value) -> Value {
+    let envelope = keys
+        .seal_value(&mut OsRandom, LABEL, kind, id, data)
+        .expect("envelope");
+    json!({"kind":kind,"id":id,"data":envelope,"updatedAt":10})
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_encrypted_account_takes_only_records_under_its_key() {
+    let (mut owner, other) = clients_with_links(true).await;
+    let walk = habit("Walk");
+    let plain = json!({"kind":"habits","id":"walk","data":walk,"updatedAt":10});
+    let stranger = Keys::generate(&mut OsRandom);
+    let refused = owner
+        .post(
+            SYNC,
+            &json!({"push":[seal(&stranger, "habits", "walk", &walk)]}),
+            409,
+        )
+        .await;
+    assert_eq!(refused["code"], "ENCRYPTION_OFF");
+
+    let keys = owner.create_vault().await;
+    for (change, code) in [
+        (plain.clone(), "ENCRYPTION_REQUIRED"),
+        (
+            seal(&stranger, "habits", "walk", &walk),
+            "ENCRYPTION_KEY_REPLACED",
+        ),
+    ] {
+        let sealed = seal(&keys, "habits", "run", &walk);
+        let refused = owner
+            .post(SYNC, &json!({"push":[sealed, change]}), 409)
+            .await;
+        assert_eq!(refused["code"], code);
+    }
+    for (method, path, body) in [
+        ("GET", HABITS, Value::Null),
+        ("POST", HABITS, walk.clone()),
+        ("GET", HABIT, Value::Null),
+        ("PUT", HABIT, walk.clone()),
+        ("DELETE", HABIT, Value::Null),
+        ("GET", SUMMARY, Value::Null),
+        ("GET", EVENTS, Value::Null),
+        ("POST", EVENTS, event("first")),
+        ("DELETE", EVENT, Value::Null),
+    ] {
+        let refused = owner.send(method, path, body.to_string(), 409).await;
+        assert_eq!(refused["code"], "ENCRYPTION_REQUIRED", "{method} {path}");
+    }
+    owner.markers = vec!["1"];
+    let refused = owner.post(SYNC, &json!({}), 409).await;
+    assert_eq!(refused["code"], "ENCRYPTION_REQUIRED");
+    owner.markers.clear();
+    assert_eq!(owner.sync(json!({})).await["pull"], json!([]));
+
+    let mut leaky = seal(&keys, "habits", "walk", &walk);
+    leaky["data"]["name"] = json!("Walk");
+    let derived = seal(&keys, "completions", "occurrence-a", &event("occurrence-a"));
+    let sealed = seal(&keys, "habits", "run", &walk);
+    let result = owner.sync(json!({"push":[leaky, derived, sealed]})).await;
+    assert_eq!(result["rejected"].as_array().expect("rejected").len(), 2);
+    assert_eq!(result["accepted"][0]["id"], "run");
+
+    // A change based on an older revision cannot win by its time alone.
+    let mut late = seal(&keys, "habits", "run", &walk);
+    late["updatedAt"] = json!(99);
+    let conflict = owner.sync(json!({"push":[late]})).await;
+    assert_eq!(conflict["rejected"][0]["reason"], "conflict");
+    assert_eq!(
+        conflict["rejected"][0]["current"]["data"],
+        sealed_data(&result, &conflict)
+    );
+
+    // Encryption is a choice of each account.
+    assert_eq!(
+        other.sync(json!({"push":[plain]})).await["accepted"][0]["id"],
+        "walk"
+    );
+}
+
+/// The stored envelope as the pull of `conflict` shows it.
+fn sealed_data(accepted: &Value, conflict: &Value) -> Value {
+    assert_eq!(conflict["pull"][0]["seq"], accepted["accepted"][0]["seq"]);
+    conflict["pull"][0]["data"].clone()
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_dump_of_an_encrypted_account_holds_no_content() {
+    let (owner, _) = clients().await;
+    let walk = habit("Secret Walk");
+    let old = format!("occurrence-{}", "a".repeat(64));
+    let gone = format!("occurrence-{}", "b".repeat(64));
+    owner.post(HABITS, &walk, 201).await;
+    for id in [&old, &gone] {
+        owner.post(EVENTS, &event(id), 201).await;
+    }
+    owner
+        .send("DELETE", &format!("{EVENTS}/{gone}"), Body::empty(), 204)
+        .await;
+    let before = owner.sync(json!({})).await;
+    let revision = |id: &str| {
+        let records = before["pull"].as_array().expect("records");
+        records
+            .iter()
+            .find(|record| record["id"] == id)
+            .expect("stored record")["seq"]
+            .clone()
+    };
+
+    let keys = owner.create_vault().await;
+    let mut sealed = seal(&keys, "habits", "walk", &walk);
+    sealed["base"] = revision("walk");
+    let erase = |id: &str| json!({"kind":"completions","id":id,"data":null,"updatedAt":10,"base":revision(id)});
+    let push = json!([
+        sealed,
+        seal(&keys, "completions", "slot-a", &event("slot-a")),
+        erase(&old),
+        erase(&gone)
+    ]);
+    let saved = owner
+        .sync(json!({"cursor":before["cursor"],"push":push}))
+        .await;
+    assert_eq!(saved["accepted"].as_array().expect("accepted").len(), 4);
+    assert_eq!(saved["rejected"], json!([]));
+
+    let dump: Vec<String> = sqlx::query_scalar(
+        "SELECT to_jsonb(h)::text FROM habits h UNION ALL SELECT to_jsonb(c)::text FROM completions c",
+    )
+    .fetch_all(&owner.db)
+    .await
+    .expect("dump");
+    assert_eq!(dump.len(), 2);
+    let dump = dump.join("\n");
+    for content in [
+        "Secret",
+        "Health",
+        "FREQ",
+        "2024",
+        "tasks.example",
+        "occurrence",
+        "habitId",
+    ] {
+        assert!(!dump.contains(content), "{content} in {dump}");
+    }
+    assert!(dump.contains("\"habit_id\": null"));
+
+    // A second device opens everything. A record served under another id or kind does not open.
+    let pull = owner.sync(json!({})).await["pull"].clone();
+    let envelope = serde_json::from_value(pull[0]["data"].clone()).expect("envelope");
+    let opened: Value = keys
+        .open_value(LABEL, "habits", "walk", &envelope)
+        .expect("open");
+    assert_eq!(opened, walk);
+    for (kind, id) in [("habits", "run"), ("completions", "walk")] {
+        assert!(
+            keys.open_value::<Value>(LABEL, kind, id, &envelope)
+                .is_err()
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn records_return_to_plaintext_before_encryption_ends() {
+    let (owner, _) = clients().await;
+    let walk = habit("Walk");
+    let plain = |seq: &Value| json!({"push":[{"kind":"habits","id":"walk","data":walk,"updatedAt":5,"base":seq}]});
+    let early = owner.post(DECRYPT, &plain(&Value::Null), 409).await;
+    assert_eq!(early["code"], "ENCRYPTION_OFF");
+
+    let keys = owner.create_vault().await;
+    let sealed = seal(&keys, "habits", "walk", &walk);
+    let saved = owner.sync(json!({"push":[sealed]})).await;
+    let base = &saved["accepted"][0]["seq"];
+    for change in [
+        sealed,
+        json!({"kind":"habits","id":"walk","data":null,"updatedAt":5}),
+    ] {
+        owner.post(DECRYPT, &json!({"push":[change]}), 400).await;
+    }
+    let stale = owner.post(DECRYPT, &plain(&Value::Null), 200).await;
+    assert_eq!(stale["rejected"][0]["reason"], "conflict");
+    owner.post(SYNC, &plain(base), 409).await;
+    let written = owner.post(DECRYPT, &plain(base), 200).await;
+    assert_eq!(written["accepted"][0]["id"], "walk");
+
+    let header = owner.vault().await;
+    let disable = keys.disable(&header, Some(1)).expect("proof");
+    let body = serde_json::to_value(disable).expect("disable body");
+    owner.post("/api/auth/vault/disable", &body, 204).await;
+    assert_eq!(owner.get(HABIT, 200).await["data"], walk);
 }

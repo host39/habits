@@ -42,7 +42,7 @@ utoipa-swagger-ui = { workspace = true, optional = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }
-rsauth = { workspace = true, features = ["testing"] }
+rsauth = { workspace = true, features = ["testing", "vault-os"] }
 sqlx = { workspace = true, features = ["postgres"] }
 tower = { workspace = true, features = ["util"] }
 

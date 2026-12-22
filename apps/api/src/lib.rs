@@ -15,8 +15,8 @@ use habits_core::records::Records;
 use habits_database::DbPool;
 use habits_database::repositories::records::PostgresRecords;
 use habits_middleware::{
-    CorsOptions, RsAuth, catch_panics, cors, deadline, method_not_allowed, not_found, request_id,
-    request_logger, security_headers,
+    AccountVaults, CorsOptions, RsAuth, catch_panics, cors, deadline, method_not_allowed,
+    not_found, request_id, request_logger, security_headers,
 };
 
 pub use crate::config::{AppConfig, AppState};
@@ -35,7 +35,10 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
     };
     let state = AppState {
         config: Arc::new(config),
-        records: Records::new(Arc::new(PostgresRecords::new(db.clone()))),
+        records: Records::new(
+            Arc::new(PostgresRecords::new(db.clone())),
+            Arc::new(AccountVaults::new(auth.clone())),
+        ),
         db,
     };
 

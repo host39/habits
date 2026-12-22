@@ -57,7 +57,7 @@ mod tests {
         assert!(paths["/api/auth/setup"]["get"].is_object());
         assert!(paths["/api/auth/opaque/login/start"]["post"].is_object());
         assert!(paths["/api/admin/users"]["get"].is_object());
-        assert!(paths.get("/api/auth/vault").is_none());
+        assert!(paths["/api/auth/vault"]["get"].is_object());
         assert!(response.body["components"]["securitySchemes"]["bearerAuth"].is_object());
         assert!(response.body["components"]["schemas"]["ErrorResponse"].is_object());
     }

@@ -1,0 +1,14 @@
+.encryption-step { display: grid; gap: 14px; }
+.encryption-step ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
+.encryption-step label { display: grid; gap: 5px; font-size: 12px; color: var(--slate); }
+.encryption-step label > input:not([type="checkbox"]) { width: 100%; color: var(--ink); font-size: 16px; }
+.app .encryption-step .tick { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.app .encryption-step .tick input { width: 18px; min-height: 18px; accent-color: var(--accent); }
+.encryption-step small { color: var(--slate); }
+.encryption-step .error-banner { margin: 0; }
+.encryption-step > .actions:last-child { justify-content: flex-end; }
+.recovery-key { padding: 12px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
+
+@media (max-width: 700px) {
+  .app .encryption-step button { min-height: 44px; flex: 1; }
+}

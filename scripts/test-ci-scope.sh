@@ -22,7 +22,7 @@ expect() {
   fi
 }
 
-mkdir -p apps/api apps/web/src apps/dap/src packages/contracts scripts/mobile
+mkdir -p apps/api apps/web/src apps/dap/src packages/contracts packages/domain/src scripts/mobile
 touch README.md
 commit
 base=$(git rev-parse HEAD)
@@ -43,6 +43,9 @@ expect push "$(git rev-parse HEAD^)" 'false true false false'
 touch packages/contracts/schema.rs
 commit
 expect push "$(git rev-parse HEAD^)" 'true true false false'
+touch packages/domain/src/tracker.rs
+commit
+expect push "$(git rev-parse HEAD^)" 'true true false false'
 mkdir -p apps/api deploy
 touch apps/api/Dockerfile
 commit
@@ -61,7 +64,7 @@ commit
 expect push "$(git rev-parse HEAD^)" 'false false true false'
 touch Cargo.lock
 commit
-expect push "$(git rev-parse HEAD^)" 'true false false true'
+expect push "$(git rev-parse HEAD^)" 'true true false true'
 touch unknown
 commit
 expect push "$(git rev-parse HEAD^)" "$full"

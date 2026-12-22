@@ -9,6 +9,7 @@
 //! | `Domain` | 400 |
 //! | `Forbidden` | 403 |
 //! | `EntityNotFound` | 404 |
+//! | `Conflict` | 409 |
 //! | `BusinessRule` | 422 |
 //! | `Internal` | 500 (generic message; details only in logs) |
 
@@ -79,6 +80,7 @@ fn status_code(error: &DomainError) -> StatusCode {
         DomainError::Forbidden { .. } => StatusCode::FORBIDDEN,
         DomainError::EntityNotFound { .. } => StatusCode::NOT_FOUND,
         DomainError::Validation { .. } | DomainError::Domain { .. } => StatusCode::BAD_REQUEST,
+        DomainError::Conflict { .. } => StatusCode::CONFLICT,
         DomainError::BusinessRule { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         DomainError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -164,6 +166,7 @@ mod tests {
             DomainError::forbidden("Not allowed").with_context("max", 80),
             DomainError::new("Domain failure", "CUSTOM").with_context("max", 80),
             DomainError::business_rule("Rule violated", "RULE").with_context("max", 80),
+            DomainError::conflict("Changed", "CHANGED").with_context("max", 80),
         ] {
             assert_eq!(
                 json_body(&error)["details"],
@@ -195,6 +198,13 @@ mod tests {
             json_body(&error),
             json!({ "error": "Rule violated", "code": "RULE_VIOLATED" })
         );
+    }
+
+    #[test]
+    fn maps_conflict_to_409() {
+        let error = DomainError::conflict("Encryption is on", "ENCRYPTION_REQUIRED");
+        assert_eq!(status_code(&error), StatusCode::CONFLICT);
+        assert_eq!(json_body(&error)["code"], "ENCRYPTION_REQUIRED");
     }
 
     #[test]

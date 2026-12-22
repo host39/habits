@@ -25,17 +25,17 @@ try {
     await field("username").fill("test_admin");
     await field("password").fill(password);
   }
-  async function leave() {
+  async function leave(kept = []) {
     await button("Account Menu").click();
-    await page.getByText("Sign Out", { exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
     await button("Sign In").waitFor();
     assert.equal(await page.getByText("Exercise", { exact: true }).count(), 0);
     assert.deepEqual(
       await page.evaluate(() => [
-        ...Object.entries(localStorage),
+        ...Object.entries(localStorage).sort(),
         ...Object.entries(sessionStorage),
       ]),
-      [["habits.local", "private-local-profile"]]
+      [["habits.local", "private-local-profile"], ...kept]
     );
   }
   await page.goto(address);
@@ -100,10 +100,124 @@ try {
   await button("Add Completion For Exercise").click();
   await button("Undo Last For Exercise").waitFor();
   await button("Close").click();
+
+  // Encryption: a recovery key first, then nothing readable leaves the browser.
+  const dialog = page.getByRole("dialog");
+  const step = (name) => dialog.getByRole("button", { name, exact: true });
+  const sent = [];
+  context.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/v1/")) sent.push(request.postData());
+  });
+  async function settings() {
+    await button("Account Menu").click();
+    await button("Settings").click();
+  }
+  /** Goes through the two steps that make a new key, and returns its recovery key. */
+  async function makeKey(action) {
+    await field("password").fill(password);
+    await step("Continue").click();
+    const output = dialog.getByRole("status", { name: "Recovery Key" });
+    await output.getByText(/-/).waitFor();
+    assert(await step(action).isDisabled());
+    const recovery = await output.textContent();
+    await dialog.getByLabel("I Saved My Recovery Key").check();
+    await step(action).click();
+    await dialog.waitFor({ state: "detached" });
+    return recovery;
+  }
+  await settings();
+  await button("Turn On").click();
+  const old = await makeKey("Turn On Encryption");
+  await button("Turn Off").waitFor();
+  await page.getByText("Linked apps cannot read habits while encryption is on.").waitFor();
+  assert(sent.some((body) => body.includes('"sealed"')));
+  sent.length = 0;
+  await button("Use My Password").waitFor({ state: "detached" });
+
+  // A replaced key ends the old recovery key.
+  await page
+    .locator(".setting", { hasText: "Encryption Key" })
+    .getByRole("button", { name: "Replace", exact: true })
+    .click();
+  const recovery = await makeKey("Replace Key");
+  await button("Remove Sign-In Password").click();
+  await button("Use My Password").waitFor();
+  const epoch = await page.evaluate(() =>
+    Object.entries(localStorage).filter(([key]) => key.startsWith("habits.vault."))
+  );
+  assert.equal(epoch.length, 1);
+  assert.match(epoch[0][1], /^[0-9]+$/);
+  await leave(epoch);
+
+  // Without the password, a sign-in shows nothing until the recovery key opens it.
+  await credentials();
+  await button("Sign In").click();
+  const phrase = page.getByLabel("Recovery Key", { exact: true });
+  await phrase.fill(old);
+  await button("Unlock").click();
+  await page.getByRole("alert").getByText("That recovery key is not right.").waitFor();
+  await phrase.fill(recovery);
+  await button("Unlock").click();
+  await ready();
+  await button("Calendar").click();
+  await button("Correct Exercise").click();
+  await button("Undo Last For Exercise").waitFor();
+  await button("Close").click();
+
+  // A passkey unlocks another browser. Browsers bind it to a domain, so this uses localhost.
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  const devtools = await second.newCDPSession(other);
+  await devtools.send("WebAuthn.enable");
+  await devtools.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "usb",
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  const press = (name) => other.getByRole("button", { name, exact: true }).click();
+  async function signIn() {
+    await other.goto(address.replace("127.0.0.1", "localhost"));
+    await other.locator('input[name="username"]').fill("test_admin");
+    await other.locator('input[name="password"]').fill(password);
+    await press("Sign In");
+  }
+  await signIn();
+  await other.getByLabel("Recovery Key", { exact: true }).fill(recovery);
+  await press("Unlock");
+  await press("Account Menu");
+  await press("Settings");
+  await other
+    .locator(".setting", { hasText: "Security Keys" })
+    .getByRole("button", { name: "Add", exact: true })
+    .click();
+  await other.locator('input[name="name"]').fill("Test Key");
+  await other.getByRole("dialog").getByRole("button", { name: "Add Security Key" }).click();
+  await other.getByRole("button", { name: "Remove Test Key" }).waitFor();
+  await signIn();
+  await press("Use A Security Key");
+  await other.getByText("Exercise", { exact: true }).first().waitFor();
+
+  // Turning off makes the records readable again, and the other browser follows.
+  for (const body of sent) assert.doesNotMatch(body ?? "", /Exercise|FREQ|schedules/);
+  await settings();
+  await button("Turn Off").click();
+  await step("Turn Off Encryption").click();
+  await dialog.waitFor({ state: "detached" });
+  await button("Turn On").waitFor();
+  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await press("Account Menu");
+  await press("Settings");
+  await other.getByRole("button", { name: "Turn On", exact: true }).waitFor();
   await leave();
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sign-out, sign-in, storage isolation, deep link, completion persistence, device refresh and reconnection passed."
+    "Hosted setup, sign-out, sign-in, storage isolation, deep link, completion persistence, device refresh, reconnection and encryption passed."
   );
 } finally {
   await browser.close();

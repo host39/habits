@@ -1,10 +1,12 @@
-.PHONY: help install update update-latest setup dev dev-api dev-web run-api migrate seed migrations contracts test audit check build clean
+.PHONY: help install update update-latest setup dev dev-api dev-web run-api migrate seed migrations contracts wasm tools test audit check build clean
 
 .DEFAULT_GOAL := help
 
 API_ENV := apps/api/.env.local
 WITH_API_ENV := bash scripts/with-env.sh $(API_ENV)
 CONTRACTS_TS := packages/contracts/ts/generated
+# The wasm-bindgen CLI must match the crate version pinned in Cargo.toml.
+WASM_BINDGEN := $(shell sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)
 
 help:
 	@echo "Targets:"
@@ -19,6 +21,8 @@ help:
 	@echo "  seed           Apply local SQL seed files"
 	@echo "  migrations     Scaffold a migration pair (name=<name>)"
 	@echo "  contracts      Regenerate TypeScript bindings from Rust contracts"
+	@echo "  wasm           Build the habit rules and the key vault to WebAssembly for the web app"
+	@echo "  tools          Install the wasm32 target and the matching wasm-bindgen CLI"
 	@echo "  test           Rust and TypeScript unit tests"
 	@echo "  audit          Dependency advisories, licenses, and sources (needs cargo-deny and the network)"
 	@echo "  check          Format, lint, type-check, test, and check dependency boundaries"
@@ -34,6 +38,7 @@ help:
 install:
 	pnpm install
 	cargo fetch
+	$(MAKE) --no-print-directory wasm
 
 update:
 	pnpm update
@@ -77,11 +82,18 @@ contracts:
 	rm -rf $(CONTRACTS_TS)
 	cargo test -q -p habits-contracts export_bindings
 
-test:
+wasm:
+	pnpm --filter @habits/wasm build
+
+tools:
+	rustup target add wasm32-unknown-unknown
+	cargo install wasm-bindgen-cli --version $(WASM_BINDGEN) --locked
+
+test: wasm
 	cargo test --workspace
 	pnpm test
 
-check:
+check: wasm
 	cargo fmt --all
 	pnpm check:fix:all
 	pnpm check:markdown:fix
@@ -103,6 +115,7 @@ audit:
 
 build:
 	cargo build --release -p habits-api -p habits-database
+	$(MAKE) --no-print-directory wasm
 	pnpm --filter @habits/web build
 
 clean:

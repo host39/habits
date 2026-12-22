@@ -1,5 +1,6 @@
 import { type Account, AccountGate } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
+import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 import { atRisk, dateKey, done, due, type Habit, weekday } from "@web/habits/model";
 import {
   colours,
@@ -24,9 +25,11 @@ import { Search, SearchDialog } from "@web/routes/home/Search";
 import { Settings } from "@web/routes/home/Settings";
 import { TabBar, TopBar } from "@web/routes/home/TopBar";
 import { useHabits } from "@web/routes/home/useHabits";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "@web/assets/styles/home.css";
+
+const Unlock = import.meta.env.HABITS_SERVER ? lazy(() => import("@web/routes/home/Unlock")) : null;
 
 function currentHabit(path: string, habits: Habit[]): Habit | undefined {
   if (!path.startsWith("/habits/")) return undefined;
@@ -219,7 +222,8 @@ function useDevice(key: string, notify: (message: string) => void) {
 }
 
 function Home({ account }: { account: Account }) {
-  const { habits, error, notice, setNotice, saving, retry, update } = useHabits(account);
+  const { habits, error, notice, setNotice, saving, retry, update, encryption } =
+    useHabits(account);
   const key = account ? `${preferenceKey}.${account.id}` : preferenceKey;
   const { options, setOptions, now, setNow, phone } = useDevice(key, setNotice);
   const [modal, setModal] = useState<Modal | null>(null);
@@ -355,6 +359,7 @@ function Home({ account }: { account: Account }) {
         return (
           <Settings
             account={account}
+            encryption={encryption}
             habits={habits}
             options={options}
             setOptions={setOptions}
@@ -432,6 +437,13 @@ function Home({ account }: { account: Account }) {
         );
     }
   }
+
+  if (Unlock && account && ["locked", "unproven"].includes(encryption.status))
+    return (
+      <Suspense fallback={<DefaultLoading />}>
+        <Unlock account={account} encryption={encryption} />
+      </Suspense>
+    );
 
   const failure = account ? (
     <div className="error-banner" role="alert">

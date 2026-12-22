@@ -16,11 +16,14 @@ license = "PolyForm-Noncommercial-1.0.0"
 habits-contracts = { path = "packages/contracts" }
 habits-core = { path = "packages/core" }
 habits-database = { path = "packages/database" }
+habits-domain = { path = "packages/domain" }
 habits-logger = { path = "packages/logger" }
 habits-middleware = { path = "packages/middleware" }
 
 # External crates
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "2cf12dc00de6491a731037f6212d16d6ee1523e8", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "b80c6272c04650b304233bba5216b028e7eca7e2", default-features = false }
+# The browser side of the key vault (`packages/vault`), the crate behind the npm package `@rsauth/vault`.
+rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "b80c6272c04650b304233bba5216b028e7eca7e2" }
 async-trait = "0.1.89"
 jiff = { version = "0.2.46", default-features = false, features = ["std"] }
 url = "2.5.9"
@@ -43,6 +46,8 @@ utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
 utoipa-swagger-ui = { version = "10.0.2", default-features = false, features = ["axum", "vendored"] }
 uuid = "1.18.1"
+# The `wasm-bindgen` CLI must have the same version (`make tools`).
+wasm-bindgen = "=0.2.130"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

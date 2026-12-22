@@ -33,6 +33,7 @@ Started from [Rust Initialization](https://github.com/atb00ker/template-rust-ini
 ## Prerequisites
 
 - Rust stable (see `rust-toolchain.toml`; rustup installs it on first build)
+- The wasm32 target and the wasm-bindgen CLI: run `make tools` once
 - Node.js 22 (see `.nvmrc`) and pnpm 10
 - Docker (for the local Postgres database)
 - Make (optional, recommended)
@@ -46,10 +47,11 @@ The [Docker Compose guide](docs/deployment-container.md) covers installation, fi
 
 ## Quick Start
 
-Run the standalone frontend with Node.js 22 and pnpm 10.
+The web app runs the habit rules as WebAssembly, so building it needs Rust.
 
 ```bash
-pnpm install --frozen-lockfile
+make tools
+make install
 make dev-web
 ```
 
@@ -63,7 +65,9 @@ For the separate development stack, use `make setup` and `make dev`. API info is
 
 | Command | Description |
 | --- | --- |
-| `make install` | Install pnpm and Cargo dependencies |
+| `make install` | Install pnpm and Cargo dependencies and build the WebAssembly modules |
+| `make tools` | Install the wasm32 target and the matching wasm-bindgen CLI |
+| `make wasm` | Build the habit rules and the key vault to WebAssembly, after a change to `packages/domain` |
 | `make update` | Update dependencies within semver ranges |
 | `make update-latest` | Update pnpm dependencies to latest stable; bump Cargo versions in `Cargo.toml` by hand |
 | `make setup` | Install, generate local env and auth secrets, start DB, migrate, seed |
@@ -101,6 +105,9 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | `apps/apk` | `habits-apk` + `@habits/apk` | Tauri 2 shell for Android ([README](./apps/apk/README.md)) |
 | `apps/ios` | `habits-ios` + `@habits/ios` | Tauri 2 shell for iOS, builds only on macOS ([README](./apps/ios/README.md)) |
 | `packages/native` | `habits-native` | Shared Rust for the Tauri shells; root of their own Cargo workspace ([README](./packages/native/README.md)) |
+| `packages/domain` | `habits-domain` | Habit rules shared by the server and every device: validation, schedules, streaks, statistics |
+| `packages/wasm` | `habits-wasm` + `@habits/wasm` | The habit rules as WebAssembly for the web app; also builds the key vault module |
+| `packages/vault` | `habits-vault` | RSAuth's key vault as a WebAssembly module, loaded only for encrypted accounts |
 | `packages/core` | `habits-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `habits-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `habits-middleware` | CORS, RSAuth integration, error handler, request ID and request logger |

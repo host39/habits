@@ -43,9 +43,13 @@ For remote use, terminate HTTPS at a reverse proxy and forward the full site to 
 
 With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the encryption key and OPAQUE setup stable.
 
+## End-to-End Encryption
+
+Each person can turn on encryption for their account in **Settings**. You cannot read an encrypted account's habits or restore them for someone who lost every way to unlock. An administrator password reset ends unlocking with the old password, so the person then needs their recovery key, passphrase or security key. Security keys work on the domain where they were added, so changing the domain ends them. See [what the server still sees](./adr/006-end-to-end-encryption.md#what-the-server-sees).
+
 ## Upgrade
 
-1. Read the target version's release notes and make a backup. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
+1. Read the target version's release notes and make a backup. Builds from before end-to-end encryption need a new database. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
 2. Tag the running image for rollback with `docker image tag habits:local habits:rollback`, then build the target checkout with `docker build -f apps/api/Dockerfile -t habits:local .`. Keep the matching backup with the rollback image.
 3. Stop `app` with Compose, then repeat the install command to apply migrations and restart Habits. Preserve the environment file and database volume.
 4. Check `/health/ready`, then sign in and verify that an existing habit and its completion history are present. If a schema change prevents rollback to the old image, restore the matching backup into a fresh database.

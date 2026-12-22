@@ -1,4 +1,7 @@
+import { loadRules } from "@habits/wasm";
 import { ErrorBoundary } from "@web/components/Error/ErrorBoundary";
+import { ErrorView } from "@web/components/Error/ErrorView";
+import { log } from "@web/logging";
 import { AppRouter } from "@web/routes";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -6,13 +9,21 @@ import { BrowserRouter } from "react-router-dom";
 
 const root = document.getElementById("root");
 if (root) {
-  ReactDOM.createRoot(root).render(
-    <React.StrictMode>
-      <BrowserRouter>
-        <ErrorBoundary>
-          <AppRouter />
-        </ErrorBoundary>
-      </BrowserRouter>
-    </React.StrictMode>
+  const app = ReactDOM.createRoot(root);
+  loadRules().then(
+    () =>
+      app.render(
+        <React.StrictMode>
+          <BrowserRouter>
+            <ErrorBoundary>
+              <AppRouter />
+            </ErrorBoundary>
+          </BrowserRouter>
+        </React.StrictMode>
+      ),
+    (error: unknown) => {
+      log("error", "web.rules.load.failed", { reason: String(error) });
+      app.render(<ErrorView onRetry={() => location.reload()} />);
+    }
   );
 }

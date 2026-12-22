@@ -7,7 +7,8 @@ CREATE TABLE habits (
     id          text    NOT NULL CHECK (char_length(id) BETWEEN 1 AND 200),
     data        jsonb,
     PRIMARY KEY (owner_id, id),
-    CHECK (data IS NULL OR (jsonb_typeof(data) = 'object' AND data ? 'id' AND data->>'id' IS NOT DISTINCT FROM id))
+    CHECK (data IS NULL OR (jsonb_typeof(data) = 'object' AND (data->>'id' IS NOT DISTINCT FROM id
+           OR data ?& ARRAY['kid', 'sealed'] AND data - ARRAY['kid', 'sealed'] = '{}')))
 );
 CREATE UNIQUE INDEX habits_owner_seq ON habits (owner_id, seq);
 
@@ -16,13 +17,14 @@ CREATE TABLE completions (
     updated_at  bigint  NOT NULL CHECK (updated_at BETWEEN 0 AND 253402300799999),
     owner_id    uuid    NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
     id          text    NOT NULL CHECK (char_length(id) BETWEEN 1 AND 200),
-    habit_id    text,
+    -- Empty for a deleted or an encrypted completion.
+    habit_id    text    GENERATED ALWAYS AS (data->>'habitId') STORED,
     data        jsonb,
     PRIMARY KEY (owner_id, id),
     FOREIGN KEY (owner_id, habit_id) REFERENCES habits (owner_id, id) ON DELETE CASCADE,
-    CHECK (data IS NULL OR (habit_id IS NOT NULL AND jsonb_typeof(data) = 'object'
-           AND data ?& ARRAY['id', 'habitId', 'day', 'recordedAt']
-           AND data->>'id' IS NOT DISTINCT FROM id AND data->>'habitId' IS NOT DISTINCT FROM habit_id AND data->>'day' IS NOT NULL AND data->>'recordedAt' IS NOT NULL))
+    CHECK (data IS NULL OR (jsonb_typeof(data) = 'object' AND (data->>'id' IS NOT DISTINCT FROM id
+           AND data->>'habitId' IS NOT NULL AND data->>'day' IS NOT NULL AND data->>'recordedAt' IS NOT NULL
+           OR data ?& ARRAY['kid', 'sealed'] AND data - ARRAY['kid', 'sealed'] = '{}')))
 );
 CREATE UNIQUE INDEX completions_owner_seq ON completions (owner_id, seq);
 CREATE INDEX completions_habit ON completions (owner_id, habit_id, (data->>'day')) WHERE data IS NOT NULL;
