@@ -1,6 +1,5 @@
 import genericErrorIllustration from "@web/assets/images/generic-error.svg";
-import Button from "@web/components/Button/Button";
-import { CenteredPage } from "@web/components/Layout/CenteredPage";
+import "@web/assets/styles/auth.css";
 import path from "@web/routes/path";
 import type { FC } from "react";
 
@@ -8,31 +7,21 @@ type ErrorViewProps = {
   onRetry: () => void;
 };
 
-export const ErrorView: FC<ErrorViewProps> = ({ onRetry }) => {
-  return (
-    <CenteredPage>
-      <img
-        src={genericErrorIllustration}
-        alt="Illustration of an unexpected error"
-        className="mx-auto mb-6 h-96 w-auto"
-      />
-      <p className="text-sm font-medium uppercase tracking-[0.2em] text-slate-400">Error</p>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-        Something went wrong
-      </h1>
-      <p className="mt-3 text-sm text-slate-600 sm:text-base">
-        An unexpected error occurred. Please try again.
-      </p>
-
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
-        <Button onClick={onRetry} variant="blue">
-          Try again
-        </Button>
-        {/* A page load also clears the error. Navigating alone would keep this view open. */}
-        <Button onClick={() => window.location.assign(path.home)} variant="white">
-          Go home
-        </Button>
+export const ErrorView: FC<ErrorViewProps> = ({ onRetry }) => (
+  <main className="app account-page" data-theme="Match System">
+    <div className="text-center">
+      <img src={genericErrorIllustration} alt="" className="mx-auto mb-6 h-48 w-auto" />
+      <h1>Something Went Wrong</h1>
+      <p>An unexpected error stopped this page.</p>
+      <div className="actions justify-center">
+        <button type="button" className="primary" onClick={onRetry}>
+          Try Again
+        </button>
+        {/* A full load: moving to another page alone would keep this view open. */}
+        <button type="button" onClick={() => window.location.assign(path.home)}>
+          Go Home
+        </button>
       </div>
-    </CenteredPage>
-  );
-};
+    </div>
+  </main>
+);

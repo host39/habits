@@ -1,4 +1,5 @@
 import type { UserResponse } from "@rsauth/contracts";
+import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 import { lazy, type ReactNode, Suspense } from "react";
 
 export type Account =
@@ -15,7 +16,7 @@ const Hosted = import.meta.env.HABITS_SERVER ? lazy(() => import("@web/auth/Host
 export function AccountGate({ children }: AccountProps) {
   if (!Hosted) return children(null);
   return (
-    <Suspense fallback={<p role="status">Opening Habits…</p>}>
+    <Suspense fallback={<DefaultLoading />}>
       <Hosted>{children}</Hosted>
     </Suspense>
   );

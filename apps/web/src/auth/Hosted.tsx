@@ -5,6 +5,7 @@ import { AccountError, current, needsSetup, request, signIn, signOut } from "@we
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { type SubmitEvent, useEffect, useState } from "react";
 import "@web/assets/styles/auth.css";
+import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 
 type Screen =
   | { page: "loading" | "insecure" | "unavailable" | "leaving" }
@@ -213,6 +214,14 @@ export default function Hosted({ children }: AccountProps) {
   function refresh() {
     setScreen({ page: "loading" });
   }
+  if (screen.page === "loading" || screen.page === "leaving") {
+    return (
+      <>
+        <PageTitle page={title} />
+        <DefaultLoading label={leaving ? "Signing Out" : undefined} />
+      </>
+    );
+  }
   return (
     <main className="app account-page" data-theme="Match System">
       <PageTitle page={title} />
@@ -228,8 +237,6 @@ export default function Hosted({ children }: AccountProps) {
         {screen.page === "insecure" && (
           <p role="alert">Open Habits over HTTPS or on localhost to sign in securely.</p>
         )}
-        {screen.page === "loading" && <p role="status">Checking account setup…</p>}
-        {screen.page === "leaving" && <p role="status">Signing out…</p>}
         {screen.page === "unavailable" && (
           <>
             <p role="alert">Could not check account setup. Please try again.</p>
