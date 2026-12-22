@@ -20,7 +20,7 @@ habits-logger = { path = "packages/logger" }
 habits-middleware = { path = "packages/middleware" }
 
 # External crates
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "a9a58dbf7df49645a9029dc4f34cbd503c69746e", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "2cf12dc00de6491a731037f6212d16d6ee1523e8", default-features = false }
 async-trait = "0.1.89"
 jiff = { version = "0.2.46", default-features = false, features = ["std"] }
 url = "2.5.9"
