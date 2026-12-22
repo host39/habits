@@ -31,8 +31,8 @@
     color-mix(in srgb, var(--accent) 80%, white)
   );
   --done: #6fa287;
-  --partial: #a9cdb8;
-  --all: #3f6f57;
+  --partial: light-dark(#a9cdb8, #3f6f57);
+  --all: light-dark(#3f6f57, #b4e2c4);
   --today: light-dark(#3f6e8c, #8ab8d8);
   --today-fill: #3f6e8c;
   --warning: light-dark(#a84f33, #e07a5f);
@@ -288,13 +288,14 @@ body:has(.dialog[open]) { overflow: hidden; }
 .dialog-body > p { padding-top: 12px; }
 .correct-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+  gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--rule);
 }
+.correct-row .square { width: 16px; flex: none; }
+.app .correct-row .habit-name { flex: 1; }
+.correct-row .actions { flex: none; flex-wrap: nowrap; }
 
 @media (max-width: 1000px) {
   .app .top-bar .search-box { width: 170px; }

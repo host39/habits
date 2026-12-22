@@ -17,7 +17,6 @@ import {
   type Change,
   cadence,
   format,
-  fullDay,
   isDue,
   isWeekly,
   linkedApps,
@@ -28,6 +27,7 @@ import {
   quantity,
   recordedTime,
   run,
+  shortDay,
   weekdays,
   weekly,
 } from "@web/routes/home/display";
@@ -77,15 +77,12 @@ function nextFigure(habit: Habit, today: string) {
   }
   const next = nextDue(habit, today);
   if (!next) return ["—", ""];
-  if (next !== today) return [nextLabel(habit, today), fullDay(next)];
+  if (next !== today) return [nextLabel(habit, today), shortDay(next)];
   let following = shiftDay(today, 1);
   // The longest interval is 365 days.
   for (let step = 0; step < 365 && !scheduled(habit, following); step++)
     following = shiftDay(following, 1);
-  return [
-    "Today",
-    `Then ${format(following, { weekday: "long", month: "short", day: "numeric" })}`,
-  ];
+  return ["Today", `Then ${shortDay(following)}`];
 }
 
 function Figures({ habit, today }: { habit: Habit; today: string }) {
@@ -180,9 +177,7 @@ function Recent({
         <h2>Recent Completions</h2>
       </div>
       {events.map((event) => {
-        const day = phone
-          ? format(event.day, { weekday: "long", month: "short", day: "numeric" })
-          : fullDay(event.day);
+        const day = shortDay(event.day);
         const content = (
           <>
             <i className="square done" />
