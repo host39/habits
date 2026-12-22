@@ -25,7 +25,7 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/contracts` (`habits-contracts` + `@habits/contracts`) | Request/response DTOs, OpenAPI schemas, TS bindings, Zod schemas | database, apps, `axum`, `sqlx` |
 | `packages/middleware` (`habits-middleware`) | CORS, auth guard, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
 | `packages/logger` (`habits-logger`) | tracing subscriber setup | database, `sqlx` |
-| `apps/api` (`habits-api`) | Composition root, OpenAPI routes, `server` and `lambda` entrypoints | (may use every crate above) |
+| `apps/api` (`habits-api`) | Composition root, OpenAPI routes, `server` entrypoint | (may use every crate above) |
 | `apps/web` (`@habits/web`) | API clients, pages, components | Server internals. Use HTTP and `@habits/contracts` for product DTOs. See [ADR-005](../../../docs/adr/005-authentication-with-rsauth.md) for provider DTOs. |
 
 `boundaries.config.mjs` encodes these rules; `pnpm boundaries` checks them against `cargo metadata`. Read each rule's `comment` when unsure.
