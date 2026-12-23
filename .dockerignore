@@ -9,6 +9,8 @@
 !apps/web/postcss.config.mjs
 !apps/web/rsbuild.config.ts
 !apps/web/tsconfig.json
+!apps/web/public
+!apps/web/pwa
 !apps/web/src
 !packages/wasm/package.json
 !packages/wasm/tsconfig.json
