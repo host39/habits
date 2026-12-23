@@ -326,6 +326,58 @@ test("a server that takes the new vault and then denies it gets nothing", async 
   assert.equal(backend.state.bodies.length, sent);
 });
 
+test("a server that says that the vault changed and keeps it gets nothing", async () => {
+  const works = {
+    "a new way to unlock": (each) =>
+      each.secure(() => each.lock.addPassphrase("a long passphrase")),
+    "a new key": (each) => each.encrypt(newRecoveryKey()),
+    "turning off": (each) => each.decrypt(),
+  };
+  for (const [name, work] of Object.entries(works)) {
+    const { backend, first, keys } = await filled();
+    const recovery = newRecoveryKey();
+    await first.encrypt(recovery);
+    const honest = backend.request;
+    let sent;
+    backend.request = async (path, init) => {
+      const isChange = path.startsWith("/api/auth/vault") && (init?.method ?? "GET") !== "GET";
+      if (!isChange) return honest(path, init);
+      sent = backend.state.bodies.length;
+      return new Response(null, { status: 204 });
+    };
+    const tab = device(backend, keys, first.storage);
+    await tab.load();
+    await assert.rejects(work(tab).then(tab.load), /Nothing was sent/, name);
+    const next = device(backend, keys, first.storage);
+    await assert.rejects(next.load(), name);
+    await assert.rejects(next.unlock({ recovery }), name);
+    assert.equal(backend.state.bodies.length, sent, name);
+  }
+});
+
+test("a device that saw encryption end needs no confirmation until it is on again", async () => {
+  const { backend, first, keys, plain } = await filled();
+  await first.encrypt(newRecoveryKey());
+  const second = device(backend, keys);
+  await second.load();
+  const old = backend.state.header;
+  await first.decrypt();
+  await second.load();
+  for (const each of [first, second]) {
+    const next = device(backend, keys, each.storage);
+    assert.deepEqual(shown((await next.load()).habits), shown(plain));
+    assert.equal(next.lock.status, "off");
+  }
+  backend.state.header = old;
+  for (const each of [first, second])
+    await assert.rejects(device(backend, keys, each.storage).load(), /Nothing was sent/);
+  backend.state.header = null;
+  await device(backend, keys).encrypt(newRecoveryKey());
+  await device(backend, keys, second.storage).load();
+  backend.state.header = null;
+  await assert.rejects(device(backend, keys, second.storage).load(), Locked);
+});
+
 test("ways to unlock can be added, replaced and removed", async () => {
   const { backend, first, plain } = await filled();
   const old = newRecoveryKey();
