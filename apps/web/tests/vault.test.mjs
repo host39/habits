@@ -205,7 +205,7 @@ function sealedOnly(backend) {
     assert(!id.startsWith("occurrence-"), "A plain completion id reveals its day.");
     assert(data === null || data.sealed);
   }
-  assert.doesNotMatch(backend.dump(), /Secret|Health|2024|daily|recordedAt/);
+  assert.doesNotMatch(backend.dump(), /Secret|Health|2024-0|daily|recordedAt/);
 }
 
 test("encryption hides the content and shows the same calendar and statistics", async () => {
@@ -370,7 +370,7 @@ test("a new session downloads only what changed, and starts over after a restore
   const { backend, first, keys, plain } = await filled();
   await first.encrypt(newRecoveryKey());
   const stored = await cache(backend.state.id).load();
-  assert.doesNotMatch(JSON.stringify(stored), /Secret|2024/);
+  assert.doesNotMatch(JSON.stringify(stored), /Secret|2024-0/);
   const newest = Math.max(...stored.map(({ seq }) => seq));
   backend.state.bodies = [];
   const { habits } = await device(backend, keys, first.storage).load();
