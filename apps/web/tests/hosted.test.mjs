@@ -41,8 +41,19 @@ async function setup(schedule = daily) {
   function receive(id, data) {
     pull.push({ kind: "completions", id, data, seq: ++seq, updatedAt: seq });
   }
+  function link() {
+    const links = [{ app: "taskies", server: "https://tasks.example.org", id: "habits-walk" }];
+    pull.push({
+      kind: "habits",
+      id: habit.id,
+      data: { ...habit, links },
+      seq: ++seq,
+      updatedAt: seq,
+    });
+    return links;
+  }
   const { habits } = await store.load();
-  return { store, habits, sent, receive };
+  return { store, habits, sent, receive, link };
 }
 
 test("scheduled slots match Taskies, replay once and leave voluntary logs independent", async () => {
@@ -152,4 +163,19 @@ test("a save waits for a refresh that is already running", async () => {
   assert.equal((await refreshing)[0].completions.length, 1);
   assert.equal((await saving).rejected, true);
   assert.equal(sent.length, 0);
+});
+
+test("a link made by another app does not block the next completion, but blocks a stale edit", async () => {
+  const { store, habits, sent, link } = await setup();
+  const links = link();
+  const saved = await store.save(habits, [record(habits[0], day, day)]);
+  assert.equal(saved.rejected, false);
+  assert.deepEqual(saved.habits[0].links, links);
+  assert.deepEqual(
+    sent.map(({ id }) => id),
+    [first]
+  );
+  const stale = await store.save(habits, [{ ...habits[0], name: "Hike" }]);
+  assert.equal(stale.rejected, true);
+  assert.equal(sent.length, 1);
 });

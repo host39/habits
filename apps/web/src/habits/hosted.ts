@@ -63,6 +63,9 @@ async function completionId(
   return fallback;
 }
 
+/** Another app linking a habit is not an edit that the owner has to review. */
+const contents = (habit: Habit | undefined) => JSON.stringify({ ...habit, links: undefined });
+
 /** Splits changes so that each request stays under the server's limits. */
 function* batches(changes: PushChange[]) {
   let batch: PushChange[] = [];
@@ -372,8 +375,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     if (conflict) return { ...latest, rejected: true };
     const current = new Map(latest.habits.map((habit) => [habit.id, habit]));
     for (const [id, original] of parents) {
-      if (JSON.stringify(current.get(id)) !== JSON.stringify(original))
-        return { ...latest, rejected: true };
+      if (contents(current.get(id)) !== contents(original)) return { ...latest, rejected: true };
     }
     return exchange(changes);
   }

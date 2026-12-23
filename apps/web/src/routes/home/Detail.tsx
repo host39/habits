@@ -219,10 +219,10 @@ function LinkedApps({ habit }: { habit: Habit }) {
       <div className="section-head">
         <h2>Linked Apps</h2>
       </div>
-      {linkedApps.map(([app, name]) => (
+      {linkedApps.map(([app, name, unlinked]) => (
         <div className="linked-app" key={app}>
           <strong>{name}</strong>
-          <small>{linkedServer(habit, app) ?? "Not Connected"}</small>
+          <small>{linkedServer(habit, app) ?? unlinked}</small>
         </div>
       ))}
     </section>
