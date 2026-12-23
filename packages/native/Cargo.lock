@@ -1326,16 +1326,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "habits-ios"
-version = "0.0.0"
-dependencies = [
- "habits-native",
- "tauri",
- "tauri-build",
- "tracing",
-]
-
-[[package]]
 name = "habits-native"
 version = "0.0.0"
 dependencies = [

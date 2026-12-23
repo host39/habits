@@ -6,7 +6,7 @@ The Tauri 2 app for Linux, Windows, and macOS: the `apps/web` build in a system 
 | --- | --- |
 | Entry point | `src/main.rs`: plugins (single instance), setup, and the commands |
 | Configuration | `tauri.conf.json` (identifier, window, Content Security Policy), permissions in `capabilities/` |
-| Icons | `icons/`, made from `icon.svg` with `pnpm tauri icon icon.svg` (move `icons/android` to `apps/apk/icons` and `icons/ios` to `apps/ios/icons`) |
+| Icons | `icons/`, made from `icon.svg` with `pnpm tauri icon icon.svg` (move `icons/android` to `apps/apk/icons`, and delete `icons/ios`) |
 
 ## Linux Setup
 
