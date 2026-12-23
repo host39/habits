@@ -6,7 +6,6 @@
 - [x] **F4**. Verify browser flows at desktop and phone sizes, local-only storage, tab conflicts and accessible controls.
 - [x] **F5**. Verify the merged tree on `main` and retire the temporary screenshots. See #18 and #15.
 - [x] **F6.a**. Verified Android (#7) against Chrome after a cold start in [the main run for #20](https://github.com/host39/habits/actions/runs/49881465157).
-- [x] **F6.b**. Verified iOS (#8) on an iPhone 17e simulator running iOS 26.4 in [the main run for #21](https://github.com/host39/habits/actions/runs/49901248023/attempts/2).
 - [x] **F7.a**. Use RSAuth for first setup, sign-in, session checks and sign-out (#10).
 - [x] **F7.b**. Store account-owned habits and completion events and expose the [REST and sync API](openapi.md) (#11).
 - [x] **F7.c**. Package the [hosted app](deployment-container.md) with PostgreSQL (#14).
@@ -22,9 +21,8 @@
 | Step | Task | Tier | Why | Depends On | Gate | Files |
 | --- | --- | --- | --- | --- | --- | --- |
 | F6.a | Record a daily habit in Chrome and Android | Sol for the scenario, Astra for integration and review | Detect WebView and storage differences | F5 | Chrome and Android restart checks | `scripts/mobile/`, `native.mk`, `.github/workflows/native.yml` |
-| F6.b | Repeat the check on iOS | Astra for simulator integration | Verify persistence in WKWebView | F6.a | iPhone simulator restart | `apps/ios/`, `scripts/mobile/`, `.github/workflows/native.yml` |
 
-Chrome, the Android 15 emulator and the iPhone simulator each recorded a daily habit in a fresh profile. After reopening, all three showed one completion on the correct date, 100% success and one-day current and best streaks. The native checks terminated the app between launches. The first iOS run on `main` timed out loading the page. The retry passed on the same commit.
+Chrome and the Android 15 emulator each recorded a daily habit in a fresh profile. After reopening, both showed one completion on the correct date, 100% success and one-day current and best streaks. The native checks terminated the app between launches.
 
 The browser checks also cover the historical best streak after a missed day, keyboard focus between completions and correcting a past day from the year planner. Chromium and WebKit passed the habit lifecycle checks.
 
@@ -47,4 +45,4 @@ The browser checks also cover the historical best streak after a missed day, key
 3. With Taskies encryption off, allow its exact web origin and open `/habits/{id}` from a linked task. Complete an occurrence in each app on separate dates, replay each change and check one event per occurrence and the correct next task date. Habits owns history and never calls Taskies or stores its tokens.
 4. Keep #4 open until the two-app check passes on `main`. Track the Milestones summary in #5 separately.
 
-For frontend changes, run `make check` and `make build`. In a fresh profile, repeat the [exercise example](product/metrics.md#exercise-example), archive and restore it, then confirm a stale tab cannot overwrite changes. Verify the [Android](../apps/apk/README.md) and [iOS](../apps/ios/README.md) restart checks when changing mobile behavior.
+For frontend changes, run `make check` and `make build`. In a fresh profile, repeat the [exercise example](product/metrics.md#exercise-example), archive and restore it, then confirm a stale tab cannot overwrite changes. Verify the [Android](../apps/apk/README.md) restart check when changing mobile behavior.

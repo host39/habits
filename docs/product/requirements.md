@@ -2,11 +2,11 @@
 
 ## The product
 
-Habits helps the user repeatedly do something they care about and understand the pattern over time. The main audience is someone tracking a personal habit such as exercising, not a team assigning tasks. It should be useful on the web and on Android and iOS without setting up either Taskies or Milestones. A desktop app is not needed for the initial scope.
+Habits helps the user repeatedly do something they care about and understand the pattern over time. The main audience is someone tracking a personal habit such as exercising, not a team assigning tasks. It should be useful on the web and on Android without setting up either Taskies or Milestones. A desktop app is not needed for the initial scope.
 
 ### Additional project details
 
-- Build a simple web app plus Android and iOS; no desktop app initially. The current name is Habits. Request reference screenshots from the owner at implementation if needed.
+- Build a simple web app plus Android; no desktop app initially. The current name is Habits. Request reference screenshots from the owner at implementation if needed.
 
 ## Track and understand a habit
 
