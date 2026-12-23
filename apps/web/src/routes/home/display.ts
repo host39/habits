@@ -77,9 +77,11 @@ export function weekProgress(habits: Habit[], today: string) {
   }
   return { complete, expected };
 }
+/** Each app with its name and what a habit without its link shows. Milestones keeps its links on
+ * its own side, so Habits cannot tell whether a task there uses a habit. */
 export const linkedApps = [
-  ["taskies", "Taskies"],
-  ["milestones", "Milestones"],
+  ["taskies", "Taskies", "Not Connected"],
+  ["milestones", "Milestones", "Managed In Milestones"],
 ] as const;
 export type LinkedApp = (typeof linkedApps)[number][0];
 /** Name the linked server as text only. A synced address must never become a link target. */

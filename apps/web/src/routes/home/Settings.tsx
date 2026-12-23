@@ -435,7 +435,7 @@ export function Settings(props: SettingsProps) {
             </Section>
           )}
           <Section id="links" title="Linked Apps">
-            {linkedApps.map(([app, name]) => {
+            {linkedApps.map(([app, name, unlinked]) => {
               const linked = encrypted
                 ? 0
                 : habits.filter((habit) => linkedServer(habit, app)).length;
@@ -446,7 +446,7 @@ export function Settings(props: SettingsProps) {
                   note={!phone && linked ? `${quantity(linked, "Habit")} Linked` : undefined}
                 >
                   <span className={linked ? "connected" : "muted"}>
-                    {encrypted ? "Off" : linked ? "Connected" : "Not Connected"}
+                    {encrypted ? "Off" : linked ? "Connected" : unlinked}
                   </span>
                 </Row>
               );
