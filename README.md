@@ -118,7 +118,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 
 ## Environment Variables
 
-See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates the required auth secrets when creating `apps/api/.env.local` and copies `apps/web/.env.example` to `apps/web/.env.local` if missing.
+See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates the required auth secrets when creating `apps/api/.env.local`.
 
 ---
 

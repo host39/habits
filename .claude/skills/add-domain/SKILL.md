@@ -100,8 +100,7 @@ Core must **not** depend on contracts; map between entity and DTO in the API.
 
 ### 9. Web When in Scope
 
-- Add the path to `apps/web/src/api/endpoints.ts`.
-- `apps/web/src/api/routes/<name>s.ts`: `fetchWidgets()` etc. via `apiFetch` + the contract schema.
+- Call the API through the signed-in account's `request` (`apps/web/src/auth/client.ts`) and parse answers with the contract schema, as `apps/web/src/habits/hosted.ts` does.
 - `apps/web/src/routes/<name>s/page.tsx` (default export) with `<PageTitle page="Widgets" />`; add a path constant in `apps/web/src/routes/path.ts` and a `<Route>` in `apps/web/src/routes/index.tsx`.
 - Status, empty, and error states: reuse `CenteredPage` and `ErrorView` (give it props when a page needs its own text); `/undraw-illustrations` for new art.
 
@@ -121,7 +120,6 @@ Use HTTP for API calls. Import product DTOs through `@habits/contracts`. Account
 | --- | --- |
 | Contract | `packages/contracts/src/health.rs`, `packages/contracts/ts/index.ts` (`healthResponseSchema`) |
 | API route | `apps/api/src/routes/health.rs` (OpenAPI, colocated tests) |
-| Web client | `apps/web/src/api/routes/health.ts` (`apiFetch` + schema parse) |
 | Bruno | `apps/api/tests/bruno/00 Health/` |
 
 ## Related

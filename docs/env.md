@@ -1,6 +1,6 @@
 # Environment Variables
 
-For self-hosting, see the [container guide](./deployment-container.md). For local development, `make setup` creates `apps/api/.env.local` from the sample with generated authentication secrets if the file is missing. It also copies `apps/web/.env.example` to `apps/web/.env.local` when missing.
+For self-hosting, see the [container guide](./deployment-container.md). For local development, `make setup` creates `apps/api/.env.local` from the sample with generated authentication secrets if the file is missing.
 
 Rust binaries read the process environment. `scripts/with-env.sh <file> <command>` loads a local file and gives precedence to variables already set in the shell. Invalid or missing values stop startup with the names of the offending variables.
 
@@ -77,4 +77,3 @@ The migration command applies RSAuth migrations first, followed by Habits migrat
 | --- | --- | --- |
 | `HABITS_SERVER` | Unset | Set to `1` to enable hosted sign-in and same-origin API requests |
 | `HABITS_NATIVE` | Unset | Set to `1` for native builds, which use the device-local experience and their own security policy |
-| `PUBLIC_API_URL` | `http://localhost:3000` | Base URL for the standalone web API helper. Hosted sign-in and sync use the web app origin |
