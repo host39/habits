@@ -130,6 +130,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates 
 - **Migrations and seed**: [docs/adr/002-database-migrations-and-seed.md](./docs/adr/002-database-migrations-and-seed.md)
 - **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (RSAuth OPAQUE)
 - **Environment variables**: [docs/env.md](./docs/env.md)
+- **Data on the server**: [docs/server-data.md](./docs/server-data.md) (every stored field, and what encryption covers)
 - **OpenAPI and API Routes**: [docs/openapi.md](./docs/openapi.md)
 - **Deployment**: [container](./docs/deployment-container.md)
 - **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
