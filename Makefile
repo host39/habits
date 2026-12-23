@@ -50,7 +50,6 @@ update-latest:
 
 setup: install
 	bash scripts/setup-env.sh
-	cp -n apps/web/.env.example apps/web/.env.local 2>/dev/null || true
 	pnpm db:start
 	$(MAKE) --no-print-directory migrate
 	$(MAKE) --no-print-directory seed

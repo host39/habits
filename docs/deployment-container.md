@@ -49,7 +49,7 @@ Each person can turn on encryption for their account in **Settings**. You cannot
 
 ## Upgrade
 
-1. Read the target version's release notes and make a backup. Builds from before end-to-end encryption need a new database. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
+1. Read the target version's release notes and make a backup. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
 2. Tag the running image for rollback with `docker image tag habits:local habits:rollback`, then build the target checkout with `docker build -f apps/api/Dockerfile -t habits:local .`. Keep the matching backup with the rollback image.
 3. Stop `app` with Compose, then repeat the install command to apply migrations and restart Habits. Preserve the environment file and database volume.
 4. Check `/health/ready`, then sign in and verify that an existing habit and its completion history are present. If a schema change prevents rollback to the old image, restore the matching backup into a fresh database.
