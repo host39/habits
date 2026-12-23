@@ -25,6 +25,11 @@ try {
     await field("username").fill("test_admin");
     await field("password").fill(password);
   }
+  /** How far the vault of each account has come, as this browser remembers it. */
+  const versions = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage).filter(([key]) => key.startsWith("habits.vault."))
+    );
   async function leave(kept = []) {
     await button("Account Menu").click();
     await page.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
@@ -142,9 +147,7 @@ try {
   const recovery = await makeKey("Replace Key");
   await button("Remove Sign-In Password").click();
   await button("Use My Password").waitFor();
-  const epoch = await page.evaluate(() =>
-    Object.entries(localStorage).filter(([key]) => key.startsWith("habits.vault."))
-  );
+  const epoch = await versions();
   assert.equal(epoch.length, 1);
   assert.match(epoch[0][1], /^[0-9]+$/);
   await leave(epoch);
@@ -214,7 +217,11 @@ try {
   await press("Account Menu");
   await press("Settings");
   await other.getByRole("button", { name: "Turn On", exact: true }).waitFor();
-  await leave();
+  // Encryption ended here. The browser keeps that, so the vault from before cannot come back.
+  const ended = await versions();
+  assert.equal(ended.length, 1);
+  assert.match(ended[0][1], /^-[0-9]+$/);
+  await leave(ended);
   assert.deepEqual(errors, []);
   console.log(
     "Hosted setup, sign-out, sign-in, storage isolation, deep link, completion persistence, device refresh, reconnection and encryption passed."
