@@ -75,9 +75,15 @@ export function vault(account: NonNullable<Account>) {
   /** Every key that opens a record of this account, by its id. */
   const known = new Map<string, Keys>();
 
-  const seen = () => Number(localStorage.getItem(storageKey)) || 0;
+  // Below zero once this device turned encryption off, so that no vault is an answer to believe.
+  const stored = () => Number(localStorage.getItem(storageKey)) || 0;
+  const seen = () => Math.abs(stored());
   function remember(epoch: number) {
-    if (epoch > seen()) localStorage.setItem(storageKey, String(epoch));
+    if (epoch > stored()) localStorage.setItem(storageKey, String(epoch));
+  }
+  /** The vault of `epoch` was turned off, and does not come back. */
+  function rememberEnd(epoch: number) {
+    localStorage.setItem(storageKey, String(-Math.max(seen(), epoch + 1)));
   }
   const loaded = async () => {
     crypto ??= await loadCrypto();
@@ -181,9 +187,18 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
+  /** Stores what the server proved: a vault is there, perhaps again, or the held key ended. */
+  function noteStanding(from: Crypto, next: Header | null) {
+    if (next) remember(seen());
+    else if (keys) {
+      const kid = from.keyId(keys);
+      rememberEnd(retired.find((entry) => entry.kid === kid)?.epoch ?? seen());
+    }
+  }
+
   async function follow(): Promise<Status> {
     const next = await fetchHeader();
-    if (!next && !keys && !pending && !seen()) {
+    if (!next && !keys && !pending && stored() <= 0) {
       header = null;
       status = "off";
       return status;
@@ -194,6 +209,7 @@ export function vault(account: NonNullable<Account>) {
     status = judge(from, next);
     if (status === "unproven") return status;
     header = next;
+    noteStanding(from, next);
     if (next && keys && status === "unlocked") accept(from, next, keys);
     else if (next) {
       keys = null;
@@ -204,7 +220,10 @@ export function vault(account: NonNullable<Account>) {
 
   async function change(edit: Edit) {
     const { crypto, keys, header } = unlocked();
-    await request(authRoutes.vault, "PATCH", crypto.change(keys, header, edit, seen()).change);
+    const next = crypto.change(keys, header, edit, seen());
+    await request(authRoutes.vault, "PATCH", next.change);
+    // A server that keeps the earlier vault after this answer is not believed.
+    remember(next.header.epoch);
     await follow();
   }
 
@@ -309,9 +328,10 @@ export function vault(account: NonNullable<Account>) {
         crypto.recoverySlot(fresh, crypto.newSlotId(), "Recovery Key", recovery),
         ...(password ? passwordSlot(crypto, fresh) : []),
       ];
-      const { rotation } = crypto.rotate(fresh, keys, header, slots, seen());
+      const next = crypto.rotate(fresh, keys, header, slots, seen());
       pending = fresh;
-      await request(authRoutes.rotateVault, "POST", rotation);
+      await request(authRoutes.rotateVault, "POST", next.rotation);
+      remember(next.header.epoch);
     },
 
     /** Deletes the vault. Every record must be plaintext again before this. */
@@ -319,7 +339,7 @@ export function vault(account: NonNullable<Account>) {
       const { crypto, keys, header } = unlocked();
       await request(authRoutes.disableVault, "POST", crypto.disable(keys, header, seen()));
       // This person ended it here, so the next session on this device needs no confirmation.
-      localStorage.removeItem(storageKey);
+      rememberEnd(header.epoch);
     },
 
     /** The person confirmed that encryption was turned off elsewhere. */

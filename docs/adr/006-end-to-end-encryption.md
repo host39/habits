@@ -56,6 +56,7 @@ Encrypted accounts keep their sealed records in IndexedDB and download only chan
 Reviewed on 2026-12-22 against a server that lies and a lost device with a replaced key:
 
 - A device sends nothing when the server hides the vault, serves an older one or refuses the session. It remembers after signing out that the account was encrypted.
+- A device that changed the vault, replaced the key or turned encryption off refuses the vault from before, also when the server says that the change was made and keeps the old one.
 - Fixed: a server that accepted the new vault and then denied it could keep the device sending plaintext, while the person believed that encryption was on. The device now stops and asks.
 - Accepted: a device takes a plaintext record, or one sealed with a replaced key, as something that an interrupted change left behind, and seals it again. Whoever controls the server can therefore add records, but not read any. Refusing them would strand the habits of a person whose interrupted change no other device finished, and whoever controls the server also delivers the web app.
 - Accepted: a browser that never saw the account believes the server about whether it is encrypted.
