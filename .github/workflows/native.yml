@@ -211,13 +211,13 @@ jobs:
           retention-days: 14
 
   # Reserve macOS for main and manual verification of a feature branch.
-  # Off until work on the iOS app starts: set the repository variable `IOS_BUILDS` to `true` to turn it on.
+  # Runs only while the Actions variable `IOS_BUILDS` is `true`.
   ios:
     name: iOS device build and simulator
     if: vars.IOS_BUILDS == 'true' && github.event_name != 'pull_request'
     # The shared Arm runner pool repeatedly timed out before checkout. Keep the iOS target on Arm.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -256,19 +256,37 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - name: Build the embedded frontend
-        run: |
-          pnpm install --frozen-lockfile
-          make wasm
-          HABITS_NATIVE=1 pnpm --filter @habits/web build
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
-      - name: Compile for iPhone and the Intel simulator
+      - name: Build the .ipa
+        run: make ipa
+
+      # AltStore signs the app when it installs it, so the file must be whole and unsigned.
+      - name: Check the .ipa
+        run: |
+          mkdir "$RUNNER_TEMP/ipa"
+          unzip -q apps/ios/gen/apple/build/arm64/Habits.ipa -d "$RUNNER_TEMP/ipa"
+          app="$RUNNER_TEMP/ipa/Payload/Habits.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = app.habits
+          plutil -extract MinimumOSVersion raw "$app/Info.plist"
+          test "$(lipo -archs "$app/Habits")" = arm64
+          test ! -e "$app/_CodeSignature"
+          test -f "$app/Assets.car"
+
+      - name: Keep the .ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios
+          path: apps/ios/gen/apple/build/arm64/Habits.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Compile for the Intel simulator
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
           CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          cargo build --locked --manifest-path apps/ios/Cargo.toml --lib --features tauri/custom-protocol --target aarch64-apple-ios
-          cargo build --locked --manifest-path apps/ios/Cargo.toml --lib --features tauri/custom-protocol --target x86_64-apple-ios
+        run: cargo build --locked --manifest-path apps/ios/Cargo.toml --lib --features tauri/custom-protocol --target x86_64-apple-ios
 
       - name: Check completion, history and statistics across an iOS restart
         timeout-minutes: 30
