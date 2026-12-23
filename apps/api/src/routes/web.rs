@@ -14,10 +14,14 @@ pub fn router(root: &Path) -> Router<AppState> {
     let assets = Router::new()
         .nest_service("/static", ServeDir::new(root.join("static")))
         .layer(map_response(immutable));
-    let mut pages = Router::new().route_service(
+    let mut pages = Router::new().nest_service("/icons", ServeDir::new(root.join("icons")));
+    for file in [
         "/habits-icon.svg",
-        ServeFile::new(root.join("habits-icon.svg")),
-    );
+        "/manifest.webmanifest",
+        "/service-worker.js",
+    ] {
+        pages = pages.route_service(file, ServeFile::new(root.join(&file[1..])));
+    }
     for path in [
         "/",
         "/tracker",
@@ -64,6 +68,10 @@ mod tests {
         std::fs::create_dir_all(root.join("static")).expect("bundle");
         std::fs::write(root.join("index.html"), "{}").expect("index");
         std::fs::write(root.join("static/app.0a1b2c.js"), "{}").expect("asset");
+        std::fs::create_dir_all(root.join("icons")).expect("icons");
+        for file in ["service-worker.js", "manifest.webmanifest", "icons/a.png"] {
+            std::fs::write(root.join(file), "{}").expect("file");
+        }
         let mut config = config();
         config.web_root = Some(root.to_str().expect("path").to_owned());
         let app = app_with(config).await;
@@ -76,6 +84,9 @@ mod tests {
             "/settings",
             "/archived",
             "/habits/walk",
+            "/service-worker.js",
+            "/manifest.webmanifest",
+            "/icons/a.png",
         ] {
             let response = get(app.clone(), path).await;
             assert_eq!(response.status, StatusCode::OK, "{path}");

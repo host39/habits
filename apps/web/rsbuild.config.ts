@@ -1,6 +1,7 @@
 import path from "node:path";
 import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
+import { pluginPwa } from "#pwa";
 
 export default defineConfig({
   source: {
@@ -10,17 +11,28 @@ export default defineConfig({
       ),
     },
   },
-  plugins: [pluginReact()],
+  plugins: [pluginReact(), pluginPwa({ serverPaths: ["/api", "/health", "/.well-known", "/mcp"] })],
   html: {
     title: "Habits",
     template: "./src/index.html",
     meta: {
+      "theme-color-light": {
+        name: "theme-color",
+        content: "#f7f5f0",
+        media: "(prefers-color-scheme: light)",
+      },
+      "theme-color-dark": {
+        name: "theme-color",
+        content: "#171e24",
+        media: "(prefers-color-scheme: dark)",
+      },
       viewport:
         "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
     },
     // Tauri supplies a platform-specific policy for the native shells.
-    tags:
-      process.env.NODE_ENV === "production" && !process.env.HABITS_NATIVE
+    tags: [
+      { tag: "link", attrs: { rel: "manifest", href: "/manifest.webmanifest" } },
+      ...(process.env.NODE_ENV === "production" && !process.env.HABITS_NATIVE
         ? [
             {
               tag: "meta",
@@ -41,7 +53,8 @@ export default defineConfig({
               },
             },
           ]
-        : [],
+        : []),
+    ],
     favicon: path.join(import.meta.dirname, "src/assets/images/habits-icon.svg"),
   },
   server: {

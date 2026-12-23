@@ -1,7 +1,9 @@
 import { loadRules } from "@habits/wasm";
 import { ErrorBoundary } from "@web/components/Error/ErrorBoundary";
 import { ErrorView } from "@web/components/Error/ErrorView";
+import { UpdateNotice } from "@web/components/UpdateNotice/UpdateNotice";
 import { log } from "@web/logging";
+import { startPwa } from "@web/pwa/release";
 import { AppRouter } from "@web/routes";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -18,6 +20,7 @@ if (root) {
             <ErrorBoundary>
               <AppRouter />
             </ErrorBoundary>
+            <UpdateNotice />
           </BrowserRouter>
         </React.StrictMode>
       ),
@@ -27,3 +30,5 @@ if (root) {
     }
   );
 }
+
+startPwa();
