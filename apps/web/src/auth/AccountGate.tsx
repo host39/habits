@@ -4,6 +4,7 @@ import { lazy, type ReactNode, Suspense } from "react";
 
 export type Account =
   | (Pick<UserResponse, "id" | "username" | "displayName"> & {
+      typedUsername: string;
       signOut: () => void;
       request: (path: string, init?: RequestInit) => Promise<Response>;
       /** What the password gives at sign-in to unlock encrypted habits, the current one first. */

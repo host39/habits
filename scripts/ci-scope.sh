@@ -23,16 +23,17 @@ classify() (
         rust=true image=true
         case "$path" in
           # The web app runs these as WebAssembly, or shares their types.
-          packages/contracts/*|packages/domain/*|packages/vault/*|packages/wasm/*|\
+          packages/contracts/*|packages/device/*|packages/domain/*|packages/vault/*|packages/wasm/*|\
           Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*) web=true ;;
         esac ;;
       apps/web/*|scripts/mobile/*) web=true ;;
+      apps/copilot/*|scripts/build-copilot.sh|scripts/copilot-manifest.mjs) rust=true ;;
       # The Tauri shells have their own build in `native.yml`; the root checks lint their files.
       apps/apk/*|apps/dca/*|packages/native/*) rust=true web=true ;;
       apps/api/*|packages/core/*|packages/database/*|packages/logger/*|packages/middleware/*)
         rust=true ;;
       rustfmt.toml) rust=true ;;
-      packages/contracts/*|packages/domain/*|packages/vault/*|packages/wasm/*) rust=true web=true ;;
+      packages/contracts/*|packages/device/*|packages/domain/*|packages/vault/*|packages/wasm/*) rust=true web=true ;;
       *) return 1 ;;
     esac
   done < "$paths"

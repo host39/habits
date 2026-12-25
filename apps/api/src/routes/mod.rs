@@ -4,9 +4,10 @@
 pub mod docs;
 pub mod health;
 pub mod records;
+mod tools;
 pub mod web;
 
-use axum::{Json, extract::State};
+use axum::Json;
 use habits_contracts::{ErrorResponse, TaskiesCapability};
 use habits_middleware::{RsAuth, not_found};
 use utoipa::OpenApi;
@@ -29,7 +30,10 @@ pub struct ApiDoc;
 
 /// Every documented route, collected into one router plus the OpenAPI document.
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
-    let protected = records::router().fallback(not_found).layer(auth.guard());
+    let protected = records::router()
+        .merge(OpenApiRouter::from(tools::router()))
+        .fallback(not_found)
+        .layer(auth.guard());
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
         .routes(routes!(taskies))
@@ -41,10 +45,10 @@ pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
     get, path = "/api/v1/links/taskies", tag = "sync",
     responses((status = OK, body = TaskiesCapability))
 )]
-async fn taskies(State(state): State<AppState>) -> Json<TaskiesCapability> {
+async fn taskies() -> Json<TaskiesCapability> {
     Json(TaskiesCapability {
         app: "habits".to_owned(),
-        enabled: state.config.taskies_links_enabled,
+        enabled: false,
     })
 }
 
@@ -63,38 +67,35 @@ mod tests {
 
     #[tokio::test]
     async fn public_capability_and_preflight() {
-        for enabled in [false, true] {
-            let mut config = config();
-            config.taskies_links_enabled = enabled;
-            config.cors_allowed_origins = vec!["https://tasks.example.org".into()];
-            let app = app_with(config).await;
-            let response = get(app.clone(), "/api/v1/links/taskies").await;
-            assert_eq!(response.status, StatusCode::OK);
-            assert_eq!(response.body, json!({"app":"habits", "enabled":enabled}));
-            assert_eq!(response.headers["cache-control"], "no-store");
+        let mut config = config();
+        config.cors_allowed_origins = vec!["https://tasks.example.org".into()];
+        let app = app_with(config).await;
+        let response = get(app.clone(), "/api/v1/links/taskies").await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.body, json!({"app":"habits", "enabled":false}));
+        assert_eq!(response.headers["cache-control"], "no-store");
 
-            let request = Request::builder()
-                .method(Method::OPTIONS)
-                .uri("/api/v1/sync")
-                .header("origin", "https://tasks.example.org")
-                .header("access-control-request-method", "POST")
-                .header(
-                    "access-control-request-headers",
-                    "authorization,content-type,x-taskies-link",
-                )
-                .body(Body::empty())
-                .expect("preflight");
-            let headers = send(app, request).await.headers;
-            assert_eq!(
-                headers["access-control-allow-origin"],
-                "https://tasks.example.org"
-            );
-            let allowed = headers["access-control-allow-headers"]
-                .to_str()
-                .expect("allowed headers");
-            for name in ["authorization", "content-type", "x-taskies-link"] {
-                assert!(allowed.split(',').any(|value| value.trim() == name));
-            }
+        let request = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/v1/sync")
+            .header("origin", "https://tasks.example.org")
+            .header("access-control-request-method", "POST")
+            .header(
+                "access-control-request-headers",
+                "authorization,content-type,x-taskies-link",
+            )
+            .body(Body::empty())
+            .expect("preflight");
+        let headers = send(app, request).await.headers;
+        assert_eq!(
+            headers["access-control-allow-origin"],
+            "https://tasks.example.org"
+        );
+        let allowed = headers["access-control-allow-headers"]
+            .to_str()
+            .expect("allowed headers");
+        for name in ["authorization", "content-type", "x-taskies-link"] {
+            assert!(allowed.split(',').any(|value| value.trim() == name));
         }
     }
 

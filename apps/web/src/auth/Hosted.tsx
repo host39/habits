@@ -1,4 +1,4 @@
-import { errorResponseSchema } from "@rsauth/contracts";
+import { errorResponseSchema, type UserResponse } from "@rsauth/contracts";
 import logo from "@web/assets/images/habits-icon.svg";
 import type { Account, AccountProps } from "@web/auth/AccountGate";
 import {
@@ -16,6 +16,13 @@ import { type SubmitEvent, useEffect, useState } from "react";
 import "@web/assets/styles/auth.css";
 import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 
+const sessionKey = "habits.session";
+type RestoredSession = { token: string; username: string };
+async function forget() {
+  const { forgetKept } = await import("@rsauth/vault/kept");
+  await forgetKept(location.origin);
+}
+
 type Screen =
   | { page: "loading" | "insecure" | "unavailable" | "leaving" }
   | { page: "retry"; retry: () => void }
@@ -30,7 +37,7 @@ function Credentials({
 }: {
   setup: boolean;
   message?: string;
-  open: (session: Session) => void;
+  open: (session: Session, username: string) => void;
   refresh: () => void;
 }) {
   const [error, setError] = useState(message);
@@ -51,7 +58,7 @@ function Credentials({
     setError(undefined);
     setShow(false);
     try {
-      open(await signIn(fields, setup));
+      open(await signIn(fields, setup), String(fields.get("username")));
     } catch (failure) {
       const issue =
         failure instanceof AccountError
@@ -145,18 +152,30 @@ export default function Hosted({ children }: AccountProps) {
   const [screen, setScreen] = useState<Screen>({
     page: window.isSecureContext ? "loading" : "insecure",
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open only closes over the state setter.
   useEffect(() => {
     if (screen.page !== "loading") return;
     const controller = new AbortController();
     const { signal } = controller;
-    needsSetup(signal).then(
-      (setup) => {
-        if (!signal.aborted) setScreen({ page: "form", setup });
-      },
-      () => {
-        if (!signal.aborted) setScreen({ page: "unavailable" });
+    async function resume() {
+      const raw = sessionStorage.getItem(sessionKey);
+      if (raw) {
+        const session: RestoredSession = JSON.parse(raw);
+        const user = await current(session.token, signal);
+        if (signal.aborted) return;
+        if (user && !user.pending && !user.disabled) {
+          open({ user, token: session.token, exportKeys: [] }, session.username);
+          return;
+        }
+        sessionStorage.removeItem(sessionKey);
       }
-    );
+      await forget();
+      const setup = await needsSetup(signal);
+      if (!signal.aborted) setScreen({ page: "form", setup });
+    }
+    void resume().catch(() => {
+      if (!signal.aborted) setScreen({ page: "unavailable" });
+    });
     return () => controller.abort();
   }, [screen]);
 
@@ -178,12 +197,24 @@ export default function Hosted({ children }: AccountProps) {
     };
   }, [screen]);
 
-  function open({ user, exportKeys, ...session }: Session) {
-    let { token } = session;
+  function open(
+    {
+      user,
+      exportKeys,
+      token: initial,
+    }: { user: UserResponse; token: string; exportKeys: Uint8Array[] },
+    typedUsername: string
+  ) {
+    let token = initial;
+    const storeSession = () =>
+      sessionStorage.setItem(sessionKey, JSON.stringify({ token, username: typedUsername }));
+    storeSession();
     const lifetime = new AbortController();
     function expire() {
       if (lifetime.signal.aborted) return;
       lifetime.abort();
+      sessionStorage.removeItem(sessionKey);
+      void forget();
       setScreen({
         page: "form",
         setup: false,
@@ -192,8 +223,10 @@ export default function Hosted({ children }: AccountProps) {
     }
     async function leave() {
       lifetime.abort();
+      sessionStorage.removeItem(sessionKey);
       setScreen({ page: "leaving" });
       try {
+        await forget();
         await signOut(token);
         setScreen({ page: "form", setup: false });
       } catch {
@@ -215,6 +248,7 @@ export default function Hosted({ children }: AccountProps) {
         id: user.id,
         displayName: user.displayName,
         username: user.username,
+        typedUsername,
         signOut: leave,
         exportKeys,
         async confirm(password) {
@@ -222,6 +256,7 @@ export default function Hosted({ children }: AccountProps) {
           if (lifetime.signal.aborted) return signOut(next.token);
           const old = token;
           token = next.token;
+          storeSession();
           exportKeys.splice(0, exportKeys.length, ...next.exportKeys);
           // It ends by itself if this fails.
           await signOut(old).catch(() => undefined);

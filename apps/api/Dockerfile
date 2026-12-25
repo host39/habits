@@ -4,6 +4,7 @@ COPY Cargo.toml Cargo.lock ./
 RUN rustup target add wasm32-unknown-unknown \
   && cargo install wasm-bindgen-cli --locked --version "$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)"
 COPY apps/api apps/api
+COPY apps/copilot apps/copilot
 COPY packages packages
 RUN bash packages/wasm/scripts/build.sh
 
@@ -28,6 +29,7 @@ FROM mirror.gcr.io/library/rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api apps/api
+COPY apps/copilot apps/copilot
 COPY packages packages
 RUN cargo build --locked --release --no-default-features -p habits-api -p habits-database --bin server --bin migrate --bin opaque-setup
 

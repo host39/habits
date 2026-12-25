@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { syncRequestSchema } from "@habits/contracts";
-import "./support.mjs";
+import { module } from "./support.mjs";
+
+const { generateKeys, keyId, loadVault, openValue, sealValue } = await import("@rsauth/vault");
+await loadVault(module("rsauth_vault_wasm"));
 
 const { record, undo, nextDue } = await import("@web/habits/model");
 const { hosted } = await import("@web/habits/hosted");
+const { recordDomain } = await import("@web/habits/vault");
 
 const day = "2024-02-29";
-const first = "occurrence-84e3e866351b814e1277e110d9265a5e21467495c4fe0db6b0ea1b7f98f610c1";
-const second = "occurrence-9c05db55cbcc04d35fa73d43eb234f16f8f57cc2a698482ac6b0ecf487bc006d";
+const first = "first";
+const second = "second";
 const daily = { starts: day, cadence: "daily", days: [], target: 1, perDay: 2, rule: "FREQ=DAILY" };
 
 async function setup(schedule = daily) {
@@ -19,7 +23,14 @@ async function setup(schedule = daily) {
     archived: false,
     schedules: [schedule],
   };
-  const pull = [{ kind: "habits", id: habit.id, data: habit, seq: 1, updatedAt: 1 }];
+  const keys = generateKeys();
+  const kid = keyId(keys);
+  const seal = (kind, id, data) =>
+    data === null ? null : sealValue(keys, recordDomain, kind, id, data);
+  const open = (kind, id, data) => openValue(keys, recordDomain, kind, id, data);
+  const pull = [
+    { kind: "habits", id: habit.id, data: seal("habits", habit.id, habit), seq: 1, updatedAt: 1 },
+  ];
   const sent = [];
   let seq = 1;
   const account = {
@@ -37,31 +48,46 @@ async function setup(schedule = daily) {
       });
     },
   };
-  const store = hosted(account, { status: "off", kid: null, follow: async () => "off" });
+  const store = hosted(account, {
+    status: "unlocked",
+    kid,
+    follow: async () => "unlocked",
+    seal,
+    open,
+  });
   function receive(id, data) {
-    pull.push({ kind: "completions", id, data, seq: ++seq, updatedAt: seq });
+    pull.push({
+      kind: "completions",
+      id,
+      data: seal("completions", id, data),
+      seq: ++seq,
+      updatedAt: seq,
+    });
   }
   function link() {
     const links = [{ app: "taskies", server: "https://tasks.example.org", id: "habits-walk" }];
     pull.push({
       kind: "habits",
       id: habit.id,
-      data: { ...habit, links },
+      data: seal("habits", habit.id, { ...habit, links }),
       seq: ++seq,
       updatedAt: seq,
     });
     return links;
   }
   const { habits } = await store.load();
-  return { store, habits, sent, receive, link };
+  return { store, habits, sent, receive, link, open };
 }
 
-test("scheduled slots match Taskies, replay once and leave voluntary logs independent", async () => {
-  const { store, habits, sent } = await setup();
+test("completed events use opaque IDs, replay once and leave voluntary logs independent", async () => {
+  const { store, habits, sent, open } = await setup();
   const next = [record(habits[0], day, day)];
   const once = await store.save(habits, next);
   assert.equal(sent[0].base, null);
-  assert.deepEqual(sent[0].data, { ...next[0].completions[0], id: first, habitId: "walk" });
+  assert.deepEqual(open("completions", sent[0].id, sent[0].data), {
+    ...next[0].completions[0],
+    habitId: "walk",
+  });
   assert.equal(nextDue(once.habits[0], day), day);
   const replay = await store.save(habits, next);
   assert.equal(replay.rejected, true);
@@ -71,39 +97,44 @@ test("scheduled slots match Taskies, replay once and leave voluntary logs indepe
   const saved = await store.save(replay.habits, [extra]);
   assert.deepEqual(
     sent.map(({ id }) => id),
-    [first, second, extra.completions[2].id]
+    extra.completions.map(({ id }) => id)
   );
   assert.equal(nextDue(saved.habits[0], day), "2024-03-01");
 });
 
 test("undo keeps surviving slots and deliberate re-add uses the tombstone revision", async () => {
-  const { store, habits, sent, receive } = await setup();
+  const { store, habits, sent, receive, open } = await setup();
   const once = await store.save(habits, [record(habits[0], day, day)]);
   const removed = await store.save(once.habits, [undo(once.habits[0], day, day)]);
-  assert.equal(sent[1].id, first);
+  const original = sent[0].id;
+  assert.equal(sent[1].id, original);
   assert.equal(sent[1].base, 2);
   assert.equal(sent[1].data, null);
   assert.equal(removed.habits[0].completions.length, 0);
-  receive(second, { ...sent[0].data, id: second });
+  receive(second, { ...open("completions", original, sent[0].data), id: second });
   const loaded = await store.load();
-  const restored = await store.save(loaded.habits, [record(loaded.habits[0], day, day)]);
+  const next = record(loaded.habits[0], day, day);
+  const originalEvent = { ...next.completions[1], id: original };
+  const restored = await store.save(loaded.habits, [
+    { ...next, completions: [next.completions[0], originalEvent] },
+  ]);
   assert.equal(sent[2].base, 3);
-  assert.equal(sent[2].id, first);
+  assert.equal(sent[2].id, original);
   assert.deepEqual(
     restored.habits[0].completions.map(({ id }) => id),
-    [second, first]
+    [second, original]
   );
 });
 
 test("an unseen undo blocks stale creation even when both snapshots look empty", async () => {
   const { store, habits, sent, receive } = await setup();
-  receive(first, null);
   const next = [record(habits[0], day, day)];
+  receive(next[0].completions[0].id, null);
   const stale = await store.save(habits, next);
   assert.equal(stale.rejected, true);
   assert.equal((await store.save(habits, next)).rejected, true);
   assert.equal(sent.length, 0);
-  await store.save(stale.habits, [record(stale.habits[0], day, day)]);
+  await store.save(stale.habits, next);
   assert.equal(sent[0].base, 2);
 });
 
@@ -117,7 +148,7 @@ test("off days and days after a weekly quota keep their original IDs", async () 
     await store.save(habits, [next]);
     assert.deepEqual(
       sent.map(({ id }) => id),
-      [first, next.completions[1].id]
+      next.completions.map(({ id }) => id)
     );
   }
 });
@@ -173,7 +204,7 @@ test("a link made by another app does not block the next completion, but blocks 
   assert.deepEqual(saved.habits[0].links, links);
   assert.deepEqual(
     sent.map(({ id }) => id),
-    [first]
+    saved.habits[0].completions.map(({ id }) => id)
   );
   const stale = await store.save(habits, [{ ...habits[0], name: "Hike" }]);
   assert.equal(stale.rejected, true);

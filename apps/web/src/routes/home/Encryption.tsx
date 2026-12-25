@@ -6,7 +6,7 @@ import type { Encryption } from "@web/routes/home/useHabits";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import "@web/assets/styles/encryption.css";
 
-type Open = "on" | "key" | "off" | "recovery" | "passphrase" | "security";
+type Open = "devices" | "replace" | "recovery" | "passphrase" | "security";
 type StepProps = { encryption: Encryption; close: () => void };
 
 function Problem({ text }: { text: string }) {
@@ -157,8 +157,8 @@ function RecoveryStep({
   );
 }
 
-/** Turns encryption on, or replaces the key of an encrypted account. */
-function NewKey({
+/** Opting out of server access replaces its key and gives this person a recovery key. */
+function DevicesOnly({
   account,
   encryption,
   close,
@@ -177,10 +177,12 @@ function NewKey({
   if (password !== null)
     return (
       <RecoveryStep
-        label={replace ? "Replace Key" : "Turn On Encryption"}
+        label={replace ? "Replace Key" : "Only My Devices Can Open It"}
         close={close}
         use={async (recovery) => {
-          const problem = await encryption.run((store) => store.encrypt(recovery, password));
+          const problem = await encryption.run((store, vault) =>
+            store.secure(() => vault.rotate(recovery, password))
+          );
           if (!problem) close();
           return problem;
         }}
@@ -188,34 +190,11 @@ function NewKey({
     );
   return (
     <Step label="Continue" close={close} work={confirm}>
-      {replace ? (
-        <p>
-          A new key encrypts every habit again. Your old recovery key stops working, and you add
-          your passphrase and security keys again afterwards. Do this when somebody may have learned
-          one of them.
-        </p>
-      ) : (
-        <>
-          <p>
-            Habit names, schedules, goals and check-ins are encrypted on your devices. The server
-            keeps them and cannot read them. It still sees how many records you have and when they
-            change.
-          </p>
-          <ul>
-            <li>
-              Server backups made before you turn on encryption can still contain readable habits.
-            </li>
-            <li>Taskies and Milestones stop showing and updating your habits.</li>
-            <li>Other programs cannot read or change your habits through the server.</li>
-            <li>Every device needs a way to unlock after you sign in.</li>
-            <li>
-              <strong>
-                If you lose every way to unlock, your habits are lost. Nobody can restore them.
-              </strong>
-            </li>
-          </ul>
-        </>
-      )}
+      <p>
+        {replace
+          ? "The old recovery key will stop working. Save the new one and unlock your other devices again."
+          : "This protects what you write from now on. Server jobs cannot open your habits. Save a recovery key for new devices and password resets."}
+      </p>
       <label>
         Password
         <input
@@ -299,9 +278,8 @@ function SecurityKey({ encryption, close }: StepProps) {
 }
 
 const titles: Record<Open, string> = {
-  on: "Turn On Encryption",
-  key: "Replace Key",
-  off: "Turn Off Encryption",
+  devices: "Only My Devices Can Open It",
+  replace: "Replace Encryption Key",
   recovery: "Replace Recovery Key",
   passphrase: "Add Passphrase",
   security: "Add Security Key",
@@ -397,7 +375,7 @@ export default function EncryptionSettings({
 }) {
   const [dialog, setDialog] = useState<Open | null>(null);
   const [problem, setProblem] = useState("");
-  const on = encryption.status === "unlocked";
+  const devicesOnly = encryption.access === "only_my_devices";
   const close = () => setDialog(null);
   async function work(run: Parameters<Encryption["run"]>[0]) {
     setProblem("");
@@ -407,22 +385,27 @@ export default function EncryptionSettings({
   return (
     <>
       <Row
-        label="End-To-End Encryption"
-        note={on ? "Only Your Devices Can Read Your Habits" : "The Server Can Read Your Habits"}
+        label="Who Can Open My Data"
+        note={devicesOnly ? "Only my devices can open it" : "The server can open my data"}
       >
-        <button
-          type="button"
-          className={on ? "warning" : undefined}
-          onClick={() => setDialog(on ? "off" : "on")}
-        >
-          {on ? "Turn Off" : "Turn On"}
-        </button>
+        {devicesOnly ? (
+          <button
+            type="button"
+            onClick={() => work((store, vault) => store.secure(() => vault.allowServer()))}
+          >
+            The Server Can Open My Data
+          </button>
+        ) : (
+          <button type="button" onClick={() => setDialog("devices")}>
+            Only My Devices Can Open It
+          </button>
+        )}
       </Row>
-      {on && (
+      {devicesOnly && (
         <>
           <Ways encryption={encryption} open={setDialog} work={work} />
-          <Row label="Encryption Key" note="Encrypts Every Habit Again">
-            <button type="button" onClick={() => setDialog("key")}>
+          <Row label="Encryption Key">
+            <button type="button" onClick={() => setDialog("replace")}>
               Replace
             </button>
           </Row>
@@ -431,8 +414,8 @@ export default function EncryptionSettings({
       <Problem text={problem} />
       {dialog && (
         <Dialog title={titles[dialog]} close={close} dismissable={false}>
-          {(dialog === "on" || dialog === "key") && (
-            <NewKey {...step} account={account} replace={dialog === "key"} />
+          {(dialog === "devices" || dialog === "replace") && (
+            <DevicesOnly {...step} account={account} replace={dialog === "replace"} />
           )}
           {dialog === "recovery" && (
             <RecoveryStep
@@ -451,23 +434,6 @@ export default function EncryptionSettings({
           )}
           {dialog === "passphrase" && <Passphrase {...step} />}
           {dialog === "security" && <SecurityKey {...step} />}
-          {dialog === "off" && (
-            <Step
-              label="Turn Off Encryption"
-              close={close}
-              work={async () => {
-                const failed = await encryption.run((store) => store.decrypt());
-                if (!failed) close();
-                return failed;
-              }}
-            >
-              <p>
-                Your habits are stored readable on the server again, and linked apps can use them.
-                Keep this page open until it is done. If it is interrupted, turn encryption off
-                again to finish.
-              </p>
-            </Step>
-          )}
         </Dialog>
       )}
     </>

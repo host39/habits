@@ -30,24 +30,15 @@ try {
     await field("username").fill("test_admin");
     await field("password").fill(password);
   }
-  /** How far the vault of each account has come, as this browser remembers it. */
-  const versions = () =>
-    page.evaluate(() =>
-      Object.entries(localStorage).filter(([key]) => key.startsWith("habits.vault."))
-    );
-  async function leave(kept = []) {
+  async function leave() {
     await button("Account Menu").click();
     await page.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
     await button("Sign In").waitFor();
     assert.equal(await page.getByText("Exercise", { exact: true }).count(), 0);
-    assert.deepEqual(
-      await page.evaluate(() => [
-        ...Object.entries(localStorage)
-          .filter(([key]) => key !== "habits.device.test_admin")
-          .sort(),
-        ...Object.entries(sessionStorage),
-      ]),
-      [["habits.local", "private-local-profile"], ...kept]
+    assert.deepEqual(await page.evaluate(() => Object.entries(sessionStorage)), []);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("habits.local")),
+      "private-local-profile"
     );
   }
   await page.goto(address);
@@ -133,143 +124,99 @@ try {
   await dialog.waitFor({ state: "detached" });
   await due.getByText("Read With A Reconnection", { exact: true }).waitFor();
 
-  // Encryption: a recovery key first, then nothing readable leaves the browser.
+  // The new account opens automatically and pushes envelopes in the default setting.
   const sent = [];
+  let session;
   context.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/v1/")) sent.push(request.postData());
+    if (new URL(request.url()).pathname === "/api/v1/sync") {
+      sent.push(request.postDataJSON());
+      session = request.headers().authorization;
+    }
   });
   async function settings() {
     await button("Account Menu").click();
     await button("Settings").click();
   }
-  /** Goes through the two steps that make a new key, and returns its recovery key. */
-  async function makeKey(action) {
-    await field("password").fill(password);
-    await step("Continue").click();
-    const output = dialog.getByRole("status", { name: "Recovery Key" });
-    await output.getByText(/-/).waitFor();
-    assert(await step(action).isDisabled());
-    const recovery = await output.textContent();
-    await dialog.getByLabel("I Saved My Recovery Key").check();
-    await step(action).click();
-    await dialog.waitFor({ state: "detached" });
-    return recovery;
+  async function tool(expected) {
+    assert(session, "The connector needs the signed-in test session");
+    const response = await context.request.post(`${address}/api/v1/mcp`, {
+      headers: { authorization: session },
+      data: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_habits", arguments: { query: "Exercise" } },
+      },
+    });
+    assert(response.ok());
+    const body = await response.json();
+    if (expected) assert.match(body.result.content[0].text, /Exercise/);
+    else assert.match(body.error.message, /could not be opened|cannot be opened/);
   }
-  await settings();
-  await button("Turn On").click();
-  const old = await makeKey("Turn On Encryption");
-  await button("Turn Off").waitFor();
-  await page.getByText("Linked apps cannot read habits while encryption is on.").waitFor();
-  assert(sent.some((body) => body.includes('"sealed"')));
-  sent.length = 0;
-  await button("Use My Password").waitFor({ state: "detached" });
-
-  // A replaced key ends the old recovery key.
-  await page
-    .locator(".setting", { hasText: "Encryption Key" })
-    .getByRole("button", { name: "Replace", exact: true })
-    .click();
-  const recovery = await makeKey("Replace Key");
-  await button("Remove Sign-In Password").click();
-  await button("Use My Password").waitFor();
-  const epoch = await versions();
-  assert.equal(epoch.length, 1);
-  assert.match(epoch[0][1], /^[0-9]+$/);
-  await leave(epoch);
-
-  // Without the password, a sign-in shows nothing until the recovery key opens it.
-  await credentials();
-  await button("Sign In").click();
-  const phrase = page.getByLabel("Recovery Key", { exact: true });
-  await phrase.fill(old);
-  await button("Unlock").click();
-  await page.getByRole("alert").getByText("That recovery key is not right.").waitFor();
-  await phrase.fill(recovery);
-  await button("Unlock").click();
-  await ready();
-  await button("Calendar").click();
-  await button("Correct Exercise").click();
-  await button("Undo Last For Exercise").waitFor();
-  await button("Close").click();
-
-  // The first sign-in got a device token, and each later one sent it, also after signing out.
-  assert.equal(devices[0], undefined);
-  assert.equal(typeof devices[1], "string");
-  assert.deepEqual(devices.slice(1), Array(3).fill(devices[1]));
-
-  // A passkey unlocks another browser. Browsers bind it to a domain, which localhost is.
-  const second = await browser.newContext();
-  const other = await second.newPage();
-  const devtools = await second.newCDPSession(other);
-  await devtools.send("WebAuthn.enable");
-  await devtools.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      ctap2Version: "ctap2_1",
-      transport: "usb",
-      hasUserVerification: true,
-      isUserVerified: true,
-      hasPrf: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  const press = (name) => other.getByRole("button", { name, exact: true }).click();
-  async function signIn() {
-    await other.goto(address);
-    await other.locator('input[name="username"]').fill("test_admin");
-    await other.locator('input[name="password"]').fill(password);
-    await press("Sign In");
+  await button("Mark Done Read With A Reconnection").click();
+  await button("Done, Undo Read With A Reconnection").waitFor();
+  assert(sent.some(({ push }) => push.length > 0));
+  for (const { push } of sent) {
+    for (const change of push) {
+      if (change.data) assert.deepEqual(Object.keys(change.data).sort(), ["kid", "sealed"]);
+    }
   }
-  await signIn();
-  await other.getByLabel("Recovery Key", { exact: true }).fill(recovery);
-  await press("Unlock");
-  await press("Account Menu");
-  await press("Settings");
-  await other
-    .locator(".setting", { hasText: "Security Keys" })
-    .getByRole("button", { name: "Add", exact: true })
-    .click();
-  await other.locator('input[name="name"]').fill("Test Key");
-  await other.getByRole("dialog").getByRole("button", { name: "Add Security Key" }).click();
-  await other.getByRole("button", { name: "Remove Test Key" }).waitFor();
-  await signIn();
-  await press("Use A Security Key");
-  await other.getByText("Exercise", { exact: true }).first().waitFor();
-
-  // Only the browser that turned encryption off can continue without confirmation.
-  for (const body of sent) assert.doesNotMatch(body ?? "", /Exercise|FREQ|schedules/);
+  await tool(true);
   await settings();
-  await button("Turn Off").click();
-  await step("Turn Off Encryption").click();
+  await page.getByText("The server can open my data", { exact: true }).waitFor();
+  assert.equal(await button("Use My Password").count(), 0);
+
+  await button("Only My Devices Can Open It").click();
+  await field("password").fill(password);
+  await dialog.getByLabel("Unlock With My Sign-In Password").uncheck();
+  await step("Continue").click();
+  const output = dialog.getByRole("status", { name: "Recovery Key" });
+  await output.getByText(/-/).waitFor();
+  const recovery = await output.textContent();
+  assert(recovery);
+  assert(await step("Only My Devices Can Open It").isDisabled());
+  await dialog.getByLabel("I Saved My Recovery Key").check();
+  await step("Only My Devices Can Open It").click();
   await dialog.waitFor({ state: "detached" });
-  await button("Turn On").waitFor();
-  const syncs = [];
-  other.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/v1/sync")) syncs.push(request.method());
-  });
-  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  const prompt = other.getByRole("heading", { name: "Encryption Seems To Be Off" });
-  await prompt.waitFor();
-  await press("Sign Out");
-  await other.getByRole("button", { name: "Sign In", exact: true }).waitFor();
-  await signIn();
-  await prompt.waitFor();
-  assert.equal(await other.getByText("Exercise", { exact: true }).count(), 0);
-  assert.deepEqual(syncs, []);
-  await press("Continue Without Encryption");
-  await other.getByText("Exercise", { exact: true }).first().waitFor();
-  assert(syncs.length > 0);
-  await press("Account Menu");
-  await press("Settings");
-  await other.getByRole("button", { name: "Turn On", exact: true }).waitFor();
-  // Encryption ended here. The browser keeps that, so the vault from before cannot come back.
-  const ended = await versions();
-  assert.equal(ended.length, 1);
-  assert.match(ended[0][1], /^-[0-9]+$/);
-  await leave(ended);
+  await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+  await tool(false);
+
+  // The same browser remains unlocked on reload. Another browser needs its own slot.
+  await page.reload();
+  await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+  await phone.reload();
+  await phone.getByRole("heading", { name: "Unlock Habits" }).waitFor();
+  const recoveryField = phone.getByLabel("Recovery Key", { exact: true });
+  await recoveryField.fill(recovery);
+  await phone.getByRole("button", { name: "Unlock", exact: true }).click();
+  await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
+
+  // A known device refuses an omitted vault and never sends sync to that server.
+  const vaultUrl = "**/api/auth/vault";
+  const missing = (route) =>
+    route.fulfill({
+      status: 404,
+      json: { error: "No vault", code: "VAULT_MISSING" },
+    });
+  await page.route(vaultUrl, missing);
+  const pullsBefore = sent.length;
+  await page.reload();
+  await page
+    .getByText("The account’s key no longer matches this device. No changes were sent.")
+    .waitFor();
+  assert.equal(sent.length, pullsBefore);
+  await page.unroute(vaultUrl, missing);
+  await button("Retry Sync").click();
+  await button("The Server Can Open My Data").click();
+  await page.getByText("The server can open my data", { exact: true }).waitFor();
+  await tool(true);
+  await phone.reload();
+  await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
+
+  await leave();
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sign-out, sign-in, storage isolation, deep link, completion persistence, device refresh, reconnection and encryption passed."
+    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, and tools passed."
   );
 } finally {
   await browser.close();

@@ -1,0 +1,202 @@
+//! Stateless MCP endpoint for a signed-in account that allows server access.
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use habits_core::DomainError;
+use habits_device::{Call, Profile, TOOLS};
+use habits_middleware::{HttpError, JsonBody};
+use rsauth::vault::{DataKey, Envelope, Keys, Kid, RetiredKey};
+use rsauth::{AccountKey, AuthError, AuthUser};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::AppState;
+
+const DEADLINE: Duration = Duration::from_secs(5);
+const MAX_ENCODED_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RECORDS: usize = 50_000;
+
+#[derive(Deserialize)]
+struct Message {
+    jsonrpc: String,
+    id: Option<Value>,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/mcp", axum::routing::post(handle))
+}
+
+fn rpc(id: Value, result: Value) -> Response {
+    Json(json!({"jsonrpc":"2.0","id":id,"result":result})).into_response()
+}
+
+fn error(id: Value, code: i32, message: &str) -> Response {
+    Json(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})).into_response()
+}
+
+fn tools() -> Value {
+    let list: Value = serde_json::from_str(TOOLS).expect("static tool definitions");
+    json!({"tools":list})
+}
+
+async fn handle(
+    State(state): State<AppState>,
+    user: AuthUser,
+    JsonBody(message): JsonBody<Message>,
+) -> Response {
+    let Some(id) = message.id else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    if message.jsonrpc != "2.0" {
+        return error(id, -32600, "Invalid Request");
+    }
+    match message.method.as_str() {
+        "initialize" => rpc(
+            id,
+            json!({
+                "protocolVersion":"2025-03-26","capabilities":{"tools":{}},
+                "serverInfo":{"name":"habits","version":env!("CARGO_PKG_VERSION")}
+            }),
+        ),
+        "ping" => rpc(id, json!({})),
+        "tools/list" => rpc(id, tools()),
+        "tools/call" => call_tool(state, user, id, message.params).await,
+        _ => error(id, -32601, "Method not found"),
+    }
+}
+
+async fn call_tool(state: AppState, user: AuthUser, id: Value, params: Value) -> Response {
+    let Ok(call) = serde_json::from_value::<Call>(params) else {
+        return error(id, -32602, "Invalid tool or arguments");
+    };
+    let Ok(_permit) = state.tool_slot.try_lock() else {
+        return error(id, -32000, "Habits is busy. Try again.");
+    };
+    let vault = state.auth.vault();
+    let principal = user.principal();
+    let result = tokio::time::timeout(DEADLINE, async {
+        let before = vault.status(principal.user_id).await?;
+        let result = vault
+            .open_for(principal.user_id, "Habits tool", |account| async {
+                let retired = vault.retired(principal).await?;
+                let keys = job_keys(account, retired)?;
+                let profile = read_profile(&state, principal.user_id, &keys).await?;
+                call.run(&profile)
+                    .map_err(|message| HttpError::from(DomainError::validation(message)))
+            })
+            .await?;
+        if before != vault.status(principal.user_id).await? {
+            return Err(DomainError::conflict(
+                "Account access changed during the job.",
+                "KEY_CHANGED",
+            )
+            .into());
+        }
+        Ok::<_, HttpError>(result)
+    })
+    .await;
+    match result {
+        Ok(Ok(value)) => rpc(
+            id,
+            json!({"content":[{"type":"text","text":value.to_string()}]}),
+        ),
+        Ok(Err(HttpError::Auth(auth))) => {
+            let response = HttpError::Auth(auth).into_response();
+            if response.status() == StatusCode::FORBIDDEN {
+                error(id, -32000, "This account cannot be opened by the server.")
+            } else {
+                error(id, -32000, "The account could not be opened.")
+            }
+        }
+        Ok(Err(_)) => error(id, -32000, "Habits could not finish this tool call."),
+        Err(_) => error(id, -32000, "The tool exceeded its time limit."),
+    }
+}
+
+fn job_keys(
+    account: AccountKey,
+    retired: Vec<rsauth::RetiredKey>,
+) -> Result<BTreeMap<String, Keys>, HttpError> {
+    let mut keys = BTreeMap::new();
+    let kid = Kid::parse(account.kid().as_str()).map_err(|_| AuthError::VaultMissing)?;
+    let mut next = Keys::new(DataKey::new(*account.bytes()), kid);
+    let retired: BTreeMap<_, _> = retired
+        .into_iter()
+        .filter_map(|record| {
+            let successor = record.next?;
+            let next = successor.kid.as_str().to_owned();
+            Some((
+                next.clone(),
+                RetiredKey {
+                    kid: record.kid.as_str().to_owned(),
+                    epoch: record.epoch,
+                    next_kid: Some(next),
+                    seal: Some(successor.seal.as_str().to_owned()),
+                    wrap: Some(successor.wrap.as_str().to_owned()),
+                },
+            ))
+        })
+        .collect();
+    loop {
+        let id = next.kid().to_string();
+        let older = retired
+            .get(&id)
+            .map(|record| next.open_retired(record))
+            .transpose()
+            .map_err(|error| DomainError::internal("tools.retired.invalid", error))?;
+        if keys.insert(id, next).is_some() {
+            return Err(DomainError::validation("The account key history is invalid.").into());
+        }
+        match older {
+            Some(older) => next = older,
+            None => return Ok(keys),
+        }
+    }
+}
+
+async fn read_profile(
+    state: &AppState,
+    owner: rsauth::UserId,
+    keys: &BTreeMap<String, Keys>,
+) -> Result<Profile, HttpError> {
+    let mut snapshot = state.postgres_records.job_snapshot(owner.as_uuid()).await?;
+    let mut profile = Profile::default();
+    let mut cursor = 0;
+    let mut bytes = 0;
+    let mut count = 0;
+    loop {
+        let page = snapshot.next(cursor).await?;
+        if page.is_empty() {
+            break;
+        }
+        for (seq, kind, id, data) in page {
+            let envelope: Envelope = serde_json::from_value(data)
+                .map_err(|error| DomainError::internal("tools.envelope.invalid", error))?;
+            bytes += envelope.sealed.len();
+            count += 1;
+            if bytes > MAX_ENCODED_BYTES || count > MAX_RECORDS {
+                return Err(DomainError::business_rule(
+                    "The account is too large for this tool.",
+                    "TOOL_LIMIT",
+                )
+                .into());
+            }
+            let key = keys
+                .get(&envelope.kid)
+                .ok_or_else(|| DomainError::validation("A record uses an unavailable key."))?;
+            profile
+                .read(key, &kind, &id, &envelope)
+                .map_err(|error| DomainError::internal("tools.record.invalid", error))?;
+            cursor = seq;
+        }
+    }
+    snapshot.finish().await?;
+    Ok(profile)
+}

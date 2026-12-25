@@ -1,7 +1,7 @@
 import logo from "@web/assets/images/habits-icon.svg";
 import type { Account } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
-import { awaitsEndConsent, securityKeysWork, type Unlock as Way } from "@web/habits/vault";
+import { securityKeysWork, type Unlock as Way } from "@web/habits/vault";
 import type { Encryption } from "@web/routes/home/useHabits";
 import { type FormEvent, useState } from "react";
 import "@web/assets/styles/auth.css";
@@ -10,24 +10,30 @@ type Props = { account: NonNullable<Account>; encryption: Encryption };
 
 type Start = (work: Parameters<Encryption["run"]>[0]) => Promise<void>;
 
-function ConfirmEnd({ busy, start }: { busy: boolean; start: Start }) {
+function StartOver({ busy, start }: { busy: boolean; start: Start }) {
+  const [confirmed, setConfirmed] = useState(false);
   return (
     <>
-      <p>
-        The server reports that encryption is off. Continue only if you turned it off yourself. The
-        server can read what you save afterwards.
-      </p>
-      <button
-        type="button"
-        className="primary"
-        disabled={busy}
-        onClick={() => start((store, vault) => store.secure(async () => vault.forget()))}
-      >
-        Continue Without Encryption
-      </button>
-      <button type="button" disabled={busy} onClick={() => start((store) => store.load())}>
-        Retry Sync
-      </button>
+      {!confirmed ? (
+        <button type="button" disabled={busy} onClick={() => setConfirmed(true)}>
+          Start Over
+        </button>
+      ) : (
+        <>
+          <p>Starting over permanently deletes this account’s habits and check-ins.</p>
+          <button
+            type="button"
+            className="warning"
+            disabled={busy}
+            onClick={() => start((store, vault) => store.secure(() => vault.startOver()))}
+          >
+            Delete My Habits And Start Over
+          </button>
+          <button type="button" disabled={busy} onClick={() => setConfirmed(false)}>
+            Cancel
+          </button>
+        </>
+      )}
     </>
   );
 }
@@ -86,10 +92,10 @@ function Ways({ slots, busy, start }: { slots: Encryption["slots"]; busy: boolea
 
 /** Replaces the app while this device cannot read or send the account's habits. */
 export default function Unlock({ account, encryption }: Props) {
-  const { status, slots, run } = encryption;
+  const { status, slots, access, run } = encryption;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const title = awaitsEndConsent(status) ? "Encryption Seems To Be Off" : "Unlock Habits";
+  const title = status === "started_over" ? "Account Started Over" : "Unlock Habits";
 
   async function start(work: Parameters<Encryption["run"]>[0]) {
     if (busy) return;
@@ -108,10 +114,33 @@ export default function Unlock({ account, encryption }: Props) {
           Habits
         </div>
         <h1>{title}</h1>
-        {awaitsEndConsent(status) ? (
-          <ConfirmEnd busy={busy} start={start} />
+        {status === "started_over" ? (
+          <>
+            <p>This account started over. Its previous habits can no longer be opened.</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                start((store, vault) => store.secure(() => vault.acknowledgeStartOver()))
+              }
+            >
+              Open Account
+            </button>
+          </>
+        ) : status === "unproven" ? (
+          <>
+            <p role="alert">
+              The account’s key no longer matches this device. No changes were sent.
+            </p>
+            <button type="button" disabled={busy} onClick={() => start((store) => store.load())}>
+              Retry Sync
+            </button>
+          </>
         ) : (
-          <Ways slots={slots} busy={busy} start={start} />
+          <>
+            <Ways slots={slots} busy={busy} start={start} />
+            {access === "only_my_devices" && <StartOver busy={busy} start={start} />}
+          </>
         )}
         {problem && (
           <div role="alert" className="error-banner">
