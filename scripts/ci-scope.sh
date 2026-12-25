@@ -28,7 +28,7 @@ classify() (
         esac ;;
       apps/web/*|scripts/mobile/*) web=true ;;
       # The Tauri shells have their own build in `native.yml`; the root checks lint their files.
-      apps/apk/*|apps/dap/*|packages/native/*) rust=true web=true ;;
+      apps/apk/*|apps/dca/*|packages/native/*) rust=true web=true ;;
       apps/api/*|packages/core/*|packages/database/*|packages/logger/*|packages/middleware/*)
         rust=true ;;
       rustfmt.toml) rust=true ;;

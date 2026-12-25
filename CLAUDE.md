@@ -19,7 +19,7 @@ Habits runs locally or with a hosted account. The Rust (axum) API serves RSAuth,
 | Database and runtime | [SQLx migrations](.claude/rules/migrations.md), [container deployment](docs/deployment-container.md) and [environment variables](docs/env.md) |
 | Logs and errors | [Structured logging](.claude/rules/structured-logging.md) and [error messages](.claude/skills/dotted-error-messages/SKILL.md) |
 | Web and assets | [Page titles](.claude/rules/document-titles.md), [shared styles](.claude/rules/shared-css-styles.md), [illustrations](.claude/skills/undraw-illustrations/SKILL.md) and [brand assets](.claude/skills/brand-kit/SKILL.md) |
-| Desktop and mobile | [Shared native code](packages/native/README.md), [desktop](apps/dap/README.md) and [Android](apps/apk/README.md) |
+| Desktop and mobile | [Shared native code](packages/native/README.md), [desktop](apps/dca/README.md) and [Android](apps/apk/README.md) |
 | Install and offline use | [Progressive web app](docs/pwa.md): list every path the server answers in `serverPaths` |
 | Maintenance | [Version files and migration hook](.claude/skills/version-bump/SKILL.md), [dependency updates](docs/dependency-updates.md) and [template conventions](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) (log shared changes in the template's `docs/template/changes.md`) |
 

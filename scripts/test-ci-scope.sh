@@ -22,7 +22,7 @@ expect() {
   fi
 }
 
-mkdir -p apps/api apps/web/src apps/dap/src packages/contracts packages/domain/src scripts/mobile
+mkdir -p apps/api apps/web/src apps/dca/src packages/contracts packages/domain/src scripts/mobile
 touch README.md
 commit
 base=$(git rev-parse HEAD)
@@ -56,7 +56,7 @@ expect push "$(git rev-parse HEAD^)" 'true false false true'
 touch scripts/mobile/android.mjs
 commit
 expect push "$(git rev-parse HEAD^)" 'false true false false'
-touch apps/dap/src/main.rs
+touch apps/dca/src/main.rs
 commit
 expect push "$(git rev-parse HEAD^)" 'true true false false'
 touch 'new notes.md'
