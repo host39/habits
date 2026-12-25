@@ -202,6 +202,9 @@ function NewKey({
             change.
           </p>
           <ul>
+            <li>
+              Server backups made before you turn on encryption can still contain readable habits.
+            </li>
             <li>Taskies and Milestones stop showing and updating your habits.</li>
             <li>Other programs cannot read or change your habits through the server.</li>
             <li>Every device needs a way to unlock after you sign in.</li>

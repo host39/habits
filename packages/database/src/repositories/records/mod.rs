@@ -75,6 +75,27 @@ async fn live(db: &mut PgConnection, owner: Uuid, id: &str) -> DomainResult<bool
     .map_err(failure)
 }
 
+const RECORD_LIMIT: i64 = 50_000;
+const LIMIT_MESSAGE: &str = "This account has reached its record limit.";
+
+async fn room(db: &mut PgConnection, owner: Uuid) -> DomainResult<usize> {
+    // At the limit we need no exact count. Both tables include their tombstones.
+    let used: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM (
+             SELECT 1 FROM habits WHERE owner_id=$1
+             UNION ALL
+             SELECT 1 FROM completions WHERE owner_id=$1
+             LIMIT $2
+         ) AS records",
+    )
+    .bind(owner)
+    .bind(RECORD_LIMIT)
+    .fetch_one(db)
+    .await
+    .map_err(failure)?;
+    Ok((RECORD_LIMIT - used) as usize)
+}
+
 /// Delete events as tombstones too, so every device learns about a deleted habit.
 async fn persist(
     db: &mut PgConnection,
@@ -274,6 +295,9 @@ impl RecordRepository for PostgresRecords {
                     "Record ID already used.",
                     "DUPLICATE_ID",
                 ));
+            }
+            if room(&mut tx, owner).await? == 0 {
+                return Err(DomainError::business_rule(LIMIT_MESSAGE, "RECORD_LIMIT"));
             }
         } else if !stored.is_some_and(|row| row.data.is_some() && row.habit_id.as_deref() == parent)
         {

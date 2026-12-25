@@ -54,7 +54,8 @@ function server() {
     for (const { kind, id, base, data } of push) {
       const current = records.get(kind + id);
       if (current && current.seq !== base) {
-        rejected.push({ kind, id, reason: "conflict", current });
+        const { data, seq, updatedAt } = current;
+        rejected.push({ kind, id, reason: "conflict", current: { data, seq, updatedAt } });
         continue;
       }
       if (!data && kid && id.startsWith("occurrence-")) {
@@ -240,6 +241,26 @@ test("unlocked sync seals readable records left by an interrupted transition", a
   const stored = [...backend.records.values()];
   assert.deepEqual(stored.map(({ kind }) => kind).sort(), ["completions", "completions", "habits"]);
   for (const { data } of stored) assert.equal(data?.kid, next.lock.kid);
+});
+
+test("a conflict with a newer completion tombstone still gets repaired", async () => {
+  const { backend, keys } = await filled();
+  const id = `occurrence-${"a".repeat(64)}`;
+  backend.put("completions", id, null);
+  const request = backend.request;
+  let changed = false;
+  backend.request = (path, init) => {
+    const changes = init?.body && path === "/api/v1/sync" ? JSON.parse(init.body).push : [];
+    if (!changed && changes.some((change) => change.id === id && change.data === null)) {
+      backend.put("completions", id, null);
+      changed = true;
+    }
+    return request(path, init);
+  };
+  await device(backend, keys).encrypt(newRecoveryKey());
+  assert.equal(changed, true);
+  assert.equal(backend.records.has(`completions${id}`), false);
+  sealedOnly(backend);
 });
 
 test("a second device unlocks with the password and shares one id for the same slot", async () => {

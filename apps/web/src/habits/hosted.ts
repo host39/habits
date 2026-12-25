@@ -67,17 +67,17 @@ async function completionId(
 const contents = (habit: Habit | undefined) => JSON.stringify({ ...habit, links: undefined });
 
 /** Splits changes so that each request stays under the server's limits. */
-function* batches(changes: PushChange[]) {
+function* batches(groups: PushChange[][]) {
   let batch: PushChange[] = [];
   let size = 0;
-  for (const change of changes) {
-    const bytes = JSON.stringify(change).length * 2;
-    if (batch.length && (batch.length === batchRecords || size + bytes > batchBytes)) {
+  for (const group of groups) {
+    const bytes = group.reduce((sum, change) => sum + JSON.stringify(change).length * 2, 0);
+    if (batch.length && (batch.length + group.length > batchRecords || size + bytes > batchBytes)) {
       yield batch;
       batch = [];
       size = 0;
     }
-    batch.push(change);
+    batch.push(...group);
     size += bytes;
   }
   yield batch;
@@ -146,12 +146,22 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
       const data = sent.get(kind + id);
       if (data === undefined) throw new Error("Unknown sync response");
       store(kind, id, seq, data);
+      if (data === null) dropErased(kind, id, seq);
     }
     for (const change of result.rejected) {
       if (change.reason === "conflict")
         store(change.kind, change.id, change.current.seq, change.current.data);
     }
     for (const { kind, id, data, seq } of result.pull) store(kind, id, seq, data);
+  }
+
+  /** A server-confirmed erasure of a readable completion ID has no tombstone. */
+  function dropErased(kind: SyncRecord["kind"], id: string, seq: number) {
+    const key = kind + id;
+    if (showsDay({ kind, id }) && records.get(key)?.seq === seq) {
+      records.delete(key);
+      unsaved.delete(key);
+    }
   }
 
   async function post(path: string, push: PushChange[]): Promise<SyncResponse> {
@@ -168,14 +178,23 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
   }
 
   /** Sends changes and reads everything new. Returns whether the server refused any. */
-  async function send(changes: Change[], path = "/api/v1/sync") {
+  function send(changes: Change[], path = "/api/v1/sync") {
+    return sendGroups(
+      changes.map((change) => [change]),
+      path
+    );
+  }
+
+  async function sendGroups(groups: Change[][], path = "/api/v1/sync") {
     const seal = path === "/api/v1/sync" && vault.status === "unlocked";
-    const wire = changes.map(
-      ({ data, ...change }): PushChange => ({
-        ...change,
-        data: seal && data ? vault.seal(change.kind, change.id, data) : data,
-        updatedAt: Date.now(),
-      })
+    const wire = groups.map((group) =>
+      group.map(
+        ({ data, ...change }): PushChange => ({
+          ...change,
+          data: seal && data ? vault.seal(change.kind, change.id, data) : data,
+          updatedAt: Date.now(),
+        })
+      )
     );
     let rejected = false;
     for (const batch of batches(wire)) {
@@ -255,13 +274,13 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     vault.kid !== null && kind === "completions" && id.startsWith(derived);
 
   /** The changes that make every record match the account's encryption. */
-  async function repairs(): Promise<Change[]> {
-    const changes: Change[] = [];
+  async function repairs(): Promise<Change[][]> {
+    const changes: Change[][] = [];
     for (const entry of records.values()) {
       const { kind, id, seq, data, kid, failed } = entry;
       if (failed) continue;
-      if (showsDay(entry)) changes.push(...(await hideDay(entry)));
-      else if (data && kid !== vault.kid) changes.push({ kind, id, base: seq, data });
+      if (showsDay(entry)) changes.push(await hideDay(entry));
+      else if (data && kid !== vault.kid) changes.push([{ kind, id, base: seq, data }]);
     }
     return changes;
   }
@@ -274,9 +293,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     for (let round = 0; round < 3; round++) {
       const changes = await repairs();
       if (!changes.length) return;
-      await send(changes);
-      // The server erases them, so nothing is left to keep.
-      for (const change of changes) if (showsDay(change)) records.delete(change.kind + change.id);
+      await sendGroups(changes);
     }
   }
 

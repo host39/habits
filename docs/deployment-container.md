@@ -22,7 +22,12 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_ENCRYPTION_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
 | `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
 | `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
+| `AUTH_OPAQUE_SETUP_PREVIOUS` | Optional. The previous OPAQUE setup during a rotation. Unset by default |
 | `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
+| `AUTH_LOCKOUT_THRESHOLD` | Optional. Consecutive unproven password attempts before lockout. Defaults to `5` |
+| `AUTH_LOCKOUT_MINUTES` | Optional. First lockout duration in minutes, doubling thereafter. Defaults to `15` |
+| `AUTH_LOCKOUT_MAX_MINUTES` | Optional. Maximum lockout duration in minutes. Defaults to `1440` |
+| `AUTH_IP_FAILURE_LIMIT` | Optional. Failed sign-ins per client IP per 15 minutes. Defaults to `30` |
 | `TASKIES_LINKS_ENABLED` | Optional. Enable only when pairing Taskies. Defaults to `false` |
 | `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
 
@@ -35,6 +40,8 @@ curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/h
 
 For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. On `SIGTERM` it stops accepting connections, gives open requests 8 seconds to finish, drops the rest and exits. Docker kills a container after 10 seconds. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
 
+At the public proxy, set a finite timeout for reading responses from Habits and a response write timeout for clients that stop reading. Allow more than 30 seconds for the upstream response so Habits can return its own request timeout. Limit concurrent connections per client IP at the proxy so one address cannot consume all server connections. Base the limit on the client address verified at the edge and account for clients that share an IP. In nginx, use `proxy_read_timeout`, `send_timeout` and `limit_conn` with a per-address zone.
+
 ## First Administrator
 
 1. Open <http://localhost:3000> on the host, or open your HTTPS URL. The browser needs a secure context for RSAuth OPAQUE. Localhost meets this requirement.
@@ -42,6 +49,8 @@ For remote use, terminate HTTPS at a reverse proxy and forward the full site to 
 3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. The browser keeps its session token in memory, so refreshing or closing the page requires signing in again. Returning to an open tab loads changes from other devices. A lost connection keeps the session, and **Try Again** reloads the saved habits.
 
 With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the encryption key and OPAQUE setup stable.
+
+To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_SETUP_PREVIOUS` and put the newly generated value in `AUTH_OPAQUE_SETUP` in the same private environment file. Recreate `app` with `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`. Follow the [RSAuth rotation guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#rotate-the-setup) to check when you can remove the previous setup, then recreate `app` again.
 
 ## End-to-End Encryption
 
@@ -54,9 +63,15 @@ Each person can turn on encryption for their account in **Settings**. You cannot
 3. Stop `app` with Compose, then repeat the install command to apply migrations and restart Habits. Preserve the environment file and database volume.
 4. Check `/health/ready`, then sign in and verify that an existing habit and its completion history are present. If a schema change prevents rollback to the old image, restore the matching backup into a fresh database.
 
+## Account Storage
+
+A hosted account can store up to 50,000 habits and completion records combined. Deleted records still count because their tombstones keep offline devices from restoring removed data. At the limit, people can read, update and delete existing records. New records are refused. Replacing a completion’s readable identifier during encryption can reuse the space released by the old identifier.
+
 ## Backup and Restore
 
 Back up the whole Habits database, including the `auth` schema. Store the dump and a separate encrypted copy of the deployment secrets off the host. Keep the image version or source revision with the backup so you can restore to a matching schema.
+
+Backups taken before someone turns on end-to-end encryption still contain readable copies of their habits. Protect those backups for as long as you keep them.
 
 ```bash
 umask 077
