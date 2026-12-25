@@ -166,19 +166,23 @@ try {
   await page.getByText("The server can open my data", { exact: true }).waitFor();
   assert.equal(await button("Use My Password").count(), 0);
 
-  await button("Only My Devices Can Open It").click();
-  await field("password").fill(password);
-  await dialog.getByLabel("Unlock With My Sign-In Password").uncheck();
-  await step("Continue").click();
-  const output = dialog.getByRole("status", { name: "Recovery Key" });
-  await output.getByText(/-/).waitFor();
-  const recovery = await output.textContent();
-  assert(recovery);
-  assert(await step("Only My Devices Can Open It").isDisabled());
-  await dialog.getByLabel("I Saved My Recovery Key").check();
-  await step("Only My Devices Can Open It").click();
-  await dialog.waitFor({ state: "detached" });
-  await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+  async function privatize() {
+    await button("Only My Devices Can Open It").click();
+    await field("password").fill(password);
+    await dialog.getByLabel("Unlock With My Sign-In Password").uncheck();
+    await step("Continue").click();
+    const output = dialog.getByRole("status", { name: "Recovery Key" });
+    await output.getByText(/-/).waitFor();
+    const recovery = await output.textContent();
+    assert(await step("Only My Devices Can Open It").isDisabled());
+    await dialog.getByLabel("I Saved My Recovery Key").check();
+    await step("Only My Devices Can Open It").click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+    assert(recovery);
+    return recovery;
+  }
+  const recovery = await privatize();
   await tool(false);
 
   // The same browser remains unlocked on reload. Another browser needs its own slot.
@@ -213,10 +217,39 @@ try {
   await phone.reload();
   await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
 
+  // A locked browser must confirm the deletion and reauthenticate before a reset.
+  await privatize();
+  const locked = await (await browser.newContext()).newPage();
+  await locked.goto(address);
+  await locked.locator('input[name="username"]').fill("test_admin");
+  await locked.locator('input[name="password"]').fill(password);
+  const lockedButton = (name) => locked.getByRole("button", { name, exact: true });
+  await lockedButton("Sign In").click();
+  await lockedButton("Start Over").click();
+  await locked
+    .getByText("Starting over permanently deletes this account’s habits and check-ins.")
+    .waitFor();
+  await lockedButton("Cancel").click();
+  await lockedButton("Start Over").click();
+  const resetPassword = locked.getByLabel("Password", { exact: true });
+  await resetPassword.fill(randomBytes(32).toString("base64url"));
+  await lockedButton("Delete My Habits And Start Over").click();
+  await locked.getByRole("alert").waitFor();
+  await resetPassword.fill(password);
+  await lockedButton("Delete My Habits And Start Over").click();
+  await lockedButton("New Habit").waitFor();
+  assert.equal(await locked.getByText("Exercise", { exact: true }).count(), 0);
+
+  // Existing devices acknowledge the reset before opening the new vault.
+  await page.reload();
+  await page.getByRole("heading", { name: "Account Started Over" }).waitFor();
+  await button("Open Account").click();
+  await button("New Habit").waitFor();
+
   await leave();
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, and tools passed."
+    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, tools, and account reset passed."
   );
 } finally {
   await browser.close();

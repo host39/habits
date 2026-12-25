@@ -4,10 +4,14 @@ meta {
   seq: 2
 }
 
-get {
-  url: {{baseUrl}}/api/v1/habits
-  body: none
+post {
+  url: {{baseUrl}}/api/v1/sync
+  body: json
   auth: none
+}
+
+body:json {
+  { "push": [] }
 }
 
 assert {
