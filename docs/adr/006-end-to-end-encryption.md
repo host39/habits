@@ -12,7 +12,7 @@ RSAuth holds the account's key vault and the shared record format ([RSAuth ADR-0
 
 ## Decision
 
-Encryption is a switch for the whole account, off by default. While it is on, every record travels and rests as `{kid, sealed}`, sealed and opened on the person's devices.
+Encryption is a switch for the whole account, off by default. During encrypted sync, devices send new and changed records as `{kid, sealed}` and open them locally. Stored records converge to that format after a transition completes and sync repairs any leftovers.
 
 ### One Set of Rules
 
@@ -25,7 +25,7 @@ Encryption is a switch for the whole account, off by default. While it is on, ev
 | Record ids, whether a record is a habit or a completion, its version and time of change, its padded size | Names, groups, schedules, goals, reminders, archived state, links, which habit a completion belongs to, its day and time |
 | How many records an account has, and which key sealed them | The key, the passphrase and the recovery key |
 
-- The server refuses plaintext from an encrypted account and sealed records from a plain one (`ENCRYPTION_REQUIRED`, `ENCRYPTION_OFF`). It checks the key id in the transaction that writes the records.
+- At sync admission, the server refuses plaintext from an encrypted account and sealed records from a plain one (`ENCRYPTION_REQUIRED`, `ENCRYPTION_OFF`). It checks the submitted key ids against the current RSAuth vault before opening the transaction that writes the records. The dedicated decrypt exchange admits plaintext during disable.
 - Reading and writing over REST and the Taskies link answer `ENCRYPTION_REQUIRED`.
 - The plain id of a scheduled completion is a hash of the habit, the day and the slot, so anyone could test which day it stands for. Encrypted accounts use an HMAC of it under a key derived from the vault key. It is still the same on every device, so two devices that check off the same slot make one event. The server deletes the plain id without leaving a tombstone.
 - The time of change is visible. Checking off a habit on the day itself reveals that something changed that day.
@@ -45,7 +45,9 @@ Each step leaves the account readable, so a closed tab or a lost connection neve
 2. **Replace the key**: the vault keeps the old key sealed under the new one, then records are sealed again.
 3. **Turn off**: write every record back in plaintext through `POST /api/v1/sync/decrypt`, then delete the vault. If one record does not open, encryption stays on. The client checks that the server can accept the disable request before signing it. A failed or interrupted disable never grants consent to resume readable sync.
 
-Each device finishes what another one left behind on its next sync.
+Vault transitions and record writes run in separate transactions. A write admitted just before a transition can commit just after it, leaving a readable record after enable or a sealed record after disable. An interrupted transition can also leave records in the previous format. On a successful sync, an unlocked device seals readable records and reseals records it can open with a retired key. After a verified end, a device that can open a leftover sealed record repairs it back to plaintext once readable sync is allowed.
+
+Transition acknowledgments describe the vault change. The client also checks the observed vault and retains the consent requirement for readable sync on other devices. These checks do not certify that record storage has finished converging.
 
 ### Records on the Device
 
@@ -65,7 +67,7 @@ Reviewed on 2026-12-22 against a server that lies and a lost device with a repla
 
 ### Positive
 
-- A database dump, a backup or an operator shows none of the content.
+- Once an encrypted account's records are sealed, a database dump or backup of those records contains sealed content. A backup taken before sealing finishes can retain readable records after live storage is repaired.
 - The calendar and statistics are the same for both kinds of accounts.
 
 ### Negative

@@ -222,6 +222,26 @@ test("encryption hides the content and shows the same calendar and statistics", 
   assert.doesNotMatch(backend.dump(), /sealed/);
 });
 
+test("unlocked sync seals readable records left by an interrupted transition", async () => {
+  const { backend, first, keys, plain } = await filled();
+  const readable = [...backend.records.values()];
+  await first.encrypt(newRecoveryKey());
+
+  // Model a vault that is active while its records still need to be sealed.
+  backend.records.clear();
+  for (const { kind, id, data } of readable) backend.put(kind, id, data);
+
+  const next = device(backend, keys);
+  const { habits, unreadable } = await next.load();
+  assert.equal(next.lock.status, "unlocked");
+  assert.equal(unreadable, 0);
+  assert.deepEqual(shown(habits), shown(plain));
+  sealedOnly(backend);
+  const stored = [...backend.records.values()];
+  assert.deepEqual(stored.map(({ kind }) => kind).sort(), ["completions", "completions", "habits"]);
+  for (const { data } of stored) assert.equal(data?.kid, next.lock.kid);
+});
+
 test("a second device unlocks with the password and shares one id for the same slot", async () => {
   const { backend, first, keys, plain } = await filled();
   await first.encrypt(newRecoveryKey());
