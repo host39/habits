@@ -11,10 +11,18 @@ import type { Account } from "@web/auth/AccountGate";
 import { AccountError } from "@web/auth/client";
 
 /**
- * What an account's records are on this device. A `locked` or `unproven` device sends nothing.
+ * What an account's records are on this device. A device pauses while locked or awaiting consent.
  * `unproven` means that the server reports no encryption but cannot prove that its owner ended it.
  */
-export type Status = "off" | "locked" | "unlocked" | "unproven";
+export type Status = "off" | "ended" | "locked" | "unlocked" | "unproven";
+
+export function awaitsEndConsent(status: Status): boolean {
+  return status === "ended" || status === "unproven";
+}
+export function blocksSync(status: Status): boolean {
+  return status === "locked" || awaitsEndConsent(status);
+}
+
 type Kind = SyncRecord["kind"];
 type Crypto = typeof import("@rsauth/vault");
 /** What a person can unlock with. The sign-in password unlocks by itself at sign-in. */
@@ -26,9 +34,11 @@ const api = (path: string) => `/api${path}`;
 
 export class VaultError extends Error {
   readonly code?: string;
-  constructor(message: string, code?: string) {
+  readonly httpStatus?: number;
+  constructor(message: string, code?: string, httpStatus?: number) {
     super(message);
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -65,6 +75,7 @@ export type Vault = ReturnType<typeof vault>;
  */
 export function vault(account: NonNullable<Account>) {
   const storageKey = `habits.vault.${account.id}`;
+  const observedKey = `habits.encryption-observed.${account.id}`;
   let crypto: Crypto | undefined;
   let status: Status = "off";
   let header: Header | null = null;
@@ -84,6 +95,7 @@ export function vault(account: NonNullable<Account>) {
   /** The vault of `epoch` was turned off, and does not come back. */
   function rememberEnd(epoch: number) {
     localStorage.setItem(storageKey, String(-Math.max(seen(), epoch + 1)));
+    localStorage.removeItem(observedKey);
   }
   const loaded = async () => {
     crypto ??= await loadCrypto();
@@ -95,7 +107,7 @@ export function vault(account: NonNullable<Account>) {
     return { crypto, keys, header };
   }
 
-  async function request(path: string, method = "GET", body?: unknown) {
+  async function request(path: string, method = "GET", body?: unknown, empty = false) {
     const response = await account.request(api(path), {
       method,
       ...(body !== undefined && {
@@ -103,11 +115,16 @@ export function vault(account: NonNullable<Account>) {
         body: JSON.stringify(body),
       }),
     });
-    if (response.ok) return response.status === 204 ? null : response.json();
+    if (response.status === 204) return null;
+    if (response.ok) {
+      if (empty) throw new VaultError("Unexpected response from the encryption service.");
+      return response.json();
+    }
     const error = errorResponseSchema.safeParse(await response.json().catch(() => null));
     throw new VaultError(
       error.success ? error.data.error : "Habits is unavailable. Please try again.",
-      error.data?.code
+      error.data?.code,
+      response.status
     );
   }
 
@@ -154,6 +171,7 @@ export function vault(account: NonNullable<Account>) {
     header = vault;
     status = "unlocked";
     remember(vault.epoch);
+    localStorage.removeItem(observedKey);
     collectKeys(from, opened);
   }
 
@@ -178,27 +196,49 @@ export function vault(account: NonNullable<Account>) {
     retired = vaultRetiredListBodySchema.parse(body).items;
   }
 
-  function judge(from: Crypto, next: Header | null): Status {
+  function judge(from: Crypto, next: Header | null, turningOff: boolean): Status {
     try {
-      return from.standing(keys, seen(), next, retired);
+      return from.standing(keys, seen(), next, retired, turningOff);
     } catch (error) {
       if (from.isVaultError(error, "Unproven")) return "unproven";
       throw tampered();
     }
   }
 
-  /** Stores what the server proved: a vault is there, perhaps again, or the held key ended. */
-  function noteStanding(from: Crypto, next: Header | null) {
-    if (next) remember(seen());
-    else if (keys) {
-      const kid = from.keyId(keys);
-      rememberEnd(retired.find((entry) => entry.kid === kid)?.epoch ?? seen());
+  function verifiedEnd(): number {
+    const kid = keys && crypto?.keyId(keys);
+    return retired.find((entry) => entry.kid === kid)?.epoch ?? seen();
+  }
+
+  function finishEnd(epoch: number) {
+    rememberEnd(epoch);
+    keys = null;
+    pending = null;
+    header = null;
+    retired = [];
+    status = "off";
+  }
+
+  function needsProof() {
+    return Boolean(keys || pending || stored() > 0 || localStorage.getItem(observedKey));
+  }
+
+  async function observe(from: Crypto, next: Header) {
+    remember(seen());
+    if (stored() === 0) localStorage.setItem(observedKey, "1");
+    if (keys && status === "unlocked") accept(from, next, keys);
+    else {
+      keys = null;
+      await unlockWithPassword(from, next);
     }
   }
 
   async function follow(): Promise<Status> {
-    const next = await fetchHeader();
-    if (!next && !keys && !pending && stored() <= 0) {
+    return adopt(await fetchHeader());
+  }
+
+  async function adopt(next: Header | null, turningOff = false): Promise<Status> {
+    if (!next && !needsProof()) {
       header = null;
       status = "off";
       return status;
@@ -206,15 +246,13 @@ export function vault(account: NonNullable<Account>) {
     const from = await loaded();
     if (pending && next && from.keyId(pending) === next.kid) keys = pending;
     await followRetired(from, next);
-    status = judge(from, next);
-    if (status === "unproven") return status;
+    status =
+      !next && !keys && localStorage.getItem(observedKey)
+        ? "unproven"
+        : judge(from, next, turningOff);
+    if (awaitsEndConsent(status)) return status;
     header = next;
-    noteStanding(from, next);
-    if (next && keys && status === "unlocked") accept(from, next, keys);
-    else if (next) {
-      keys = null;
-      await unlockWithPassword(from, next);
-    }
+    if (next) await observe(from, next);
     return status;
   }
 
@@ -334,22 +372,41 @@ export function vault(account: NonNullable<Account>) {
       remember(next.header.epoch);
     },
 
+    /** Refuse any policy failure before rewriting records. Existing sealed records are expected. */
+    async prepareDisable() {
+      unlocked();
+      try {
+        await request(authRoutes.disableVault, "GET", undefined, true);
+      } catch (error) {
+        if (
+          !(
+            error instanceof VaultError &&
+            error.httpStatus === 409 &&
+            error.code === "VAULT_IN_USE"
+          )
+        )
+          throw error;
+      }
+    },
+
     /** Deletes the vault. Every record must be plaintext again before this. */
     async disable() {
       const { crypto, keys, header } = unlocked();
-      await request(authRoutes.disableVault, "POST", crypto.disable(keys, header, seen()));
-      // This person ended it here, so the next session on this device needs no confirmation.
-      rememberEnd(header.epoch);
+      await request(authRoutes.disableVault, "GET", undefined, true);
+      await request(authRoutes.disableVault, "POST", crypto.disable(keys, header, seen()), true);
+      remember(header.epoch + 1);
+      if ((await adopt(await fetchHeader(), true)) !== "off")
+        throw new VaultError("Could not confirm that encryption ended. Retry sync.");
+      finishEnd(verifiedEnd());
     },
 
     /** The person confirmed that encryption was turned off elsewhere. */
-    forget() {
-      keys = null;
-      pending = null;
-      header = null;
-      known.clear();
-      localStorage.removeItem(storageKey);
-      status = "off";
+    async forget() {
+      const next = await fetchHeader();
+      const standing = await adopt(next);
+      if (next || !awaitsEndConsent(standing))
+        throw new VaultError("Encryption is still on. Retry sync to check the current settings.");
+      finishEnd(standing === "ended" ? verifiedEnd() : seen());
     },
 
     async remove(id: string) {

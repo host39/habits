@@ -20,8 +20,8 @@
   "dependencies": {
     "@habits/contracts": "workspace:*",
     "@habits/wasm": "workspace:*",
-    "@rsauth/contracts": "github:atb00ker/rsauth#b80c6272c04650b304233bba5216b028e7eca7e2&path:packages/contracts",
-    "@rsauth/vault": "github:atb00ker/rsauth#b80c6272c04650b304233bba5216b028e7eca7e2&path:packages/vault",
+    "@rsauth/contracts": "github:atb00ker/rsauth#4337abe70541b4c26a3098ea0a17ffa06ff7fffd&path:packages/contracts",
+    "@rsauth/vault": "github:atb00ker/rsauth#4337abe70541b4c26a3098ea0a17ffa06ff7fffd&path:packages/vault",
     "@serenity-kit/opaque": "1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
     "react": "^19.3.1",

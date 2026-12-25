@@ -35,7 +35,7 @@ Encryption is a switch for the whole account, off by default. While it is on, ev
 - A recovery key is required. The app shows it once, and creates the vault only after the person says that it is saved. It can be replaced but not removed.
 - The sign-in password unlocks by default, so signing in is enough on a new device. It can be turned off. A passphrase and security keys are optional.
 - The browser keeps the key in memory. A reload asks for sign-in again, as before.
-- A locked device sends nothing. If the server reports that encryption ended and the device cannot verify it, the app asks the person first.
+- A locked device sends nothing. Only a device that successfully turns encryption off resumes sync immediately. Other devices ask before resuming readable sync, even when the server presents a signed end.
 
 ### Changing the Key Without Losing Records
 
@@ -43,7 +43,7 @@ Each step leaves the account readable, so a closed tab or a lost connection neve
 
 1. **Turn on**: create the vault, then seal every record. Until all are sealed, a device that unlocks finds the plaintext ones and seals them.
 2. **Replace the key**: the vault keeps the old key sealed under the new one, then records are sealed again.
-3. **Turn off**: write every record back in plaintext through `POST /api/v1/sync/decrypt`, then delete the vault. If one record does not open, encryption stays on.
+3. **Turn off**: write every record back in plaintext through `POST /api/v1/sync/decrypt`, then delete the vault. If one record does not open, encryption stays on. The client checks that the server can accept the disable request before signing it. A failed or interrupted disable never grants consent to resume readable sync.
 
 Each device finishes what another one left behind on its next sync.
 

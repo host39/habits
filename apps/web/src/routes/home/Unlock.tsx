@@ -1,7 +1,7 @@
 import logo from "@web/assets/images/habits-icon.svg";
 import type { Account } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
-import { securityKeysWork, type Unlock as Way } from "@web/habits/vault";
+import { awaitsEndConsent, securityKeysWork, type Unlock as Way } from "@web/habits/vault";
 import type { Encryption } from "@web/routes/home/useHabits";
 import { type FormEvent, useState } from "react";
 import "@web/assets/styles/auth.css";
@@ -10,13 +10,12 @@ type Props = { account: NonNullable<Account>; encryption: Encryption };
 
 type Start = (work: Parameters<Encryption["run"]>[0]) => Promise<void>;
 
-function Unproven({ busy, start }: { busy: boolean; start: Start }) {
+function ConfirmEnd({ busy, start }: { busy: boolean; start: Start }) {
   return (
     <>
       <p>
-        The server says that this account is no longer encrypted, and this device cannot check that.
-        Continue only if you turned encryption off yourself. The server can read what you save
-        afterwards.
+        The server reports that encryption is off. Continue only if you turned it off yourself. The
+        server can read what you save afterwards.
       </p>
       <button
         type="button"
@@ -25,6 +24,9 @@ function Unproven({ busy, start }: { busy: boolean; start: Start }) {
         onClick={() => start((store, vault) => store.secure(async () => vault.forget()))}
       >
         Continue Without Encryption
+      </button>
+      <button type="button" disabled={busy} onClick={() => start((store) => store.load())}>
+        Retry Sync
       </button>
     </>
   );
@@ -87,7 +89,7 @@ export default function Unlock({ account, encryption }: Props) {
   const { status, slots, run } = encryption;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const title = status === "unproven" ? "Encryption Seems To Be Off" : "Unlock Habits";
+  const title = awaitsEndConsent(status) ? "Encryption Seems To Be Off" : "Unlock Habits";
 
   async function start(work: Parameters<Encryption["run"]>[0]) {
     if (busy) return;
@@ -106,8 +108,8 @@ export default function Unlock({ account, encryption }: Props) {
           Habits
         </div>
         <h1>{title}</h1>
-        {status === "unproven" ? (
-          <Unproven busy={busy} start={start} />
+        {awaitsEndConsent(status) ? (
+          <ConfirmEnd busy={busy} start={start} />
         ) : (
           <Ways slots={slots} busy={busy} start={start} />
         )}

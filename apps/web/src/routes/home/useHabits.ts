@@ -3,7 +3,7 @@ import type { hosted } from "@web/habits/hosted";
 import type { Habit } from "@web/habits/model";
 import { createSaveGate } from "@web/habits/save-gate";
 import { load, type SaveResult, save, key as storageKey } from "@web/habits/storage";
-import type { Status, Vault } from "@web/habits/vault";
+import { blocksSync, type Status, type Vault } from "@web/habits/vault";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 function initialHabits() {
@@ -92,7 +92,7 @@ export function useHabits(account: Account) {
     if (!vault.current) return;
     const { status, slots } = vault.current;
     setEncryption({ status, slots });
-    const closed = status === "locked" || status === "unproven";
+    const closed = blocksSync(status);
     if (closed) setState({ habits: [], revision: null, error: "" });
     return closed;
   }
