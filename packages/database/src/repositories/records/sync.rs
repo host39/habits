@@ -8,10 +8,61 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::repositories::records::{Stored, failure};
+use crate::repositories::records::{LIMIT_MESSAGE, Stored, failure, room};
 
 fn invalid(change: &Push, field: &str) -> Value {
     json!({"kind":change.kind,"id":change.id,"reason":"invalid","message":format!("Invalid field: {field}.")})
+}
+
+struct Write {
+    change: Push,
+    new: bool,
+    erase: bool,
+    frees_slot: bool,
+}
+
+impl Write {
+    fn json(self) -> Value {
+        let Push {
+            id,
+            data,
+            updated_at,
+            ..
+        } = self.change;
+        json!({"id":id,"data":data,"updated_at":updated_at,"erase":self.erase})
+    }
+}
+
+async fn limit(
+    db: &mut PgConnection,
+    owner: Uuid,
+    writes: &mut Vec<Write>,
+    rejected: &mut Vec<Value>,
+) -> DomainResult<()> {
+    let inserts = writes.iter().filter(|write| write.new).count();
+    if inserts == 0 {
+        return Ok(());
+    }
+    let mut available = room(db, owner).await?;
+    let erased = writes.iter().filter(|write| write.frees_slot).count();
+    if inserts <= available + erased {
+        return Ok(());
+    }
+    // When the batch includes replacements, keep their original rows if the new
+    // rows cannot all fit. Ordinary edits and tombstones still go through.
+    writes.retain(|write| {
+        if write.new && erased == 0 && available > 0 {
+            available -= 1;
+            return true;
+        }
+        if write.new || write.frees_slot {
+            let Push { kind, id, .. } = &write.change;
+            rejected.push(json!({"kind":kind,"id":id,"reason":"invalid","message":LIMIT_MESSAGE}));
+            return false;
+        }
+        true
+    });
+    Ok(())
 }
 
 // Resolve parent records before checking event references, irrespective of
@@ -60,7 +111,8 @@ async fn batch(
     let mut writes = Vec::new();
     for change in changes {
         let row = stored.get(&change.id);
-        if row.is_none() && !change.can_create() {
+        let erase = erase && change.erases();
+        if row.is_none() && !erase && !change.can_create() {
             rejected.push(invalid(&change, "base"));
             continue;
         }
@@ -89,24 +141,33 @@ async fn batch(
             rejected.push(invalid(&change, "habitId"));
             continue;
         }
-        writes.push(json!({"id":change.id,"data":change.data,"updated_at":change.updated_at,"erase":erase && change.erases()}));
+        writes.push(Write {
+            change,
+            new: !erase && row.is_none(),
+            erase,
+            frees_slot: erase && row.is_some(),
+        });
     }
+    limit(db, owner, &mut writes, rejected).await?;
     if writes.is_empty() {
         return Ok(Vec::new());
     }
-    let writes = Value::Array(writes);
+    let writes = Value::Array(writes.into_iter().map(Write::json).collect());
+    // A replay of an already erased identifier still gets an acknowledgement so
+    // the device can drop its old cached record. It frees no storage a second time.
     let statement = if event {
         "WITH i AS (
              SELECT * FROM jsonb_to_recordset($2) AS i(id text,data jsonb,updated_at bigint,erase boolean)
          ), erased AS (
              DELETE FROM completions c USING i WHERE c.owner_id=$1 AND c.id=i.id AND i.erase
-             RETURNING c.id,nextval('habit_changes')
+             RETURNING c.id
          ), written AS (
              INSERT INTO completions(owner_id,id,data,updated_at)
              SELECT $1,id,data,updated_at FROM i WHERE NOT erase
              ON CONFLICT(owner_id,id) DO UPDATE SET seq=EXCLUDED.seq,updated_at=EXCLUDED.updated_at,data=EXCLUDED.data
              RETURNING id,seq
-         ) SELECT * FROM erased UNION ALL SELECT * FROM written"
+         ) SELECT i.id,nextval('habit_changes') FROM i WHERE i.erase
+           UNION ALL SELECT * FROM written"
     } else {
         sqlx::query(
             "UPDATE completions c SET data=NULL,seq=nextval('habit_changes'),updated_at=i.updated_at

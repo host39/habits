@@ -390,6 +390,105 @@ async fn completion_replay_is_idempotent() {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn record_limit_counts_tombstones_and_keeps_updates_and_deletes() {
+    let (owner, other) = clients().await;
+    owner.post(HABITS, &habit("Walk"), 201).await;
+    let (owner_id,): (String,) =
+        sqlx::query_as("SELECT owner_id::text FROM habits WHERE id='walk'")
+            .fetch_one(&owner.db)
+            .await
+            .expect("fixture owner");
+    sqlx::query(
+        "INSERT INTO completions(owner_id,id,updated_at)
+         SELECT $1::uuid, 'deleted-' || n::text, 1 FROM generate_series(1,49998) n",
+    )
+    .bind(owner_id)
+    .execute(&owner.db)
+    .await
+    .expect("one available record slot");
+    let new =
+        |id| json!({"kind":"completions","id":id,"data":event(id),"base":null,"updatedAt":10});
+    let (a, b) = tokio::join!(
+        owner.sync(json!({"push":[new("first")]})),
+        owner.sync(json!({"push":[new("second")]})),
+    );
+    let (saved, denied) = if a["accepted"] == json!([]) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    assert_eq!(saved["accepted"].as_array().expect("accepted").len(), 1);
+    assert_eq!(denied["accepted"], json!([]));
+    assert_eq!(
+        denied["rejected"][0]["message"],
+        "This account has reached its record limit."
+    );
+
+    assert_eq!(
+        owner.post(EVENTS, &event("third"), 422).await["code"],
+        "RECORD_LIMIT"
+    );
+    let updated = habit("Walk uphill");
+    owner.send("PUT", HABIT, updated.to_string(), 200).await;
+    assert_eq!(owner.get(HABIT, 200).await["data"], updated);
+
+    let id = &saved["accepted"][0]["id"];
+    let delete = json!({"kind":"completions","id":id,"data":null,
+        "base":saved["accepted"][0]["seq"],"updatedAt":11});
+    let mixed = owner.sync(json!({"push":[new("fourth"),delete]})).await;
+    assert_eq!(mixed["accepted"][0]["id"], *id);
+    assert_eq!(mixed["rejected"][0]["id"], "fourth");
+    assert_eq!(owner.get(EVENTS, 200).await["total"], 0);
+    other.post(HABITS, &habit("Other account"), 201).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn moving_a_scheduled_completion_to_its_encrypted_id_at_the_record_limit() {
+    let (owner, _) = clients().await;
+    let walk = habit("Walk");
+    owner.post(HABITS, &walk, 201).await;
+    let plain = format!("occurrence-{}", "a".repeat(64));
+    let created = owner
+        .sync(json!({"push":[{
+            "kind":"completions","id":plain,"data":event(&plain),"base":null,"updatedAt":10
+        }]}))
+        .await;
+    sqlx::query(
+        "INSERT INTO completions(owner_id,id,updated_at)
+         SELECT h.owner_id, 'deleted-' || n::text, 1 FROM habits h
+         CROSS JOIN generate_series(1,49998) n WHERE h.id='walk'",
+    )
+    .execute(&owner.db)
+    .await
+    .expect("full account");
+    let keys = owner.create_vault().await;
+    let keyed = "keyed-slot";
+    let encrypted = seal(&keys, "completions", keyed, &event(keyed));
+    let stale = json!({"kind":"completions","id":plain,"base":1,"updatedAt":11,"data":null});
+    let blocked = owner.sync(json!({"push":[encrypted.clone(),stale]})).await;
+    assert_eq!(blocked["accepted"], json!([]));
+    let erase = json!({"kind":"completions","id":plain,
+        "base":created["accepted"][0]["seq"],"updatedAt":11,"data":null});
+    let moved = owner.sync(json!({"push":[encrypted,erase.clone()]})).await;
+    assert_eq!(moved["accepted"].as_array().expect("accepted").len(), 2);
+    assert_eq!(moved["rejected"], json!([]));
+    let replay = owner
+        .sync(json!({"push":[
+            seal(&keys, "completions", "extra-slot", &event("extra-slot")), erase
+        ]}))
+        .await;
+    assert_eq!(replay["accepted"][0]["id"], plain);
+    assert_eq!(replay["rejected"][0]["id"], "extra-slot");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM completions")
+        .fetch_one(&owner.db)
+        .await
+        .expect("stored rows");
+    assert_eq!(count, 49999);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn sync_resolves_stale_writes() {
     let (owner, other) = clients().await;
     let mut walk = habit("Walk");
