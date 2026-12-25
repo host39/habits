@@ -1,7 +1,7 @@
-//! WebAssembly bindings to `habits-domain` for `@habits/wasm`, whose `ts/index.ts` is the typed
+//! WebAssembly bindings to `habits-device` for `@habits/wasm`, whose `ts/index.ts` is the typed
 //! entry point. Days cross as `YYYY-MM-DD` text and totals as number arrays.
 
-use habits_domain::{Date, InvalidHabit, Period, validation};
+use habits_device::{Date, InvalidHabit, Period, validation};
 use serde_json::Value;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -39,7 +39,7 @@ pub fn recurrence(schedule: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen]
-pub struct Tracker(habits_domain::Tracker);
+pub struct Tracker(habits_device::Tracker);
 
 #[wasm_bindgen]
 impl Tracker {
@@ -53,7 +53,7 @@ impl Tracker {
             .iter()
             .map(|day| Ok((date(day.as_str().ok_or(InvalidHabit)?)?, 1)))
             .collect::<Result<Vec<_>, JsError>>()?;
-        Ok(Self(habits_domain::Tracker::new(&habit, days)?))
+        Ok(Self(habits_device::Tracker::new(&habit, days)?))
     }
 
     #[wasm_bindgen(js_name = scheduleIndex)]
@@ -123,4 +123,10 @@ impl Tracker {
     pub fn frequencies(&self) -> Vec<u32> {
         self.0.frequencies().to_vec()
     }
+}
+
+/// Whether a habit belongs in the search results.
+#[wasm_bindgen(js_name = matchesName)]
+pub fn matches_name(name: &str, archived: bool, query: &str) -> bool {
+    habits_device::matches_name(name, archived, query)
 }

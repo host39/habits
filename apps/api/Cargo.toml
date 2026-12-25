@@ -30,6 +30,8 @@ hyper-util = { workspace = true, features = ["http1", "server-graceful", "servic
 habits-contracts = { workspace = true }
 habits-core = { workspace = true }
 habits-database = { workspace = true }
+habits-device = { workspace = true }
+rsauth = { workspace = true, features = ["vault"] }
 habits-logger = { workspace = true }
 habits-middleware = { workspace = true }
 serde = { workspace = true }

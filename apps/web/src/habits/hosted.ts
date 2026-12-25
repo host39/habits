@@ -6,15 +6,16 @@ import {
   type SyncRecord,
   type SyncResponse,
   syncResponseSchema,
+  type Completion as WireCompletion,
+  type Habit as WireHabit,
 } from "@habits/contracts";
 import type { Account } from "@web/auth/AccountGate";
 import { type Cached, cache } from "@web/habits/cache";
-import { count, done, due, type Habit, scheduleAt } from "@web/habits/model";
-import { blocksSync, type Status, type Vault, VaultError } from "@web/habits/vault";
+import { count, type Habit } from "@web/habits/model";
+import { blocksSync, type Status, type Vault } from "@web/habits/vault";
 
 type Raw = SyncRecord["data"];
-type Sealed = Extract<Raw, { sealed: string }>;
-type Data = Exclude<Raw, Sealed>;
+type Data = WireHabit | WireCompletion | null;
 type Kind = SyncRecord["kind"];
 /** `kid` is the key of a sealed record. `failed` marks one that does not open. */
 type Entry = {
@@ -28,8 +29,6 @@ type Entry = {
 };
 type Change = Pick<PushChange, "kind" | "id" | "base"> & { data: Data };
 
-/** Completion ids that every client derives from the habit and the day. */
-const derived = "occurrence-";
 const batchRecords = 400;
 const batchBytes = 1_500_000;
 
@@ -44,27 +43,19 @@ export class Locked extends Error {
 /** The key changed, or encryption was turned on or off, between reading the vault and sending. */
 class KeyChanged extends Error {}
 
-async function completionId(
-  habit: Habit,
-  day: string,
-  fallback: string,
-  occupied: Set<string>,
-  vault: Vault
-) {
-  const schedule = scheduleAt(habit, day);
-  if (!schedule || done(habit, day) || !due(habit, day)) return fallback;
-  for (let slot = 1; slot <= schedule.perDay; slot++) {
-    const bytes = new TextEncoder().encode(JSON.stringify([habit.id, day, slot]));
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const plain = `${derived}${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-    const id = vault.kid ? await vault.slotId(plain) : plain;
-    if (!occupied.has(id)) return id;
-  }
-  return fallback;
-}
-
 /** Another app linking a habit is not an edit that the owner has to review. */
 const contents = (habit: Habit | undefined) => JSON.stringify({ ...habit, links: undefined });
+
+function concurrentCompletion(
+  data: Data,
+  parents: Map<string, Habit | undefined>,
+  latest: Map<string, Habit>
+) {
+  if (!data || !("habitId" in data)) return false;
+  const before = parents.get(data.habitId);
+  const after = latest.get(data.habitId);
+  return Boolean(before && after && count(before, data.day) !== count(after, data.day));
+}
 
 /** Splits changes so that each request stays under the server's limits. */
 function* batches(groups: PushChange[][]) {
@@ -90,8 +81,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
   const saved = cache(account.id);
   /** Records that changed since the last write to the cache. */
   const unsaved = new Set<string>();
-  /** Whether `records` came from an encrypted account, or null before the first read. */
-  let encrypted: boolean | null = null;
+  let key: string | null = null;
   let cursor = 0;
   let queue: Promise<unknown> = Promise.resolve();
   // Each exchange moves the shared cursor, so a refresh and a save must not overlap.
@@ -117,7 +107,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
   }
 
   function read(kind: Kind, id: string, raw: Raw): Pick<Entry, "data" | "kid" | "failed"> {
-    if (!raw || !("sealed" in raw)) return { data: raw, kid: null };
+    if (!raw) return { data: null, kid: null };
     try {
       const value = vault.open(kind, id, raw);
       const data = kind === "habits" ? habitSchema.parse(value) : completionSchema.parse(value);
@@ -146,7 +136,6 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
       const data = sent.get(kind + id);
       if (data === undefined) throw new Error("Unknown sync response");
       store(kind, id, seq, data);
-      if (data === null) dropErased(kind, id, seq);
     }
     for (const change of result.rejected) {
       if (change.reason === "conflict")
@@ -155,17 +144,8 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     for (const { kind, id, data, seq } of result.pull) store(kind, id, seq, data);
   }
 
-  /** A server-confirmed erasure of a readable completion ID has no tombstone. */
-  function dropErased(kind: SyncRecord["kind"], id: string, seq: number) {
-    const key = kind + id;
-    if (showsDay({ kind, id }) && records.get(key)?.seq === seq) {
-      records.delete(key);
-      unsaved.delete(key);
-    }
-  }
-
-  async function post(path: string, push: PushChange[]): Promise<SyncResponse> {
-    const response = await account.request(path, {
+  async function post(push: PushChange[]): Promise<SyncResponse> {
+    const response = await account.request("/api/v1/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cursor, push }),
@@ -178,20 +158,13 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
   }
 
   /** Sends changes and reads everything new. Returns whether the server refused any. */
-  function send(changes: Change[], path = "/api/v1/sync") {
-    return sendGroups(
-      changes.map((change) => [change]),
-      path
-    );
-  }
-
-  async function sendGroups(groups: Change[][], path = "/api/v1/sync") {
-    const seal = path === "/api/v1/sync" && vault.status === "unlocked";
+  async function send(changes: Change[]) {
+    const groups = changes.map((change) => [change]);
     const wire = groups.map((group) =>
       group.map(
         ({ data, ...change }): PushChange => ({
           ...change,
-          data: seal && data ? vault.seal(change.kind, change.id, data) : data,
+          data: data ? vault.seal(change.kind, change.id, data) : null,
           updatedAt: Date.now(),
         })
       )
@@ -200,7 +173,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     for (const batch of batches(wire)) {
       let push = batch;
       for (;;) {
-        const result = await post(path, push);
+        const result = await post(push);
         apply(result, push);
         rejected ||= result.rejected.length > 0;
         if (result.more && result.cursor <= cursor) throw new Error("Invalid sync cursor");
@@ -218,27 +191,26 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     cursor = 0;
   }
 
-  /**
-   * Reads the account's key before anything is sent. When encryption was turned on or off, the
-   * records start over, because the server keeps no trace of the ids that encryption replaced.
-   */
+  /** Follow the account before reads, writes, or use of the cache. */
   async function follow() {
     const status = await vault.follow();
-    if (blocksSync(status)) throw new Locked(status);
-    const now = status === "unlocked";
-    if (encrypted === now) {
-      // Another device replaced the key before this one had it.
-      for (const [key, entry] of records) {
-        if (entry.failed) records.set(key, { ...entry, ...read(entry.kind, entry.id, entry.raw) });
-      }
-      return false;
+    if (blocksSync(status)) {
+      reset();
+      key = null;
+      if (status === "started_over") await saved.clear().catch(() => undefined);
+      throw new Locked(status);
     }
-    const first = encrypted === null;
-    reset();
-    encrypted = now;
-    if (now) await restore();
-    else await saved.clear().catch(() => undefined);
-    return !first;
+    const next = vault.kid;
+    const first = key === null;
+    const changed = !first && next !== key;
+    key = next;
+    if (first) await restore();
+    if (changed) {
+      for (const [id, entry] of records) {
+        records.set(id, { ...entry, ...read(entry.kind, entry.id, entry.raw) });
+      }
+    }
+    return changed;
   }
 
   /** Reads the records that this device kept, then checks that the server still has the newest. */
@@ -261,39 +233,15 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     await saved.clear().catch(() => undefined);
   }
 
-  /** Moves a completion from its plain id, which reveals its day, to its keyed one. */
-  async function hideDay({ kind, id, seq, data }: Entry): Promise<Change[]> {
-    const next = await vault.slotId(id);
-    const changes: Change[] = [{ kind, id, base: seq, data: null }];
-    if (data && !records.has(kind + next))
-      changes.unshift({ kind, id: next, base: null, data: { ...data, id: next } });
-    return changes;
-  }
-
-  const showsDay = ({ kind, id }: Pick<Entry, "kind" | "id">) =>
-    vault.kid !== null && kind === "completions" && id.startsWith(derived);
-
-  /** The changes that make every record match the account's encryption. */
-  async function repairs(): Promise<Change[][]> {
-    const changes: Change[][] = [];
-    for (const entry of records.values()) {
-      const { kind, id, seq, data, kid, failed } = entry;
-      if (failed) continue;
-      if (showsDay(entry)) changes.push(await hideDay(entry));
-      else if (data && kid !== vault.kid) changes.push([{ kind, id, base: seq, data }]);
-    }
-    return changes;
-  }
-
-  /**
-   * Continues what an interrupted change left behind, on whichever device sees it first:
-   * plaintext or an old key in an encrypted account, or a sealed record after encryption ended.
-   */
+  /** Resume a key rotation after an interruption. Only records opened by RSAuth are resealed. */
   async function repair() {
     for (let round = 0; round < 3; round++) {
-      const changes = await repairs();
+      const changes: Change[] = [];
+      for (const { kind, id, seq, data, kid } of records.values()) {
+        if (data && kid !== vault.kid) changes.push({ kind, id, base: seq, data });
+      }
       if (!changes.length) return;
-      await sendGroups(changes);
+      await send(changes);
     }
   }
 
@@ -304,8 +252,6 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
       const entry = records.get(key);
       if (!entry) continue;
       const { kind, id, seq, raw } = entry;
-      // The cache is complete up to its newest record, so wait until all of them are sealed.
-      if (raw && !("sealed" in raw)) return;
       changed.push({ kind, id, seq, data: raw });
     }
     unsaved.clear();
@@ -333,7 +279,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     }
   }
 
-  async function collect(
+  function collect(
     habit: Habit,
     old: Habit | undefined,
     change: (kind: Kind, id: string, data: Data) => void
@@ -344,22 +290,19 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
       const links = stored && "links" in stored ? stored.links : undefined;
       change("habits", habit.id, { ...details, links });
     }
-    const occupied = new Set(old?.completions.map((event) => event.id));
-    const removed = new Set(occupied);
+    const removed = new Set(old?.completions.map((event) => event.id));
     const added = completions.filter((event) => !removed.delete(event.id));
     let prior = { ...habit, completions: old?.completions ?? [] };
     for (const event of added) {
       const data = completionSchema.parse({ ...event, habitId: habit.id });
       if (count(prior, event.day) >= 20) throw new Error("Too many completions");
-      data.id = await completionId(prior, event.day, event.id, occupied, vault);
       change("completions", data.id, data);
-      occupied.add(data.id);
       prior = { ...prior, completions: [...prior.completions, data] };
     }
     for (const id of removed) change("completions", id, null);
   }
 
-  async function delta(previous: Habit[], next: Habit[]) {
+  function delta(previous: Habit[], next: Habit[]) {
     const changes: Change[] = [];
     const parents = new Map<string, Habit | undefined>();
     const before = new Map(previous.map((habit) => [habit.id, habit]));
@@ -371,16 +314,17 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
       const old = before.get(habit.id);
       if (old === habit) continue;
       parents.set(habit.id, old);
-      await collect(habit, old, change);
+      collect(habit, old, change);
     }
     return { parents, changes };
   }
 
   async function save(previous: Habit[], next: Habit[]) {
     if (await follow()) return { ...(await exchange()), rejected: true };
-    const { parents, changes } = await delta(previous, next);
+    const { parents, changes } = delta(previous, next);
     // Recheck the affected records before applying edits from a long-lived tab.
     const latest = await exchange();
+    if (latest.unreadable) return { ...latest, rejected: true };
     // A new tombstone is invisible in the snapshot. Only an edit made after that
     // revision was seen may re-create its slot.
     const revision = revisions.get(previous) ?? 0;
@@ -391,44 +335,12 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     });
     if (conflict) return { ...latest, rejected: true };
     const current = new Map(latest.habits.map((habit) => [habit.id, habit]));
+    if (changes.some(({ data }) => concurrentCompletion(data, parents, current)))
+      return { ...latest, rejected: true };
     for (const [id, original] of parents) {
       if (contents(current.get(id)) !== contents(original)) return { ...latest, rejected: true };
     }
     return exchange(changes);
-  }
-
-  function sealed(): Change[] {
-    return [...records.values()]
-      .filter(({ data, kid }) => data && kid)
-      .map(({ kind, id, seq, data }) => ({ kind, id, base: seq, data }));
-  }
-
-  /** Writes everything back in plaintext, and only then deletes the key. */
-  async function decrypt() {
-    const { unreadable } = await reload();
-    if (unreadable)
-      throw new VaultError("Some records could not be opened, so encryption stays on.");
-    await vault.prepareDisable();
-    try {
-      let left = sealed();
-      for (let round = 0; left.length && round < 3; round++) {
-        await send(left, "/api/v1/sync/decrypt");
-        left = sealed();
-      }
-      if (left.length) throw new VaultError("Another device is changing your habits. Try again.");
-      await vault.disable();
-    } catch (error) {
-      // If the vault still exists, repair any records already written back.
-      // An uncertain end is followed with the usual consent check.
-      try {
-        await reload();
-      } catch {
-        // The next successful sync resumes recovery.
-      }
-      throw error;
-    }
-    // Also returns to plaintext what another device sealed in the meantime.
-    return reload();
   }
 
   return {
@@ -437,13 +349,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     refresh: () =>
       serial(async () => {
         const seen = cursor;
-        const switched = await follow().catch((error: unknown) => {
-          if (error instanceof Locked) {
-            reset();
-            encrypted = null;
-          }
-          throw error;
-        });
+        const switched = await follow();
         const result = await exchange();
         return cursor === seen && !switched ? null : result.habits;
       }),
@@ -456,21 +362,6 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
           return { ...(await reload()), rejected: true };
         }
       }),
-    /** Turns encryption on, or replaces the key, and encrypts every record again. */
-    encrypt: (recovery: string, password: boolean) =>
-      serial(async () => {
-        const before = vault.kid;
-        try {
-          await (before ? vault.rotate(recovery, password) : vault.create(recovery, password));
-        } catch (error) {
-          // The answer can get lost after the server took the new key.
-          const result = await reload();
-          if (vault.kid === before) throw error;
-          return result;
-        }
-        return reload();
-      }),
-    decrypt: () => serial(decrypt),
     /** Works on the vault without overlapping a sync, then reads the records again. */
     secure: (work: () => Promise<void>) =>
       serial(async () => {

@@ -3,8 +3,6 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use utoipa::openapi::schema::{AnyOfBuilder, ObjectBuilder, Ref, Type};
 
-use crate::{Completion, Habit};
-
 /// Public deployment capability, independent of any account.
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -50,16 +48,12 @@ pub struct SealedRecord {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub enum RecordData {
-    Habit(Habit),
-    Completion(Completion),
     Sealed(SealedRecord),
     Deleted,
 }
 
 fn record_data() -> AnyOfBuilder {
     AnyOfBuilder::new()
-        .item(Ref::from_schema_name(Habit::name()))
-        .item(Ref::from_schema_name(Completion::name()))
         .item(Ref::from_schema_name(SealedRecord::name()))
         .item(ObjectBuilder::new().schema_type(Type::Null))
 }
@@ -184,11 +178,14 @@ mod tests {
             ],
             "pull":[
                 {"kind":"completions","id":"a","seq":8,"updatedAt":12,
-                    "data":{"id":"a","habitId":"h","day":"2026-12-01","recordedAt":"2026-12-01T07:00:00Z"}},
+                    "data":{"kid":"k","sealed":"Event"}},
                 {"kind":"habits","id":"s","seq":9,"updatedAt":12,"data":{"kid":"k","sealed":"AbC"}}
             ]
         });
         let response: SyncResponse = serde_json::from_value(body.clone()).expect("response");
         assert_eq!(serde_json::to_value(response).expect("wire response"), body);
+        let mut readable = body;
+        readable["pull"][0]["data"] = json!({"id":"a","habitId":"h","day":"2026-12-01"});
+        assert!(serde_json::from_value::<SyncResponse>(readable).is_err());
     }
 }

@@ -22,6 +22,8 @@
 !Cargo.toml
 !apps/api/Cargo.toml
 !apps/api/src
+!apps/copilot/Cargo.toml
+!apps/copilot/src
 !packages/contracts/Cargo.toml
 !packages/contracts/src
 !packages/core/Cargo.toml
@@ -29,6 +31,8 @@
 !packages/database/Cargo.toml
 !packages/database/migrations
 !packages/database/src
+!packages/device/Cargo.toml
+!packages/device/src
 !packages/domain/Cargo.toml
 !packages/domain/src
 !packages/logger/Cargo.toml

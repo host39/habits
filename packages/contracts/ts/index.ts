@@ -235,15 +235,12 @@ export const sealedRecordSchema = z.strictObject({
   sealed: z.string().min(1),
 }) satisfies z.ZodType<SealedRecord>;
 export const recordDataSchema = z.union([
-  habitSchema,
-  completionSchema,
   sealedRecordSchema,
   z.null(),
 ]) satisfies z.ZodType<RecordData>;
 
-function matchesRecord({ kind, id, data }: { kind: RecordKind; id: string; data: RecordData }) {
-  if (data === null || "sealed" in data) return true;
-  return data.id === id && "habitId" in data === (kind === "completions");
+function privateId({ kind, id }: { kind: RecordKind; id: string }) {
+  return kind !== "completions" || !id.startsWith("occurrence-");
 }
 
 export const pushChangeSchema = z
@@ -254,7 +251,7 @@ export const pushChangeSchema = z
     updatedAt: timestamp,
     base: sequence.nullish(),
   })
-  .refine(matchesRecord) satisfies z.ZodType<PushChange>;
+  .refine(privateId) satisfies z.ZodType<PushChange>;
 
 export const syncRequestSchema = z.strictObject({
   cursor: sequence.optional(),
@@ -289,8 +286,7 @@ export const rejectedChangeSchema = z
     }),
   ])
   .refine(
-    (change) =>
-      change.reason === "invalid" || matchesRecord({ ...change, data: change.current.data })
+    (change) => change.reason === "invalid" || privateId(change)
   ) satisfies z.ZodType<RejectedChange>;
 
 export const syncRecordSchema = z
@@ -299,7 +295,7 @@ export const syncRecordSchema = z
     id: recordId,
     ...recordVersionSchema.shape,
   })
-  .refine(matchesRecord) satisfies z.ZodType<SyncRecord>;
+  .refine(privateId) satisfies z.ZodType<SyncRecord>;
 
 export const syncResponseSchema = z.strictObject({
   cursor: sequence,

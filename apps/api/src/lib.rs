@@ -33,13 +33,17 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
         allow_localhost: config.environment.is_local(),
         allowed_origins: config.cors_allowed_origins.clone(),
     };
+    let postgres_records = Arc::new(PostgresRecords::new(db.clone()));
     let state = AppState {
         config: Arc::new(config),
         records: Records::new(
-            Arc::new(PostgresRecords::new(db.clone())),
+            postgres_records.clone(),
             Arc::new(AccountVaults::new(auth.clone())),
         ),
         db,
+        postgres_records,
+        auth: auth.clone(),
+        tool_slot: Arc::new(tokio::sync::Mutex::new(())),
     };
 
     let (router, openapi) = routes::router(&auth).split_for_parts();

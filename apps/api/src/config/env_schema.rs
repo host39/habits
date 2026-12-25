@@ -14,7 +14,6 @@ pub struct AppConfig {
     pub web_root: Option<String>,
     /// Exact origins browsers may call the API from, besides localhost in `local`.
     pub cors_allowed_origins: Vec<String>,
-    pub taskies_links_enabled: bool,
     pub db: DbConfig,
 }
 
@@ -37,7 +36,6 @@ impl AppConfig {
             .filter_map(|entry| origin(entry))
             .collect();
 
-        let taskies_links_enabled = parser.parse_or("TASKIES_LINKS_ENABLED", false);
         let web_root = parser.optional("WEB_ROOT");
         if port == 0 {
             parser.reject("PORT");
@@ -56,7 +54,6 @@ impl AppConfig {
             auto_migrate,
             web_root,
             cors_allowed_origins,
-            taskies_links_enabled,
             db: DbConfig::parse(env)?,
         })
     }
@@ -98,7 +95,6 @@ mod tests {
         assert_eq!(config.log_level, LogLevel::Info);
         assert!(config.auto_migrate);
         assert!(config.cors_allowed_origins.is_empty());
-        assert!(!config.taskies_links_enabled);
     }
 
     #[test]
@@ -123,13 +119,9 @@ mod tests {
             ("ENVIRONMENT", "qa"),
             ("PORT", "http"),
             ("LOG_LEVEL", "loud"),
-            ("TASKIES_LINKS_ENABLED", "yes"),
         ]))
         .expect_err("invalid");
-        assert_eq!(
-            error.fields,
-            vec!["ENVIRONMENT", "PORT", "LOG_LEVEL", "TASKIES_LINKS_ENABLED"]
-        );
+        assert_eq!(error.fields, vec!["ENVIRONMENT", "PORT", "LOG_LEVEL"]);
     }
 
     #[test]

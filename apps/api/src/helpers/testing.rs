@@ -25,7 +25,6 @@ pub fn config() -> AppConfig {
         port: 3000,
         log_level: LogLevel::Error,
         auto_migrate: false,
-        taskies_links_enabled: false,
         web_root: None,
         cors_allowed_origins: Vec::new(),
         db: DbConfig {
@@ -48,7 +47,7 @@ pub async fn auth() -> RsAuth {
         .public_url("https://habits.example")
         .setup_token(SETUP_TOKEN)
         .opaque_setup(Fakes::SETUP)
-        .vault(true)
+        .encryption(rsauth::EncryptionConfig::new(Fakes::ENCRYPTION_KEY).expect("test key"))
         .build()
         .expect("valid test auth config");
     RsAuth::builder()

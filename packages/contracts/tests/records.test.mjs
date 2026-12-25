@@ -118,14 +118,14 @@ test("schedule rules match the API's canonical cadence, interval and weekday ord
 
 test("a push identifies its record and deletes only with explicit null", () => {
   const change = { kind: "habits", id: "h", updatedAt: 100, base: null };
-  for (const data of [habit, null]) {
+  for (const data of [{ kid: "key", sealed: "ciphertext" }, null]) {
     const request = { push: [{ ...change, data }] };
     assert.deepEqual(syncRequestSchema.parse(request), request);
   }
   for (const invalid of [
     change,
-    { ...change, data: habit, id: "b" },
-    { ...change, data: habit, kind: "completions" },
+    { ...change, data: habit },
+    { ...change, data: null, kind: "completions", id: "occurrence-public" },
   ]) {
     assert.equal(syncRequestSchema.safeParse({ push: [invalid] }).success, false);
   }
@@ -133,12 +133,7 @@ test("a push identifies its record and deletes only with explicit null", () => {
 
 test("sync preserves independent rejection details and completion events", () => {
   const current = { data: null, seq: 1, updatedAt: 100 };
-  const event = {
-    id: "e",
-    habitId: habit.id,
-    day: "2026-02-03",
-    recordedAt: "2026-02-03T09:00:00+05:30",
-  };
+  const event = { kid: "key", sealed: "ciphertext" };
   const response = {
     cursor: 3,
     more: false,
@@ -147,7 +142,7 @@ test("sync preserves independent rejection details and completion events", () =>
       { kind: "habits", id: "old", reason: "conflict", current },
       { kind: "unknown", id: "bad", reason: "invalid", message: "Invalid kind." },
     ],
-    pull: [{ kind: "completions", id: event.id, seq: 2, data: event, updatedAt: 101 }],
+    pull: [{ kind: "completions", id: "e", seq: 2, data: event, updatedAt: 101 }],
   };
   assert.deepEqual(syncResponseSchema.parse(response), response);
   assert.equal(

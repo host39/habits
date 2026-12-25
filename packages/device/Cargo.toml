@@ -1,0 +1,17 @@
+[package]
+name = "habits-device"
+description = "Shared habit queries for devices and authorized server jobs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+habits-domain.workspace = true
+rsauth = { workspace = true, features = ["vault"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

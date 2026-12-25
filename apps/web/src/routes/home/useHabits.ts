@@ -31,6 +31,7 @@ type Result = { habits: Habit[]; unreadable?: number };
 export type Encryption = {
   status: Status;
   slots: Vault["slots"];
+  access: Vault["access"];
   /** Does the work and shows its records. Returns what went wrong, or an empty text. */
   run: (work: (store: Hosted, vault: Vault) => Promise<Result>) => Promise<string>;
 };
@@ -57,8 +58,10 @@ async function connect(
 export function useHabits(account: Account) {
   const vault = useRef<Vault | null>(null);
   const remote = useRef<Hosted | null>(null);
-  const [encryption, setEncryption] = useState<Pick<Encryption, "status" | "slots">>({
-    status: "off",
+  useEffect(() => () => vault.current?.close(), []);
+  const [encryption, setEncryption] = useState<Pick<Encryption, "status" | "slots" | "access">>({
+    status: "loading",
+    access: null,
     slots: [],
   });
   const [state, setState] = useState(() =>
@@ -90,8 +93,8 @@ export function useHabits(account: Account) {
   /** Shows the account's encryption. A locked device keeps nothing on the screen. */
   function follow() {
     if (!vault.current) return;
-    const { status, slots } = vault.current;
-    setEncryption({ status, slots });
+    const { status, slots, access } = vault.current;
+    setEncryption({ status, slots, access });
     const closed = blocksSync(status);
     if (closed) setState({ habits: [], revision: null, error: "" });
     return closed;

@@ -1,3 +1,4 @@
+import { matchesName } from "@habits/wasm";
 import type { Habit } from "@web/habits/model";
 import { Dialog } from "@web/routes/home/Dialog";
 import { status } from "@web/routes/home/display";
@@ -15,9 +16,7 @@ export function Search({ habits, today, open, create }: SearchProps) {
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => field.current?.focus(), []);
   const term = query.trim();
-  const found = habits.filter((habit) =>
-    term ? habit.name.toLowerCase().includes(term.toLowerCase()) : !habit.archived
-  );
+  const found = habits.filter((habit) => matchesName(habit.name, habit.archived, term));
   const name = term.charAt(0).toUpperCase() + term.slice(1);
   return (
     <form

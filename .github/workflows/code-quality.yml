@@ -233,6 +233,18 @@ jobs:
       - name: Build API
         run: cargo build --release --locked -p habits-api -p habits-database
 
+      - name: Build the on-device Copilot plugin
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bash scripts/build-copilot.sh dist/copilot
+
+      - name: Upload the Copilot plugin
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: habits-copilot
+          path: dist/copilot
+          if-no-files-found: error
+
       - name: Run Bruno smoke tests
         env:
           BRUNO_API_EXECUTABLE: target/release/server

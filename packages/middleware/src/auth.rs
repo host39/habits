@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use habits_core::records::Vaults;
+use habits_core::records::{VaultVersion, Vaults};
 use habits_core::{DomainError, DomainResult};
 pub use rsauth::opaque::generate_setup;
 use rsauth::{AuthConfig, AuthError, AuthMethod, AuthUser, ConfigError, UserId, admit};
@@ -14,13 +14,9 @@ use uuid::Uuid;
 
 use crate::HttpError;
 
-/// RSAuth's settings. The key vault is on unless `AUTH_VAULT` says otherwise, which is refused:
-/// it holds no content, and without it an account could never turn on encryption.
+/// Keep startup secrets explicit and only enable the account methods Habits supports.
 pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigError> {
-    let mut env = env.clone();
-    env.entry("AUTH_VAULT".to_owned())
-        .or_insert_with(|| "true".to_owned());
-    let config = AuthConfig::parse(&env)?;
+    let config = AuthConfig::parse(env)?;
     let mut fields = Vec::new();
     // Without a configured token RSAuth generates one and writes it to the startup log.
     if config.setup_token().is_none() {
@@ -34,9 +30,6 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     }
     if config.mfa().is_some() {
         fields.push("AUTH_MFA");
-    }
-    if !config.vault() {
-        fields.push("AUTH_VAULT");
     }
     if config.access_tokens() {
         fields.push("AUTH_ACCESS_TOKENS");
@@ -65,14 +58,10 @@ impl AccountVaults {
 
 #[async_trait]
 impl Vaults for AccountVaults {
-    async fn admit(&self, owner: Uuid, keys: &[Option<&str>]) -> DomainResult<bool> {
-        let Some(vault) = self.0.vault() else {
-            return Err(DomainError::internal(
-                "middleware.vault.missing",
-                "The key vault is off.",
-            ));
-        };
-        let status = vault
+    async fn admit(&self, owner: Uuid, keys: &[Option<&str>]) -> DomainResult<VaultVersion> {
+        let status = self
+            .0
+            .vault()
             .status(UserId::from(owner))
             .await
             .map_err(|error| DomainError::internal("middleware.vault.read.failed", error))?;
@@ -80,7 +69,16 @@ impl Vaults for AccountVaults {
             admit(status.as_ref(), *key)
                 .map_err(|refusal| DomainError::conflict(refusal.to_string(), refusal.code()))?;
         }
-        Ok(status.is_some())
+        let status = status.ok_or_else(|| {
+            DomainError::conflict(
+                "Set up the account's key before syncing.",
+                "ENCRYPTION_NOT_SET_UP",
+            )
+        })?;
+        Ok(VaultVersion {
+            kid: status.kid.as_str().to_owned(),
+            epoch: status.epoch,
+        })
     }
 }
 
@@ -128,14 +126,12 @@ mod tests {
             rsauth::base64url::encode(&[7; 32]),
         );
         auth_config(&env).expect("valid password configuration");
-        assert!(auth_config(&env).expect("valid configuration").vault());
-        env.insert("AUTH_VAULT".into(), "false".into());
         env.insert("AUTH_ACCESS_TOKENS".into(), "true".into());
         assert_eq!(
             auth_config(&env)
-                .expect_err("the vault stays on, other features off")
+                .expect_err("access tokens are unsupported")
                 .fields,
-            ["AUTH_VAULT", "AUTH_ACCESS_TOKENS"]
+            ["AUTH_ACCESS_TOKENS"]
         );
     }
 
