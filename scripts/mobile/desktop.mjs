@@ -60,7 +60,7 @@ async function checkDrag(page) {
   await button(page, "Settings").click();
   const names = page.locator(".home-section > span");
   const [first, ...rest] = await names.allTextContents();
-  async function drag(from, to) {
+  async function drag(from, to, settle) {
     const grips = page.locator(".grip");
     await grips.last().scrollIntoViewIfNeeded();
     const start = await grips.nth(from).boundingBox();
@@ -69,10 +69,22 @@ async function checkDrag(page) {
     await page.mouse.move(middle, start.y + start.height / 2);
     await page.mouse.down();
     await page.mouse.move(middle, end.y + end.height / 2, { steps: 20 });
+    await settle?.();
     await page.mouse.up();
   }
+  const reordered = [...rest.slice(0, 4), first, ...rest.slice(4)];
+  const preferences = () => page.evaluate(() => localStorage.getItem("habits.preferences"));
+  const before = await preferences();
+  await drag(0, 4, async () => {
+    await waitForOrder(names, reordered);
+    assert.equal(await preferences(), before);
+    await page.keyboard.press("Escape");
+  });
+  await waitForOrder(names, [first, ...rest]);
+  assert.equal(await preferences(), before);
   await drag(0, 4);
-  await waitForOrder(names, [...rest.slice(0, 4), first, ...rest.slice(4)]);
+  await waitForOrder(names, reordered);
+  assert.notEqual(await preferences(), before);
   await drag(4, 0);
   await waitForOrder(names, [first, ...rest]);
 }

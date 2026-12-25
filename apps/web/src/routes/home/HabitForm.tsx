@@ -252,6 +252,7 @@ type Props = {
   /** A name typed before the form opened. */
   name: string;
   notice: string;
+  retry?: () => void;
   phone: boolean;
   sunday: boolean;
 };
@@ -321,7 +322,7 @@ function Notes({ draft, editing, today }: { draft: Draft; editing: Habit | null;
 }
 
 export default function HabitForm(props: Props) {
-  const { close, create, today, editing, notice, phone, sunday } = props;
+  const { close, create, today, editing, notice, retry, phone, sunday } = props;
   const nameField = useRef<HTMLInputElement>(null);
   const [id] = useState(() => editing?.id ?? secureId());
   const [draft, setDraft] = useState(() => newDraft(props));
@@ -337,7 +338,7 @@ export default function HabitForm(props: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (ready) create({ ...habit, id });
+    if (ready && !retry) create({ ...habit, id });
   }
 
   return (
@@ -410,9 +411,15 @@ export default function HabitForm(props: Props) {
               Cancel
             </button>
           )}
-          <button type="submit" className="primary" disabled={!ready}>
-            {editing ? "Save Changes" : "Create Habit"}
-          </button>
+          {retry ? (
+            <button type="button" className="primary" onClick={retry}>
+              Try Again
+            </button>
+          ) : (
+            <button type="submit" className="primary" disabled={!ready}>
+              {editing ? "Save Changes" : "Create Habit"}
+            </button>
+          )}
         </footer>
       </form>
     </Dialog>

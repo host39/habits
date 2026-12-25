@@ -106,9 +106,27 @@ try {
   await button("Undo Last For Exercise").waitFor();
   await button("Close").click();
 
-  // Encryption: a recovery key first, then nothing readable leaves the browser.
   const dialog = page.getByRole("dialog");
   const step = (name) => dialog.getByRole("button", { name, exact: true });
+  // An unconfirmed save must reload from inside the editor without losing the draft.
+  await button("Tracker").click();
+  await button("New Habit").click();
+  const draft = dialog.getByLabel("Name", { exact: true });
+  await draft.fill("Read With A Reconnection");
+  await context.setOffline(true);
+  await step("Create Habit").click();
+  await dialog.getByRole("alert").getByText("Could not confirm the save.").waitFor();
+  await step("Try Again").click();
+  await dialog.getByRole("alert").getByText("Unable to load your habits.").waitFor();
+  await context.setOffline(false);
+  await step("Try Again").click();
+  await step("Create Habit").waitFor();
+  assert.equal(await draft.inputValue(), "Read With A Reconnection");
+  await step("Create Habit").click();
+  await dialog.waitFor({ state: "detached" });
+  await due.getByText("Read With A Reconnection", { exact: true }).waitFor();
+
+  // Encryption: a recovery key first, then nothing readable leaves the browser.
   const sent = [];
   context.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/v1/")) sent.push(request.postData());
