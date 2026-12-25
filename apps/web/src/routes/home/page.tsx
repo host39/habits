@@ -13,6 +13,7 @@ import {
 } from "@web/habits/preferences";
 import { draftConflict } from "@web/habits/save-gate";
 import { key as storageKey } from "@web/habits/storage";
+import { blocksSync } from "@web/habits/vault";
 import { DayDialog } from "@web/routes/home/DayDialog";
 import { Detail } from "@web/routes/home/Detail";
 import { Dialog } from "@web/routes/home/Dialog";
@@ -438,7 +439,7 @@ function Home({ account }: { account: Account }) {
     }
   }
 
-  if (Unlock && account && ["locked", "unproven"].includes(encryption.status))
+  if (Unlock && account && blocksSync(encryption.status))
     return (
       <Suspense fallback={<DefaultLoading />}>
         <Unlock account={account} encryption={encryption} />

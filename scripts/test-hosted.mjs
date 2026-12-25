@@ -206,14 +206,29 @@ try {
   await press("Use A Security Key");
   await other.getByText("Exercise", { exact: true }).first().waitFor();
 
-  // Turning off makes the records readable again, and the other browser follows.
+  // Only the browser that turned encryption off can continue without confirmation.
   for (const body of sent) assert.doesNotMatch(body ?? "", /Exercise|FREQ|schedules/);
   await settings();
   await button("Turn Off").click();
   await step("Turn Off Encryption").click();
   await dialog.waitFor({ state: "detached" });
   await button("Turn On").waitFor();
+  const syncs = [];
+  other.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/v1/sync")) syncs.push(request.method());
+  });
   await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const prompt = other.getByRole("heading", { name: "Encryption Seems To Be Off" });
+  await prompt.waitFor();
+  await press("Sign Out");
+  await other.getByRole("button", { name: "Sign In", exact: true }).waitFor();
+  await signIn();
+  await prompt.waitFor();
+  assert.equal(await other.getByText("Exercise", { exact: true }).count(), 0);
+  assert.deepEqual(syncs, []);
+  await press("Continue Without Encryption");
+  await other.getByText("Exercise", { exact: true }).first().waitFor();
+  assert(syncs.length > 0);
   await press("Account Menu");
   await press("Settings");
   await other.getByRole("button", { name: "Turn On", exact: true }).waitFor();

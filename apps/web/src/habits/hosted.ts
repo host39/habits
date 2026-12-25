@@ -10,7 +10,7 @@ import {
 import type { Account } from "@web/auth/AccountGate";
 import { type Cached, cache } from "@web/habits/cache";
 import { count, done, due, type Habit, scheduleAt } from "@web/habits/model";
-import { type Status, type Vault, VaultError } from "@web/habits/vault";
+import { blocksSync, type Status, type Vault, VaultError } from "@web/habits/vault";
 
 type Raw = SyncRecord["data"];
 type Sealed = Extract<Raw, { sealed: string }>;
@@ -205,7 +205,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
    */
   async function follow() {
     const status = await vault.follow();
-    if (status === "locked" || status === "unproven") throw new Locked(status);
+    if (blocksSync(status)) throw new Locked(status);
     const now = status === "unlocked";
     if (encrypted === now) {
       // Another device replaced the key before this one had it.
@@ -391,13 +391,25 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     const { unreadable } = await reload();
     if (unreadable)
       throw new VaultError("Some records could not be opened, so encryption stays on.");
-    let left = sealed();
-    for (let round = 0; left.length && round < 3; round++) {
-      await send(left, "/api/v1/sync/decrypt");
-      left = sealed();
+    await vault.prepareDisable();
+    try {
+      let left = sealed();
+      for (let round = 0; left.length && round < 3; round++) {
+        await send(left, "/api/v1/sync/decrypt");
+        left = sealed();
+      }
+      if (left.length) throw new VaultError("Another device is changing your habits. Try again.");
+      await vault.disable();
+    } catch (error) {
+      // If the vault still exists, repair any records already written back.
+      // An uncertain end is followed with the usual consent check.
+      try {
+        await reload();
+      } catch {
+        // The next successful sync resumes recovery.
+      }
+      throw error;
     }
-    if (left.length) throw new VaultError("Another device is changing your habits. Try again.");
-    await vault.disable();
     // Also returns to plaintext what another device sealed in the meantime.
     return reload();
   }

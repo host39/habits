@@ -97,6 +97,7 @@ function server() {
   }
   function vaults(path, method, body) {
     if (method !== "GET") return write(method, path, body);
+    if (path.endsWith("/disable")) return new Response(null, { status: 204 });
     if (path.endsWith("/next")) return reply(200, { data: { epoch: state.epoch + 1 } });
     if (path.endsWith("/retired"))
       return reply(200, { items: state.retired, total: state.retired.length });
@@ -172,6 +173,7 @@ function device(backend, exportKeys, storage = new Map()) {
     save: (before, after) => on(() => store.save(before, after)),
     encrypt: (recovery, password = true) => on(() => store.encrypt(recovery, password)),
     decrypt: () => on(store.decrypt),
+    confirm: () => on(() => store.secure(() => lock.forget())),
     unlock: (way) => on(() => store.secure(() => lock.unlock(way))),
     secure: (work) => on(() => store.secure(work)),
   };
@@ -258,7 +260,7 @@ test("a locked device reads and sends nothing until the recovery key opens it", 
   assert.deepEqual(shown(habits), shown(plain));
 });
 
-test("a device with habits open follows when another one turns encryption on or off", async () => {
+test("an open device follows encryption on and asks before following it off", async () => {
   const { backend, first, keys, plain } = await filled();
   const second = device(backend, keys);
   const { habits } = await second.load();
@@ -271,8 +273,41 @@ test("a device with habits open follows when another one turns encryption on or 
   sealedOnly(backend);
   const { habits: off } = await first.decrypt();
   assert.equal(off[0].name, "Secret run");
-  const back = await second.refresh();
-  assert.deepEqual(shown(back), shown([{ ...plain[0], name: "Secret run" }]));
+  const before = backend.state.bodies.length;
+  await assert.rejects(second.refresh(), Locked);
+  assert.equal(second.lock.status, "ended");
+  await assert.rejects(second.save(renamed.habits, [walking]), Locked);
+  assert.equal(backend.state.bodies.length, before);
+  const back = await second.confirm();
+  assert.deepEqual(shown(back.habits), shown([{ ...plain[0], name: "Secret run" }]));
+});
+
+test("a locked device remembers that it saw encryption before the next sign-in", async () => {
+  const { backend, first } = await filled();
+  await first.encrypt(newRecoveryKey());
+  const locked = device(backend, []);
+  await assert.rejects(locked.load(), Locked);
+  assert.equal(locked.lock.status, "locked");
+
+  await first.decrypt();
+  const before = backend.state.bodies.length;
+  const reload = device(backend, [], locked.storage);
+  await assert.rejects(reload.load(), Locked);
+  assert.equal(reload.lock.status, "unproven");
+  assert.equal(backend.state.bodies.length, before);
+});
+
+test("a refused disable preflight keeps records sealed", async () => {
+  const { backend, first, keys } = await filled();
+  await first.encrypt(newRecoveryKey());
+  const request = backend.request;
+  backend.request = (path, init) =>
+    path.endsWith("/disable") ? refuse(403, "REAUTH_REQUIRED") : request(path, init);
+  const reloaded = device(backend, keys);
+
+  await assert.rejects(reloaded.decrypt(), /REAUTH_REQUIRED/);
+  assert.equal(reloaded.lock.status, "unlocked");
+  sealedOnly(backend);
 });
 
 test("a record moved or changed on the server is not shown", async () => {
@@ -355,14 +390,70 @@ test("a server that says that the vault changed and keeps it gets nothing", asyn
   }
 });
 
-test("a device that saw encryption end needs no confirmation until it is on again", async () => {
+test("a refused end returns to encrypted sync and gives no consent for a later end", async () => {
+  const { backend, first, keys, plain } = await filled();
+  await first.encrypt(newRecoveryKey());
+  const request = backend.request;
+  const attempts = [];
+  let declined;
+  backend.request = (path, init) => {
+    if (path.endsWith("/disable")) {
+      attempts.push(init.method);
+      if (init.method === "POST") {
+        declined = JSON.parse(init.body);
+        return refuse(409, "VAULT_CONFLICT");
+      }
+    }
+    return request(path, init);
+  };
+  const second = device(backend, keys);
+  await second.load();
+  await assert.rejects(second.decrypt(), /VAULT_CONFLICT/);
+  assert.deepEqual(attempts, ["GET", "GET", "POST"]);
+  const { habits } = await second.load();
+  assert.deepEqual(shown(habits), shown(plain));
+  sealedOnly(backend);
+
+  assert.ok(declined);
+  const original = backend.state.header;
+  backend.state.header = null;
+  backend.state.retired = [
+    {
+      kid: original.kid,
+      epoch: original.epoch,
+      seal: declined.retiredSeal,
+      retiredAt: time,
+    },
+  ];
+  const before = backend.state.bodies.length;
+  await assert.rejects(second.save(habits, [{ ...habits[0], name: "Secret run" }]), Locked);
+  assert.equal(second.lock.status, "ended");
+  assert.equal(backend.state.bodies.length, before);
+
+  backend.state.header = original;
+  backend.state.retired = [];
+  const resumed = backend.state.bodies.length;
+  await assert.rejects(second.confirm(), /Encryption is still on/);
+  assert.equal(backend.state.bodies.length, resumed);
+  assert.deepEqual(shown((await second.load()).habits), shown(plain));
+  sealedOnly(backend);
+});
+
+test("only the device that turned encryption off can skip confirmation", async () => {
   const { backend, first, keys, plain } = await filled();
   await first.encrypt(newRecoveryKey());
   const second = device(backend, keys);
   await second.load();
   const old = backend.state.header;
   await first.decrypt();
-  await second.load();
+  const before = backend.state.bodies.length;
+  await assert.rejects(second.load(), Locked);
+  assert.equal(second.lock.status, "ended");
+  const again = device(backend, keys, second.storage);
+  await assert.rejects(again.load(), Locked);
+  assert.equal(again.lock.status, "unproven");
+  assert.equal(backend.state.bodies.length, before);
+  await again.confirm();
   for (const each of [first, second]) {
     const next = device(backend, keys, each.storage);
     assert.deepEqual(shown((await next.load()).habits), shown(plain));
@@ -480,6 +571,18 @@ for (const [name, { before, work, done }] of Object.entries(changes)) {
         assert.equal(unreadable, 0);
         assert.deepEqual(shown(habits), shown(plain), `${when} ${request}`);
         done(backend);
+        if (
+          name === "turning off" &&
+          failed &&
+          !backend.state.header &&
+          first.lock.status !== "off"
+        ) {
+          const before = backend.state.bodies.length;
+          await assert.rejects(first.load(), Locked);
+          assert.equal(first.lock.status, "ended");
+          assert.equal(backend.state.bodies.length, before);
+          await first.confirm();
+        }
         const same = await first.load();
         assert.deepEqual(shown(same.habits), shown(plain), `${when} ${request}`);
         if (finished) {
