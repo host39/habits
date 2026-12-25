@@ -10,8 +10,26 @@ type Props = { account: NonNullable<Account>; encryption: Encryption };
 
 type Start = (work: Parameters<Encryption["run"]>[0]) => Promise<void>;
 
-function StartOver({ busy, start }: { busy: boolean; start: Start }) {
+function StartOver({
+  account,
+  busy,
+  start,
+}: {
+  account: NonNullable<Account>;
+  busy: boolean;
+  start: Start;
+}) {
   const [confirmed, setConfirmed] = useState(false);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = String(new FormData(event.currentTarget).get("password"));
+    void start((store, vault) =>
+      store.secure(async () => {
+        await account.confirm(password);
+        await vault.startOver();
+      })
+    );
+  }
   return (
     <>
       {!confirmed ? (
@@ -19,20 +37,25 @@ function StartOver({ busy, start }: { busy: boolean; start: Start }) {
           Start Over
         </button>
       ) : (
-        <>
+        <form method="post" onSubmit={submit}>
           <p>Starting over permanently deletes this account’s habits and check-ins.</p>
-          <button
-            type="button"
-            className="warning"
-            disabled={busy}
-            onClick={() => start((store, vault) => store.secure(() => vault.startOver()))}
-          >
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              readOnly={busy}
+            />
+          </label>
+          <button type="submit" className="warning" disabled={busy}>
             Delete My Habits And Start Over
           </button>
           <button type="button" disabled={busy} onClick={() => setConfirmed(false)}>
             Cancel
           </button>
-        </>
+        </form>
       )}
     </>
   );
@@ -139,7 +162,9 @@ export default function Unlock({ account, encryption }: Props) {
         ) : (
           <>
             <Ways slots={slots} busy={busy} start={start} />
-            {access === "only_my_devices" && <StartOver busy={busy} start={start} />}
+            {access === "only_my_devices" && (
+              <StartOver account={account} busy={busy} start={start} />
+            )}
           </>
         )}
         {problem && (

@@ -82,7 +82,7 @@ mod tests {
             .header("access-control-request-method", "POST")
             .header(
                 "access-control-request-headers",
-                "authorization,content-type,x-taskies-link",
+                "authorization,content-type,x-taskies-link,x-client-name",
             )
             .body(Body::empty())
             .expect("preflight");
@@ -94,7 +94,12 @@ mod tests {
         let allowed = headers["access-control-allow-headers"]
             .to_str()
             .expect("allowed headers");
-        for name in ["authorization", "content-type", "x-taskies-link"] {
+        for name in [
+            "authorization",
+            "content-type",
+            "x-taskies-link",
+            "x-client-name",
+        ] {
             assert!(allowed.split(',').any(|value| value.trim() == name));
         }
     }

@@ -42,6 +42,7 @@ pub fn cors(options: CorsOptions) -> CorsLayer {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            header::HeaderName::from_static("x-client-name"),
             TASKIES_LINK_HEADER,
             REQUEST_ID_HEADER,
         ])

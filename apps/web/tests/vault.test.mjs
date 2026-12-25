@@ -99,33 +99,39 @@ function fixture() {
     typedUsername: "test",
     exportKeys: [],
     async request(path, { method, body }) {
-      if (path === "/api/auth/vault/retired")
-        return json({ items: retired, total: retired.length });
-      if (path === "/api/auth/sharing") return details(sharing);
-      if (path === "/api/auth/sharing/groups")
-        return json({ items: members, total: members.length });
-      if (path === "/api/auth/vault" && method === "GET")
-        return header ? details(header) : refusal("VAULT_MISSING");
-      if (path === "/api/auth/vault/rotate") {
-        const now = JSON.parse(body);
-        retired = [
-          ...retired,
-          {
-            kid: header.kid,
-            epoch: header.epoch,
-            seal: now.retiredSeal,
-            wrap: now.retiredWrap,
-            nextKid: now.kid,
-            retiredAt: time,
-          },
-        ];
-        header = makeHeader({ scheme: header.scheme, ...now, epoch: header.epoch + 1 });
-        sharing = { ...now.sharing, revision: sharing.revision + 1 };
-        return details(header);
+      switch (path) {
+        case "/api/auth/vault/retired":
+          return json({ items: retired, total: retired.length });
+        case "/api/auth/sharing":
+          return details(sharing);
+        case "/api/auth/sharing/groups":
+          return json({ items: members, total: members.length });
+        case "/api/auth/vault":
+          assert.equal(method, "GET");
+          return header ? details(header) : refusal("VAULT_MISSING");
+        case "/api/auth/vault/rotate": {
+          const now = JSON.parse(body);
+          retired = [
+            ...retired,
+            {
+              kid: header.kid,
+              epoch: header.epoch,
+              seal: now.retiredSeal,
+              wrap: now.retiredWrap,
+              nextKid: now.kid,
+              retiredAt: time,
+            },
+          ];
+          header = makeHeader({ scheme: header.scheme, ...now, epoch: header.epoch + 1 });
+          sharing = { ...now.sharing, revision: sharing.revision + 1 };
+          return details(header);
+        }
+        case "/api/v1/sync":
+          return sync(JSON.parse(body));
+        default:
+          illegal.push(path);
+          throw new Error("Unexpected route");
       }
-      if (path === "/api/v1/sync") return sync(JSON.parse(body));
-      illegal.push(path);
-      throw new Error("Unexpected route");
     },
   };
   function client(exportKeys = []) {
