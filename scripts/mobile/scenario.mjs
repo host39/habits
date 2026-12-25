@@ -83,7 +83,7 @@ export async function recordHabit(page) {
     .and(page.locator('.week-strip [aria-current="date"]'));
   assert.equal(await today.getAttribute("aria-label"), await today.textContent());
   assert.match(await today.getAttribute("aria-description"), /^[A-Za-z]+, [A-Za-z]+ \d{1,2}$/);
-  await today.tap();
+  await today.click();
   await button(page, `Undo Last For ${name}`).waitFor();
   await button(page, "Close").click();
   const exercise = { name, day };
