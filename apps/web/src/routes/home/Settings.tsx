@@ -417,7 +417,6 @@ function Reminders({ options, setOptions }: OptionProps) {
 
 export function Settings(props: SettingsProps) {
   const { account, encryption, habits, archived, phone, section } = props;
-  const encrypted = encryption.status === "unlocked";
   const [current, setCurrent] = useState(section ?? "general");
   useEffect(() => {
     if (section) document.getElementById(section)?.focus();
@@ -459,7 +458,7 @@ export function Settings(props: SettingsProps) {
           )}
           <Section id="links" title="Linked Apps">
             {linkedApps.map(([app, name, unlinked]) => {
-              const linked = encrypted
+              const linked = account
                 ? 0
                 : habits.filter((habit) => linkedServer(habit, app)).length;
               return (
@@ -469,14 +468,12 @@ export function Settings(props: SettingsProps) {
                   note={!phone && linked ? `${quantity(linked, "Habit")} Linked` : undefined}
                 >
                   <span className={linked ? "connected" : "muted"}>
-                    {encrypted ? "Off" : linked ? "Connected" : unlinked}
+                    {account ? "Unavailable" : linked ? "Connected" : unlinked}
                   </span>
                 </Row>
               );
             })}
-            {encrypted && (
-              <p className="notes">Linked apps cannot read habits while encryption is on.</p>
-            )}
+            {account && <p className="notes">Taskies and Milestones connections need an update.</p>}
           </Section>
           <Section id="data" title="Data And Export">
             <Row label="Completion Events">
