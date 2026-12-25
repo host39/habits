@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use habits_core::Environment;
 
-use crate::operations::readonly::READONLY_ROLE;
+use crate::operations::readonly::role_name;
 use crate::types::{DbConfig, DbSsl, ReadonlyConfig};
 
 pub const DB_POOL_MAX: u32 = 4;
@@ -179,28 +179,23 @@ impl DbConfig {
 }
 
 impl ReadonlyConfig {
-    /// Parses `DB_READONLY_USER` and `DB_READONLY_PASSWORD`. `None` when both are unset.
-    pub fn parse(env: &Env) -> Result<Option<Self>, EnvError> {
+    /// A password enables reporting. The default login is unique to the database.
+    pub fn parse(env: &Env, database: &str) -> Result<Option<Self>, EnvError> {
         let mut parser = EnvParser::new(env);
         let username = parser.optional("DB_READONLY_USER");
         let password = parser.optional("DB_READONLY_PASSWORD");
-
-        match (username, password) {
-            (None, None) => Ok(None),
-            (Some(username), Some(password)) if username == READONLY_ROLE => {
-                Ok(Some(Self { username, password }))
-            }
-            (username, password) => {
-                if username.as_deref() != Some(READONLY_ROLE) {
-                    parser.reject("DB_READONLY_USER");
-                }
-                if password.is_none() {
-                    parser.reject("DB_READONLY_PASSWORD");
-                }
-                parser.finish("database.env.readonly-invalid")?;
-                Ok(None)
-            }
+        if username.is_none() && password.is_none() {
+            return Ok(None);
         }
+        let username = username.unwrap_or_else(|| format!("{database}_readonly"));
+        if role_name(&username).is_err() {
+            parser.reject("DB_READONLY_USER");
+        }
+        if password.is_none() {
+            parser.reject("DB_READONLY_PASSWORD");
+        }
+        parser.finish("database.env.readonly-invalid")?;
+        Ok(password.map(|password| Self { username, password }))
     }
 }
 
@@ -284,29 +279,43 @@ mod tests {
 
     #[test]
     fn readonly_is_optional() {
-        assert_eq!(ReadonlyConfig::parse(&Env::default()), Ok(None));
+        assert_eq!(ReadonlyConfig::parse(&Env::default(), "habits"), Ok(None));
     }
 
     #[test]
-    fn readonly_user_must_be_named_readonly() {
-        let error = ReadonlyConfig::parse(&Env::from([
-            ("DB_READONLY_USER", "reporting"),
-            ("DB_READONLY_PASSWORD", "secret"),
-        ]))
+    fn readonly_rejects_the_legacy_shared_role() {
+        let error = ReadonlyConfig::parse(
+            &Env::from([
+                ("DB_READONLY_USER", "readonly"),
+                ("DB_READONLY_PASSWORD", "secret"),
+            ]),
+            "habits",
+        )
         .expect_err("invalid");
         assert_eq!(error.fields, vec!["DB_READONLY_USER"]);
     }
 
     #[test]
-    fn readonly_parses_valid_credentials() {
-        let config = ReadonlyConfig::parse(&Env::from([
-            ("DB_READONLY_USER", "readonly"),
-            ("DB_READONLY_PASSWORD", "secret"),
-        ]))
-        .expect("valid");
-        assert_eq!(
-            config.map(|readonly| readonly.password),
-            Some("secret".to_owned())
-        );
+    fn readonly_defaults_to_the_database_name() {
+        let config =
+            ReadonlyConfig::parse(&Env::from([("DB_READONLY_PASSWORD", "secret")]), "habits")
+                .expect("valid")
+                .expect("enabled");
+        assert_eq!(config.username, "habits_readonly");
+        assert_eq!(config.password, "secret");
+    }
+
+    #[test]
+    fn readonly_accepts_an_explicit_role() {
+        let config = ReadonlyConfig::parse(
+            &Env::from([
+                ("DB_READONLY_USER", "reporting"),
+                ("DB_READONLY_PASSWORD", "secret"),
+            ]),
+            "habits",
+        )
+        .expect("valid")
+        .expect("enabled");
+        assert_eq!(config.username, "reporting");
     }
 }

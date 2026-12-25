@@ -30,8 +30,8 @@ The API, migrate and seed binaries use the same connection settings.
 | `DB_PASSWORD` | Required | Database user password |
 | `DB_SSL` | `false` in `local`, `true` elsewhere | With TLS enabled, connections verify the certificate chain and the `DB_HOST` hostname |
 | `DB_SSL_ROOT_CERT` | Bundled Mozilla roots | PEM file containing the issuing CA for the database TLS certificate |
-| `DB_READONLY_USER` | Unset | Optional role managed by migrate. Set to `readonly` alongside its password |
-| `DB_READONLY_PASSWORD` | Unset | Password for the optional readonly role |
+| `DB_READONLY_USER` | `<DB_NAME>_readonly` | Reporting role for this database. An override must be a PostgreSQL identifier of at most 63 bytes and unique to this database |
+| `DB_READONLY_PASSWORD` | Unset | Password that enables the reporting role during manual migration |
 
 ## RSAuth
 

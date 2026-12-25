@@ -1,11 +1,10 @@
-//! Creates the `readonly` role and limits it to `SELECT` on registered tables.
+//! Creates a database-specific reporting login with SELECT on registered columns.
 
-use sqlx::AssertSqlSafe;
+use sqlx::{AssertSqlSafe, PgConnection};
 
 use crate::operations::describe::SCHEMA_TABLES;
-use crate::types::DbPool;
+use crate::types::{DbPool, ReadonlyConfig};
 
-pub const READONLY_ROLE: &str = "readonly";
 const STATEMENT_TIMEOUT: &str = "30s";
 
 #[derive(Debug, thiserror::Error)]
@@ -16,12 +15,23 @@ pub enum GrantError {
     UnknownOmittedColumn,
     #[error("database.readonly.no-selectable-columns")]
     NoSelectableColumns,
+    #[error("database.readonly.database-mismatch")]
+    DatabaseMismatch,
+    #[error("database.readonly.cluster-administrator-required")]
+    AdministratorRequired,
+    #[error("database.readonly.role-already-in-use")]
+    RoleInUse,
+    #[error("database.readonly.connect-grants-not-applied")]
+    ConnectGrants,
+    #[error("database.readonly.other-database-connectable")]
+    CrossDatabase,
     #[error("database.readonly.query.failed")]
     Query(#[from] sqlx::Error),
 }
 
 /// `GRANT SELECT` for one table, limited to the columns that are not omitted.
 fn select_grant(
+    role: &str,
     table: &str,
     all_columns: &[String],
     omitted_columns: &[&str],
@@ -29,7 +39,7 @@ fn select_grant(
     let quoted_table = quote(table)?;
     if omitted_columns.is_empty() {
         return Ok(format!(
-            "GRANT SELECT ON TABLE {quoted_table} TO {READONLY_ROLE};"
+            "GRANT SELECT ON TABLE public.{quoted_table} TO {role};"
         ));
     }
 
@@ -50,53 +60,158 @@ fn select_grant(
     }
 
     Ok(format!(
-        "GRANT SELECT ({}) ON {quoted_table} TO {READONLY_ROLE};",
+        "GRANT SELECT ({}) ON public.{quoted_table} TO {role};",
         selectable.join(", ")
     ))
 }
 
-/// Statements that create or update the role. `table_grants` sit between the blanket revoke and
-/// the default privileges.
-fn statements(
-    database: &str,
-    password: &str,
-    table_grants: Vec<String>,
-) -> Result<Vec<String>, GrantError> {
-    let escaped_password = password.replace('\'', "''");
-    let quoted_database = quote(database)?;
-    let role = READONLY_ROLE;
-
-    let mut statements = vec![
-        format!(
-            "DO $$\nBEGIN\n  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '{role}') THEN\n    CREATE USER {role}\n      NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;\n  END IF;\nEND\n$$;"
-        ),
-        format!("ALTER USER {role} WITH PASSWORD '{escaped_password}';"),
-        format!("GRANT CONNECT ON DATABASE {quoted_database} TO {role};"),
-        format!("GRANT USAGE ON SCHEMA public TO {role};"),
-        format!("REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM {role};"),
-    ];
-    statements.extend(table_grants);
-    statements.extend([
-        format!("GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO {role};"),
-        format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO {role};"),
-        format!("ALTER ROLE {role} SET default_transaction_read_only = on;"),
-        format!("ALTER ROLE {role} SET statement_timeout = '{STATEMENT_TIMEOUT}';"),
-        "REVOKE ALL ON FUNCTION pg_catalog.pg_sleep(double precision) FROM PUBLIC;".to_owned(),
-        "REVOKE ALL ON FUNCTION pg_catalog.pg_terminate_backend(integer, bigint) FROM PUBLIC;"
-            .to_owned(),
-        format!("REVOKE ALL ON FUNCTION pg_catalog.pg_sleep(double precision) FROM {role};"),
-        format!(
-            "REVOKE ALL ON FUNCTION pg_catalog.pg_terminate_backend(integer, bigint) FROM {role};"
-        ),
-    ]);
-    Ok(statements)
+fn grants(database: &str, role: &str) -> String {
+    format!(
+        "REVOKE CONNECT ON DATABASE {database} FROM PUBLIC;
+         GRANT CONNECT ON DATABASE {database} TO CURRENT_USER, {role};
+         GRANT USAGE ON SCHEMA public TO {role};
+         REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM {role};
+         GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO {role};
+         ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO {role};
+         ALTER ROLE {role} SET default_transaction_read_only = on;
+         ALTER ROLE {role} SET statement_timeout = '{STATEMENT_TIMEOUT}';
+         REVOKE ALL ON FUNCTION pg_catalog.pg_sleep(double precision) FROM PUBLIC, {role};
+         REVOKE ALL ON FUNCTION pg_catalog.pg_terminate_backend(integer, bigint) FROM PUBLIC, {role};"
+    )
 }
 
-/// Applies every statement for the tables in `SCHEMA_TABLES`.
-pub async fn grant(pool: &DbPool, database: &str, password: &str) -> Result<(), GrantError> {
-    let mut table_grants = Vec::with_capacity(SCHEMA_TABLES.len());
+async fn check_role(
+    db: &mut PgConnection,
+    username: &str,
+    marker: &str,
+) -> Result<bool, GrantError> {
+    let owned: Option<bool> = sqlx::query_scalar(
+        "SELECT coalesce(shobj_description(r.oid, 'pg_authid') = $2, false)
+             AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+                                        OR r.rolbypassrls OR r.rolreplication)
+             AND r.rolname <> current_user
+             AND NOT EXISTS (SELECT FROM pg_auth_members m
+                             WHERE r.oid IN (m.roleid, m.member))
+             AND NOT EXISTS (
+                 SELECT FROM pg_shdepend x
+                 WHERE x.refclassid='pg_authid'::regclass AND x.refobjid=r.oid
+                   AND (x.deptype='o' OR x.dbid NOT IN (0,
+                       (SELECT oid FROM pg_database WHERE datname=current_database())))
+             )
+         FROM pg_roles r WHERE r.rolname=$1",
+    )
+    .bind(username)
+    .bind(marker)
+    .fetch_optional(db)
+    .await?;
+    match owned {
+        Some(false) => Err(GrantError::RoleInUse),
+        existing => Ok(existing.is_some()),
+    }
+}
+
+async fn check_isolated(db: &mut PgConnection, username: &str) -> Result<(), GrantError> {
+    // PUBLIC privileges are included in has_database_privilege. Check explicit grants too,
+    // including on databases which are currently closed to connections.
+    let other: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT FROM pg_database d, pg_roles r
+             WHERE r.rolname=$1 AND d.datname <> current_database()
+               AND (
+                 (d.datallowconn AND has_database_privilege(r.oid,d.oid,'CONNECT'))
+                 OR EXISTS (SELECT FROM aclexplode(d.datacl) a WHERE a.grantee=r.oid)
+               )
+         )",
+    )
+    .bind(username)
+    .fetch_one(db)
+    .await?;
+    if other {
+        return Err(GrantError::CrossDatabase);
+    }
+    Ok(())
+}
+
+// Utility commands may report a warning when a grant was not applied. Check the actual ACL.
+async fn check_connect(db: &mut PgConnection, username: &str) -> Result<(), GrantError> {
+    let explicit: bool = sqlx::query_scalar(
+        "SELECT has_database_privilege(r.oid,d.oid,'CONNECT')
+             AND has_database_privilege(current_user,d.oid,'CONNECT')
+             AND NOT EXISTS (
+                 SELECT FROM aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) a
+                 WHERE a.grantee=0 AND a.privilege_type='CONNECT'
+             )
+         FROM pg_database d, pg_roles r
+         WHERE d.datname=current_database() AND r.rolname=$1",
+    )
+    .bind(username)
+    .fetch_one(db)
+    .await?;
+    if !explicit {
+        return Err(GrantError::ConnectGrants);
+    }
+    Ok(())
+}
+
+/// Grants only this database. An unsafe role or another database's ACL aborts the transaction.
+pub async fn grant(
+    pool: &DbPool,
+    database: &str,
+    config: &ReadonlyConfig,
+) -> Result<(), GrantError> {
+    let quoted_database = quote(database)?;
+    let role = role_name(&config.username)?;
+    let mut tx = pool.begin().await?;
+    let (active, oid, user, admin): (String, String, String, bool) = sqlx::query_as(
+        "SELECT d.datname::text, d.oid::text, r.rolname::text, r.rolsuper
+         FROM pg_database d, pg_roles r
+         WHERE d.datname=current_database() AND r.rolname=current_user",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if active != database {
+        return Err(GrantError::DatabaseMismatch);
+    }
+    if !admin {
+        return Err(GrantError::AdministratorRequired);
+    }
+    if user == config.username {
+        return Err(GrantError::RoleInUse);
+    }
+    let marker = format!("habits.readonly.{oid}");
+    if !check_role(&mut tx, &config.username, &marker).await? {
+        // The format string contains only a validated role identifier and a database OID.
+        let create = format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+             COMMENT ON ROLE {role} IS '{marker}';"
+        );
+        sqlx::raw_sql(AssertSqlSafe(create))
+            .execute(&mut *tx)
+            .await?;
+    }
+    check_isolated(&mut tx, &config.username).await?;
+    sqlx::raw_sql(AssertSqlSafe(grants(&quoted_database, &role)))
+        .execute(&mut *tx)
+        .await?;
+    check_connect(&mut tx, &config.username).await?;
+    grant_tables(&mut tx, &role).await?;
+    // PostgreSQL utility statements do not accept bind parameters. Let the server quote them.
+    let password: String = sqlx::query_scalar("SELECT quote_literal($1::text)")
+        .bind(&config.password)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "ALTER ROLE {role} PASSWORD {password}"
+    )))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn grant_tables(db: &mut PgConnection, role: &str) -> Result<(), GrantError> {
     for table in SCHEMA_TABLES {
-        let omitted: Vec<&str> = table
+        let omitted: Vec<_> = table
             .omitted_columns
             .iter()
             .map(|column| column.name)
@@ -104,30 +219,33 @@ pub async fn grant(pool: &DbPool, database: &str, password: &str) -> Result<(), 
         let columns = if omitted.is_empty() {
             Vec::new()
         } else {
-            columns(pool, table.name).await?
+            sqlx::query_scalar(
+                "SELECT column_name::text FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position",
+            )
+            .bind(table.name)
+            .fetch_all(&mut *db)
+            .await?
         };
-        table_grants.push(select_grant(table.name, &columns, &omitted)?);
-    }
-
-    let mut transaction = pool.begin().await?;
-    for statement in statements(database, password, table_grants)? {
+        let statement = select_grant(role, table.name, &columns, &omitted)?;
         sqlx::raw_sql(AssertSqlSafe(statement))
-            .execute(&mut *transaction)
+            .execute(&mut *db)
             .await?;
     }
-    transaction.commit().await?;
     Ok(())
 }
 
-async fn columns(pool: &DbPool, table: &str) -> Result<Vec<String>, GrantError> {
-    let names = sqlx::query_scalar(
-        "SELECT column_name::text FROM information_schema.columns \
-         WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position",
-    )
-    .bind(table)
-    .fetch_all(pool)
-    .await?;
-    Ok(names)
+pub(crate) fn role_name(name: &str) -> Result<String, GrantError> {
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("pg_")
+        || matches!(
+            lower.as_str(),
+            "readonly" | "public" | "current_user" | "session_user" | "current_role" | "none"
+        )
+    {
+        return Err(GrantError::InvalidIdentifier);
+    }
+    quote(name)
 }
 
 fn quote(identifier: &str) -> Result<String, GrantError> {
@@ -135,7 +253,10 @@ fn quote(identifier: &str) -> Result<String, GrantError> {
     let valid_start = chars
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-    if valid_start && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
+    if identifier.len() <= 63
+        && valid_start
+        && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
+    {
         Ok(format!("\"{identifier}\""))
     } else {
         Err(GrantError::InvalidIdentifier)
@@ -146,58 +267,58 @@ fn quote(identifier: &str) -> Result<String, GrantError> {
 mod tests {
     use super::*;
 
-    fn sql(password: &str) -> String {
-        statements("habits", password, Vec::new())
-            .expect("valid")
-            .join("\n")
-    }
-
     fn names(columns: &[&str]) -> Vec<String> {
         columns.iter().map(|column| (*column).to_owned()).collect()
     }
 
     #[test]
-    fn creates_readonly_user_with_password_auth() {
-        let sql = sql("secret-pass");
-        assert!(sql.contains("CREATE USER readonly"));
-        assert!(sql.contains("ALTER USER readonly WITH PASSWORD 'secret-pass'"));
+    fn rejects_shared_and_reserved_role_names() {
+        for name in [
+            "readonly",
+            "pg_monitor",
+            "PUBLIC",
+            "current_user",
+            "bad-name",
+        ] {
+            assert!(role_name(name).is_err());
+        }
+        assert!(role_name(&"a".repeat(64)).is_err());
+        assert_eq!(role_name("habits_readonly").unwrap(), "\"habits_readonly\"");
     }
 
     #[test]
-    fn escapes_single_quotes_in_passwords() {
-        assert!(sql("pa'ss").contains("ALTER USER readonly WITH PASSWORD 'pa''ss'"));
-    }
-
-    #[test]
-    fn includes_read_only_grants_and_session_limits() {
-        let sql = sql("secret-pass");
-        assert!(sql.contains("GRANT CONNECT ON DATABASE \"habits\" TO readonly"));
-        assert!(sql.contains("REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM readonly"));
-        assert!(!sql.contains("GRANT SELECT ON TABLES"));
+    fn restricts_connection_and_select_grants() {
+        let sql = grants("habits", "habits_readonly");
+        assert!(sql.contains("REVOKE CONNECT ON DATABASE habits FROM PUBLIC"));
+        assert!(sql.contains("GRANT CONNECT ON DATABASE habits TO CURRENT_USER, habits_readonly"));
+        assert!(sql.contains("REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM habits_readonly"));
         assert!(sql.contains("default_transaction_read_only = on"));
         assert!(sql.contains("statement_timeout = '30s'"));
-        assert!(
-            sql.contains(
-                "REVOKE ALL ON FUNCTION pg_catalog.pg_sleep(double precision) FROM PUBLIC"
-            )
-        );
     }
 
     #[test]
     fn grants_only_non_omitted_columns() {
-        let statement = select_grant("users", &names(&["id", "token"]), &["token"]).expect("valid");
-        assert_eq!(statement, "GRANT SELECT (\"id\") ON \"users\" TO readonly;");
+        let statement =
+            select_grant("reporter", "users", &names(&["id", "token"]), &["token"]).expect("valid");
+        assert_eq!(
+            statement,
+            "GRANT SELECT (\"id\") ON public.\"users\" TO reporter;"
+        );
     }
 
     #[test]
     fn grants_full_table_when_nothing_is_omitted() {
-        let statement = select_grant("teams", &names(&["id"]), &[]).expect("valid");
-        assert_eq!(statement, "GRANT SELECT ON TABLE \"teams\" TO readonly;");
+        let statement = select_grant("reporter", "teams", &names(&["id"]), &[]).expect("valid");
+        assert_eq!(
+            statement,
+            "GRANT SELECT ON TABLE public.\"teams\" TO reporter;"
+        );
     }
 
     #[test]
     fn rejects_unknown_omitted_columns() {
-        let error = select_grant("users", &names(&["id"]), &["token"]).expect_err("invalid");
+        let error =
+            select_grant("reporter", "users", &names(&["id"]), &["token"]).expect_err("invalid");
         assert_eq!(
             error.to_string(),
             "database.readonly.unknown-omitted-column"
@@ -206,13 +327,15 @@ mod tests {
 
     #[test]
     fn rejects_omitting_every_column() {
-        let error = select_grant("users", &names(&["token"]), &["token"]).expect_err("invalid");
+        let error =
+            select_grant("reporter", "users", &names(&["token"]), &["token"]).expect_err("invalid");
         assert_eq!(error.to_string(), "database.readonly.no-selectable-columns");
     }
 
     #[test]
     fn rejects_invalid_identifiers() {
-        let error = select_grant("bad-name", &names(&["id"]), &["id"]).expect_err("invalid");
+        let error =
+            select_grant("reporter", "bad-name", &names(&["id"]), &["id"]).expect_err("invalid");
         assert_eq!(error.to_string(), "database.readonly.invalid-identifier");
     }
 }

@@ -17,7 +17,7 @@ The database package owns schema changes, seed data and optional reporting grant
 - Review the SQL before deploying. Before 1.0, editing a baseline requires recreating disposable databases that used it. From 1.0, add a migration for each change. sqlx rejects altered checksums.
 - Startup defaults to `AUTO_MIGRATE=true`. sqlx takes a PostgreSQL advisory lock, checks history and applies pending migrations before the server listens. No seed or role changes run at startup.
 - With `AUTO_MIGRATE=false`, run `server migrate` before deployment. Startup only reads `_sqlx_migrations` and requires exactly the successful versions and checksums of the embedded up migrations. The manual step creates the history table even for an empty schema.
-- `make migrate` and `server migrate` share one command. It applies migrations regardless of `AUTO_MIGRATE`. Supplying both `DB_READONLY_USER=readonly` and `DB_READONLY_PASSWORD` also creates or updates the reporting role, sets read-only transactions by default and limits statement time.
+- `make migrate` and `server migrate` share one command. It applies migrations regardless of `AUTO_MIGRATE`. Supplying `DB_READONLY_PASSWORD` also creates the database’s reporting role, sets read-only transactions by default and limits statement time.
 - Register tables and sensitive column exclusions in `packages/database/src/operations/describe/mod.rs`. The manual command grants table access explicitly. Rerun it after changing the registry to refresh those grants.
 
 ### Local Seed (SQL)
@@ -66,3 +66,11 @@ The database package owns schema changes, seed data and optional reporting grant
 - [env.md](../env.md)
 - [ADR-001: Domain-Driven Design](./001-domain-driven-design.md)
 - [sqlx migrations](https://docs.rs/sqlx/latest/sqlx/macro.migrate.html)
+
+## Reporting Role
+
+Run manual migration as a PostgreSQL superuser when `DB_READONLY_PASSWORD` is set. It creates `<DB_NAME>_readonly`. Protect server statement and audit logs during password rotation, since PostgreSQL’s role command takes the new password. Use `DB_READONLY_USER` to choose a different role for this database. Migrating again can rotate the password of the role Habits created for the same database. Existing roles without that association are refused.
+
+PostgreSQL roles are shared across the server. Before enabling the reporting role, the cluster administrator must restrict `PUBLIC CONNECT` in other connectable databases, including `postgres` and `template1`. Grant access explicitly to the roles those databases use. Habits checks access to the other databases and rolls back role changes if reporting could cross that boundary. It revokes `PUBLIC CONNECT` in its own database and grants it to the migration login and reporting role. Grant any separate Habits runtime or operator login access explicitly before running the migration.
+
+Keep these connection rules when provisioning another database on the cluster. An existing shared `readonly` role stays under the cluster administrator’s control. Move reporting clients to the database-specific role and review the old role’s grants before retiring it.
