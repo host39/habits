@@ -29,7 +29,6 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_LOCKOUT_MINUTES` | Optional. First lockout duration in minutes, doubling thereafter. Defaults to `15` |
 | `AUTH_LOCKOUT_MAX_MINUTES` | Optional. Maximum lockout duration in minutes. Defaults to `60` |
 | `AUTH_IP_FAILURE_LIMIT` | Optional. Failed sign-ins per client IP per 15 minutes. Defaults to `30` |
-| `TASKIES_LINKS_ENABLED` | Optional. Enable only when pairing Taskies. Defaults to `false` |
 | `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
 
 The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database.
@@ -55,7 +54,11 @@ To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_SETUP_PREVIOU
 
 ## End-to-End Encryption
 
-Each person can turn on encryption for their account in **Settings**. You cannot read an encrypted account's habits or restore them for someone who lost every way to unlock. An administrator password reset ends unlocking with the old password, so the person then needs their recovery key, passphrase or security key. Security keys work on the domain where they were added, so changing the domain ends them. See [what the server still sees](./adr/006-end-to-end-encryption.md#what-the-server-sees).
+Every hosted account encrypts its records. By default the server can open the account with
+its sealed key copy. The owner can restrict access to their devices in **Who Can Open My Data**.
+A password reset keeps data accessible in the default setting. A device-only account needs one
+of its existing recovery methods. A security key remains bound to the domain where it was added.
+See [what the server stores](server-data.md).
 
 ## Upgrade
 
@@ -66,13 +69,13 @@ Each person can turn on encryption for their account in **Settings**. You cannot
 
 ## Account Storage
 
-A hosted account can store up to 50,000 habits and completion records combined. Deleted records still count because their tombstones keep offline devices from restoring removed data. At the limit, people can read, update and delete existing records. New records are refused. Replacing a completion’s readable identifier during encryption can reuse the space released by the old identifier.
+A hosted account can store up to 50,000 habits and completion records combined. Deleted records still count because their tombstones keep offline devices from restoring removed data. At the limit, people can read, update and delete existing records. New records are refused.
 
 ## Backup and Restore
 
 Back up the whole Habits database, including the `auth` schema. Store the dump and a separate encrypted copy of the deployment secrets off the host. Keep the image version or source revision with the backup so you can restore to a matching schema.
 
-Backups taken before someone turns on end-to-end encryption still contain readable copies of their habits. Protect those backups for as long as you keep them.
+Databases from the previous readable-account design are incompatible with this version. Back up any existing installation before intentionally recreating the database. Keep old backups as sensitive material. Restore an encrypted backup only into the corresponding schema version.
 
 ```bash
 umask 077

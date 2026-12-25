@@ -32,7 +32,7 @@ The worker saves only files of the build, which are the same for everybody. It d
 An app that keeps a person's data for offline use does that itself, in IndexedDB and never in the service worker:
 
 - Key it by the account, and delete it at sign-out.
-- With end-to-end encryption on, store only the sealed records the server also has. Decrypted data stays in memory.
+- For a hosted account, store only the sealed records the server also has. Decrypted data stays in memory.
 - Show that the data is saved and may be old.
 
 ## Serving It

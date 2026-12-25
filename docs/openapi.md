@@ -14,39 +14,28 @@ RSAuth handles first setup, OPAQUE sign-in, sessions and account administration 
 
 | Method | Path | Operation |
 | --- | --- | --- |
-| GET, POST | `/api/v1/habits` | List or create habits |
-| GET, PUT, DELETE | `/api/v1/habits/{id}` | Read, replace or delete a habit |
-| GET | `/api/v1/habits/{id}/summary` | Read completion count, last completion, and optionally the next occurrence |
-| GET, POST | `/api/v1/habits/{id}/completions` | List completions or record an event |
-| DELETE | `/api/v1/habits/{id}/completions/{eventId}` | Delete a completion |
-| GET | `/api/v1/links/taskies` | Public capability with `app` and `enabled`, independent of the web UI |
-| POST | `/api/v1/sync` | Push and pull account records using the Taskies sync envelope |
-| POST | `/api/v1/sync/decrypt` | Write plaintext records back before encryption is turned off |
+| GET | `/api/v1/links/taskies` | Reports the legacy connection as unavailable |
+| POST | `/api/v1/sync` | Push and pull sealed habit and completion records |
+| POST | `/api/v1/mcp` | Stateless MCP tools for signed-in accounts that allow server access |
 
-A signed-in Milestones client can request a habit summary from the Habits API. The response wraps `totalCompletions` and `lastCompletion` in `data`. The count excludes undone events and the date is the latest recorded local day, or `null` when no completions exist. Pass `?on=YYYY-MM-DD` with the viewer’s local civil day to include `nextOccurrence`. Habits calculates it using the current schedule and live completion counts. It returns `null` for archived habits or when there is no upcoming occurrence. The summary does not include schedule revisions or event history. Configure the exact Milestones web origin in [`CORS_ALLOWED_ORIGINS`](env.md). Open the full habit at `/habits/{id}` on the Habits web origin.
+The sync request contains `cursor` and `push`. Start with cursor zero and an empty push. Include
+up to 500 changes in the `habits` and `completions` kinds. Each change includes an opaque
+URL-safe `id`, `updatedAt` in Unix milliseconds, and `data`. The data is
+`{"kid":"…","sealed":"…"}` or explicit null to delete. Supply the most recent record sequence
+as `base`, or null for a new id. The server refuses stale revisions and does not use timestamps
+to overwrite changes. The response is `{cursor, accepted, rejected, pull, more}`. Apply it and
+keep pulling with an empty push while `more` is true.
 
-List routes default to 25 records and accept `limit` from 1 to 100 and a nonnegative `offset`. The request limit is 2 MiB. Each record can contain up to 32 KiB of compact JSON. Use 1–200 URL-safe characters for record IDs (letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Stored dates and requested civil dates run from 1900 through 2100. A forecast may extend beyond that range.
+RSAuth serves the vault under `/api/auth/vault`. Sync refuses plaintext, a missing vault and
+changes under any key other than the current one. The readable habits, completion and summary
+routes, and the decrypt sync route, were removed. The previous Taskies and Milestones connections
+are tracked in [#99](https://github.com/host39/habits/issues/99) and
+[#98](https://github.com/host39/habits/issues/98).
 
-The sync route accepts a JSON object with `cursor` and `push`. Start with `{"cursor":0,"push":[]}`. Include up to 500 changes per request using the `habits` and `completions` kinds. Each change includes `id`, `updatedAt` in Unix milliseconds, and `data`. Use `data: null` to delete and `base` for the last known record sequence, if any.
-
-The response is the raw object `{cursor, accepted, rejected, pull, more}`. Apply the returned changes and use the returned cursor for the next pull. While `more` is true, keep pulling with an empty push list. See `/doc` for the record schemas and per-change rejection reasons.
-
-## Encrypted Accounts
-
-RSAuth serves the account's key vault under `/api/auth/vault`. While an account has a vault, `data` in sync requests and responses is `{"kid": "...", "sealed": "..."}` for both kinds, or `null`. Each push needs the exact last sequence as `base`. The server answers 409 with a `code`:
-
-| Code | Meaning |
-| --- | --- |
-| `ENCRYPTION_REQUIRED` | The account is encrypted. The request carried plaintext or another key, used a REST record route, or came from Taskies |
-| `ENCRYPTION_OFF` | The account is not encrypted, and the request carried a sealed record or called `/api/v1/sync/decrypt` |
-
-Nothing from a refused request is stored. See [ADR-006](./adr/006-end-to-end-encryption.md) for the design.
-
-## Optional Taskies Sync
-
-Both apps work independently. To pair them, enable `TASKIES_LINKS_ENABLED` in Habits and explicitly connect from a plaintext Taskies account to a Habits account without encryption. For browsers, allow the exact Taskies origin. Habits never calls Taskies. Taskies checks the [integration contract](https://github.com/host39/taskies/blob/main/docs/integrations.md) capability and sends `X-Taskies-Link: 1` on authenticated sync. A disabled deployment returns 403 for those requests. Do not retry without the header.
-
-For marked pushes, changes to links and scheduled completion IDs starting with `occurrence-`, use the exact last sequence as `base`. Only new records take a null base. A newer timestamp cannot revive a deleted occurrence. Use the tombstone sequence for an intentional re-add.
+The hosted connector takes an RSAuth session token in the `Authorization` header. The
+`search_habits` and `habit_summary` tools run only for the session's account. An account with
+device-only access cannot use the hosted connector. Use the [on-device Copilot plugin](copilot.md)
+for either access setting.
 
 ## Adding a Documented Route
 
