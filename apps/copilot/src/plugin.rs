@@ -3,14 +3,14 @@ use std::collections::BTreeMap;
 use copilot_plugin::{
     HttpRequest, Plugin, address, fetch, plugin, random, read, read_secret, write, write_secret,
 };
-use habits_device::{Call, Profile, TOOLS};
+use habits_device::{Call, Profile, ProfileSync, TOOLS};
 use rsauth::base64url::{decode, encode};
 use rsauth::opaque::Login;
 use rsauth::vault::{
     DeviceKey, Envelope, Header, Keys, Memory, RecoveryKey, RetiredKey, Secret, SlotKind, Standing,
     standing, unlock,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use url::Url;
 use zeroize::Zeroizing;
@@ -314,7 +314,15 @@ async fn unlock_device(header: &Header, memory: &Memory, session: &Session) -> R
 struct Pull {
     kind: String,
     id: String,
+    seq: i64,
+    #[serde(deserialize_with = "present_data")]
     data: Option<Envelope>,
+}
+
+fn present_data<'de, D: Deserializer<'de>>(
+    data: D,
+) -> std::result::Result<Option<Envelope>, D::Error> {
+    Option::deserialize(data)
 }
 
 #[derive(Deserialize)]
@@ -329,7 +337,7 @@ async fn read_profile(
     session: &Session,
     keys: &BTreeMap<String, Keys>,
 ) -> Result<Profile> {
-    let mut profile = Profile::default();
+    let mut profile = ProfileSync::default();
     let mut cursor = 0;
     let mut total = 0;
     let mut count = 0;
@@ -344,28 +352,37 @@ async fn read_profile(
         .await?;
         let reply: Exchange = serde_json::from_value(value)
             .map_err(|_| "Habits returned a readable or invalid record.")?;
+        if reply.cursor < cursor || (reply.more && reply.cursor <= cursor) {
+            return Err("Invalid Habits sync cursor.".into());
+        }
+        let mut seen = cursor;
         for entry in reply.pull {
+            if entry.seq <= seen || entry.seq > reply.cursor {
+                return Err("Invalid Habits record revision.".into());
+            }
+            seen = entry.seq;
             count += 1;
             if count > 50_000 {
                 return Err("The Habits account exceeds the plugin’s record limit.".into());
             }
-            let Some(envelope) = entry.data else { continue };
-            total += envelope.sealed.len();
-            if total > MAX_BYTES {
-                return Err("The Habits account exceeds the plugin’s data limit.".into());
-            }
-            let key = keys
-                .get(&envelope.kid)
-                .ok_or("A Habits record used an unknown key.")?;
+            let data = if let Some(envelope) = &entry.data {
+                total += envelope.sealed.len();
+                if total > MAX_BYTES {
+                    return Err("The Habits account exceeds the plugin’s data limit.".into());
+                }
+                let key = keys
+                    .get(&envelope.kid)
+                    .ok_or("A Habits record used an unknown key.")?;
+                Some((key, envelope))
+            } else {
+                None
+            };
             profile
-                .read(key, &entry.kind, &entry.id, &envelope)
+                .apply(entry.kind, entry.id, data)
                 .map_err(|_| "A Habits record could not be opened.")?;
         }
         if !reply.more {
-            return Ok(profile);
-        }
-        if reply.cursor <= cursor {
-            return Err("Invalid Habits sync cursor.".into());
+            return Ok(profile.finish());
         }
         cursor = reply.cursor;
     }
