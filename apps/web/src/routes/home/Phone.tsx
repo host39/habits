@@ -19,17 +19,20 @@ function WeekStrip({
     <div className="week-strip">
       {Array.from({ length: 7 }, (_, index) => {
         const day = shiftDay(start, index);
+        const letter = dayLetter(day);
+        const number = Number(day.slice(8));
         return (
           <button
             type="button"
             key={day}
-            aria-label={format(day, { weekday: "long", month: "long", day: "numeric" })}
+            aria-label={`${letter} ${number}`}
+            aria-description={format(day, { weekday: "long", month: "long", day: "numeric" })}
             aria-current={day === today ? "date" : undefined}
             disabled={day > today}
             onClick={() => select(day)}
           >
-            <span>{dayLetter(day)}</span>
-            {Number(day.slice(8))}
+            <span>{letter}</span>
+            {` ${number}`}
           </button>
         );
       })}

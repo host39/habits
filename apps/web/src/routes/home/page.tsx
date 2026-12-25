@@ -431,6 +431,7 @@ function Home({ account }: { account: Account }) {
             name={modal.name}
             create={submit}
             notice={error || notice}
+            retry={error && account ? retry : undefined}
             phone={phone}
             sunday={sunday}
             close={close}
@@ -501,7 +502,7 @@ function Home({ account }: { account: Account }) {
             </div>
           )}
           {error ? (
-            failure
+            <div hidden={Boolean(draft)}>{failure}</div>
           ) : (
             <>
               <Reminders messages={reminders(active, now, today, options)} today={today} />

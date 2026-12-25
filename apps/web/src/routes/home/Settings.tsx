@@ -248,29 +248,44 @@ function Appearance({ options, setOptions, phone }: OptionProps) {
 }
 
 function HomeSections({ options, setOptions }: OptionProps) {
-  const { sections: items } = options;
-  function move(from: number, to: number) {
-    const next = moveSection(items, from, to);
-    if (next !== items) setOptions({ sections: next });
-  }
-  // The list holds the pointer, because reordering can move the row and drop a capture of its own.
+  const { sections } = options;
   const list = useRef<HTMLDivElement>(null);
-  const dragged = useRef<HomeSection | null>(null);
-  function drag(event: PointerEvent) {
-    const from = items.findIndex(({ id }) => id === dragged.current);
-    if (from < 0) return;
+  const dragged = useRef<{ id: HomeSection; pointerId: number } | null>(null);
+  const [target, setTarget] = useState<number | null>(null);
+  const source = () => sections.findIndex(({ id }) => id === dragged.current?.id);
+  const from = target === null ? -1 : source();
+  const items = from < 0 || target === null ? sections : moveSection(sections, from, target);
+
+  function move(from: number, to: number) {
+    const next = moveSection(sections, from, to);
+    if (next !== sections) setOptions({ sections: next });
+  }
+  function position(event: PointerEvent) {
     const row = document
       .elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLElement>("[data-position]");
-    if (row) move(from, Number(row.dataset.position));
+    return row && list.current?.contains(row) ? Number(row.dataset.position) : null;
+  }
+  function cancel() {
+    dragged.current = null;
+    setTarget(null);
   }
   return (
     <Section id="home" title="Home Sections">
       <div
         ref={list}
-        onPointerMove={drag}
-        onLostPointerCapture={() => {
-          dragged.current = null;
+        onPointerMove={(event) => {
+          if (dragged.current?.pointerId === event.pointerId) setTarget(position(event));
+        }}
+        onPointerUp={(event) => {
+          if (dragged.current?.pointerId !== event.pointerId) return;
+          const to = position(event);
+          const from = source();
+          cancel();
+          if (from >= 0 && to !== null) move(from, to);
+        }}
+        onLostPointerCapture={(event) => {
+          if (dragged.current?.pointerId === event.pointerId) cancel();
         }}
       >
         {items.map(({ id, shown }, index) => {
@@ -283,8 +298,16 @@ function HomeSections({ options, setOptions }: OptionProps) {
                 tabIndex={-1}
                 aria-label={`Drag ${title}`}
                 onPointerDown={(event) => {
-                  dragged.current = id;
+                  if (event.button !== 0 || dragged.current) return;
+                  dragged.current = { id, pointerId: event.pointerId };
+                  // Keep capture on the list while the rows move underneath it.
                   list.current?.setPointerCapture(event.pointerId);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && dragged.current) {
+                    list.current?.releasePointerCapture(dragged.current.pointerId);
+                    cancel();
+                  }
                 }}
               >
                 <Icon name="grip" />
@@ -314,7 +337,7 @@ function HomeSections({ options, setOptions }: OptionProps) {
                   on={shown}
                   change={(on) =>
                     setOptions({
-                      sections: items.map((item) => (item.id === id ? { id, shown: on } : item)),
+                      sections: sections.map((item) => (item.id === id ? { id, shown: on } : item)),
                     })
                   }
                 />

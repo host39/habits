@@ -78,6 +78,14 @@ export async function recordHabit(page) {
   await form.waitFor({ state: "hidden" });
 
   await button(due, `Mark Done ${name}`).click();
+  const today = page
+    .getByRole("button", { name: /^[A-Z] \d{1,2}$/ })
+    .and(page.locator('.week-strip [aria-current="date"]'));
+  assert.equal(await today.getAttribute("aria-label"), await today.textContent());
+  assert.match(await today.getAttribute("aria-description"), /^[A-Za-z]+, [A-Za-z]+ \d{1,2}$/);
+  await today.tap();
+  await button(page, `Undo Last For ${name}`).waitFor();
+  await button(page, "Close").click();
   const exercise = { name, day };
   await checkDetails(page, due, exercise);
   return exercise;
