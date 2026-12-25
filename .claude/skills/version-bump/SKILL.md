@@ -28,6 +28,8 @@ Do not change versions inside released changelog entries, migrations, or example
 
 At `1.0.0`, enable the migration hook in the same change. Add a `PreToolUse` entry in `.claude/settings.json` matching `Write|Edit|MultiEdit|NotebookEdit|Bash`, with the command `python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/deny-migration-edits.py`. Update the [SQLx migration rule](../../rules/migrations.md) to reflect the active hook and immutable migration history. Verify the hook allows new migrations and rejects edits to committed ones.
 
+At `1.0.0`, also turn the release wait for dependencies back on in the same change, as [dependency updates](../../../docs/dependency-updates.md#turning-the-wait-back-on) describes.
+
 ## Steps
 
 1. Confirm the target version is the one the owner named, and that the repository is on the branch the owner wants released.
