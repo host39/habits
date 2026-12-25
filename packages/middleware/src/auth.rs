@@ -44,7 +44,7 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     if fields.is_empty() {
         Ok(config)
     } else {
-        Err(ConfigError { fields })
+        Err(ConfigError::new(fields))
     }
 }
 
@@ -113,7 +113,13 @@ mod tests {
 
     #[test]
     fn requires_secrets_and_rejects_unused_features() {
-        let mut env = HashMap::from([("AUTH_OPAQUE_SETUP".to_owned(), generate_setup())]);
+        let mut env = HashMap::from([
+            ("AUTH_OPAQUE_SETUP".to_owned(), generate_setup()),
+            (
+                "AUTH_PUBLIC_URL".to_owned(),
+                "https://habits.example".to_owned(),
+            ),
+        ]);
         let error = auth_config(&env).expect_err("missing setup token and encryption key");
         assert_eq!(error.fields, ["AUTH_SETUP_TOKEN", "AUTH_ENCRYPTION_KEY"]);
         env.insert("AUTH_SETUP_TOKEN".into(), "test-only-setup-token".into());

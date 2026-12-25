@@ -366,7 +366,7 @@ export function vault(account: NonNullable<Account>) {
         crypto.recoverySlot(fresh, crypto.newSlotId(), "Recovery Key", recovery),
         ...(password ? passwordSlot(crypto, fresh) : []),
       ];
-      const next = crypto.rotate(fresh, keys, header, slots, seen());
+      const next = crypto.rotate(fresh, keys, header, slots, seen(), null);
       pending = fresh;
       await request(authRoutes.rotateVault, "POST", next.rotation);
       remember(next.header.epoch);

@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 
 const token = process.env.HABITS_TEST_SETUP;
 assert(token, "A fresh test instance and its setup token are required.");
-const address = "http://127.0.0.1:3000";
+const address = "http://localhost:3000";
 const password = randomBytes(32).toString("base64url");
 const executablePath = process.env.CHROME_EXECUTABLE;
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
@@ -17,6 +17,11 @@ try {
   page.on("pageerror", (error) => errors.push(error.name));
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== address) errors.push("external request");
+  });
+  /** The device token of each password sign-in in this browser. */
+  const devices = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/opaque/login/start")) devices.push(request.postDataJSON().device);
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.locator(`input[name="${name}"]`);
@@ -37,7 +42,9 @@ try {
     assert.equal(await page.getByText("Exercise", { exact: true }).count(), 0);
     assert.deepEqual(
       await page.evaluate(() => [
-        ...Object.entries(localStorage).sort(),
+        ...Object.entries(localStorage)
+          .filter(([key]) => key !== "habits.device.test_admin")
+          .sort(),
         ...Object.entries(sessionStorage),
       ]),
       [["habits.local", "private-local-profile"], ...kept]
@@ -185,7 +192,12 @@ try {
   await button("Undo Last For Exercise").waitFor();
   await button("Close").click();
 
-  // A passkey unlocks another browser. Browsers bind it to a domain, so this uses localhost.
+  // The first sign-in got a device token, and each later one sent it, also after signing out.
+  assert.equal(devices[0], undefined);
+  assert.equal(typeof devices[1], "string");
+  assert.deepEqual(devices.slice(1), Array(3).fill(devices[1]));
+
+  // A passkey unlocks another browser. Browsers bind it to a domain, which localhost is.
   const second = await browser.newContext();
   const other = await second.newPage();
   const devtools = await second.newCDPSession(other);
@@ -203,7 +215,7 @@ try {
   });
   const press = (name) => other.getByRole("button", { name, exact: true }).click();
   async function signIn() {
-    await other.goto(address.replace("127.0.0.1", "localhost"));
+    await other.goto(address);
     await other.locator('input[name="username"]').fill("test_admin");
     await other.locator('input[name="password"]').fill(password);
     await press("Sign In");
