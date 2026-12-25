@@ -17,6 +17,11 @@ the deployment key. Keep `AUTH_ENCRYPTION_KEY` separately from the database back
 It protects future writes. It cannot revoke plaintext or keys the server already saw. Authorized
 server tools skip these accounts. An open device can still run the same habit rules locally.
 
+The server runs one account job at a time with a five-second deadline. It opens records in batches
+of 128 and limits the encoded input to 32 MiB. On a disposable local PostgreSQL database, a release
+build summarized one habit with 49,999 sealed completions in 668 ms. Server resident memory rose by
+about 1.4 MiB during that request, measured at 25 ms intervals.
+
 Browsers keep sealed record caches. While signed in, RSAuth keeps the device key in IndexedDB
 under a nonexportable WebCrypto key and names the account in its device memory. This memory holds
 no key and catches incompatible responses from a server for an account seen in device-only mode.

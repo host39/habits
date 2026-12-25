@@ -41,8 +41,7 @@ The browser checks also cover the historical best streak after a missed day, key
 ## How to Resume
 
 1. Check the current `main` tree, open PRs and CI. The hosted baseline landed in #23 with [API and Chrome checks](https://github.com/host39/habits/actions/runs/49929614042) and [native checks](https://github.com/host39/habits/actions/runs/49929614097).
-2. Resume #4 at F7.e. Use [the shared contract](https://github.com/host39/taskies/blob/main/docs/integrations.md) and check [the client link engine](https://github.com/host39/taskies/issues/149) and [the Taskies integration](https://github.com/host39/taskies/issues/129). The client can develop against F7.e.2 without waiting for #4 to close. Check flexible weekly targets and multiple daily slots against the contract.
-3. With Taskies encryption off, allow its exact web origin and open `/habits/{id}` from a linked task. Complete an occurrence in each app on separate dates, replay each change and check one event per occurrence and the correct next task date. Habits owns history and never calls Taskies or stores its tokens.
-4. Keep #4 open until the two-app check passes on `main`. Track the Milestones summary in #5 separately.
+2. Habits #97 replaces readable record routes with sealed sync. Follow [Milestones summary #98](https://github.com/host39/habits/issues/98) and [Taskies connection #99](https://github.com/host39/habits/issues/99) for the companion changes.
+3. Before enabling either integration, test the paired builds with a disposable account in both key-access modes. For Taskies, verify replay, undo, and the next occurrence.
 
 For frontend changes, run `make check` and `make build`. In a fresh profile, repeat the [exercise example](product/metrics.md#exercise-example), archive and restore it, then confirm a stale tab cannot overwrite changes. Verify the [Android](../apps/apk/README.md) restart check when changing mobile behavior.
