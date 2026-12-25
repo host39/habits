@@ -1,5 +1,6 @@
 import {
   authRoutes,
+  bindToServer,
   errorResponseSchema,
   newPasswordSchema,
   opaqueLoginStartBodySchema,
@@ -161,12 +162,23 @@ async function register(form: FormData): Promise<Session> {
   return { ...data, exportKeys: [exportKey] };
 }
 
+/**
+ * What this server knows the browser by. Attempts that send it have a lockout of their own, so a
+ * stranger who guesses cannot lock the person out here. It opens nothing and stays after sign-out.
+ * The browser keeps it for this server only.
+ */
+const deviceKey = (username: string) => `habits.device.${username.toLowerCase()}`;
+
 async function login(username: string, password: string): Promise<Session> {
   const opaque = await import("@serenity-kit/opaque");
   await opaque.ready;
   const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password });
   const { data } = opaqueLoginStartBodySchema.parse(
-    await post(authRoutes.opaqueLoginStart, { username, credentialRequest: startLoginRequest })
+    await post(authRoutes.opaqueLoginStart, {
+      username,
+      credentialRequest: startLoginRequest,
+      device: localStorage.getItem(deviceKey(username)) ?? undefined,
+    })
   );
   const login = opaque.client.finishLogin({
     clientLoginState,
@@ -179,8 +191,11 @@ async function login(username: string, password: string): Promise<Session> {
     await post(authRoutes.opaqueLoginFinish, {
       login: data.login,
       credentialFinalization: login.finishLoginRequest,
+      // Every request goes to the page's own origin. No other server can pass this sign-in on.
+      serverProof: await bindToServer(location.origin, login.sessionKey),
     })
   );
+  if (session.device) localStorage.setItem(deviceKey(username), session.device);
   if (session.rekey) {
     try {
       const { rekey, token } = session;

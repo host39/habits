@@ -80,6 +80,7 @@ async fn clients_with_links(enabled: bool) -> (Client, Client) {
     .expect("temporary tables using the migrated schema");
 
     let settings = AuthConfig::builder()
+        .public_url("https://habits.example")
         .registration(Signups::Open)
         .setup_token(SETUP)
         .opaque_setup(Fakes::SETUP)

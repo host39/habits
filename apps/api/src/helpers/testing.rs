@@ -45,6 +45,7 @@ pub const SETUP_TOKEN: &str = "test-only-setup-token";
 
 pub async fn auth() -> RsAuth {
     let config = AuthConfig::builder()
+        .public_url("https://habits.example")
         .setup_token(SETUP_TOKEN)
         .opaque_setup(Fakes::SETUP)
         .vault(true)

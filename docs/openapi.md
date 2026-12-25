@@ -10,7 +10,7 @@ With the API running locally (`ENVIRONMENT=local`), the OpenAPI JSON is at <http
 
 ## Authentication and Records
 
-RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. After signing in, send `Authorization: Bearer <session-token>` with every protected request. All record operations use the authenticated account's own data.
+RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. A client makes its sign-in for the address it sends it to, which has to be [`AUTH_PUBLIC_URL`](env.md) ([RSAuth guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#the-servers-address)). After signing in, send `Authorization: Bearer <session-token>` with every protected request. All record operations use the authenticated account's own data.
 
 | Method | Path | Operation |
 | --- | --- | --- |

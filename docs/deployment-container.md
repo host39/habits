@@ -19,6 +19,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | --- | --- |
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password. Generate with `openssl rand -hex 32` |
 | `DB_PASSWORD` | Separate password for the `habits` database user. Generate with `openssl rand -hex 32` |
+| `AUTH_PUBLIC_URL` | The address people open: your HTTPS URL without a path, or `http://localhost:3000` on the host. Sign-in works at this address only |
 | `AUTH_ENCRYPTION_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
 | `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
 | `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
@@ -26,7 +27,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
 | `AUTH_LOCKOUT_THRESHOLD` | Optional. Consecutive unproven password attempts before lockout. Defaults to `5` |
 | `AUTH_LOCKOUT_MINUTES` | Optional. First lockout duration in minutes, doubling thereafter. Defaults to `15` |
-| `AUTH_LOCKOUT_MAX_MINUTES` | Optional. Maximum lockout duration in minutes. Defaults to `1440` |
+| `AUTH_LOCKOUT_MAX_MINUTES` | Optional. Maximum lockout duration in minutes. Defaults to `60` |
 | `AUTH_IP_FAILURE_LIMIT` | Optional. Failed sign-ins per client IP per 15 minutes. Defaults to `30` |
 | `TASKIES_LINKS_ENABLED` | Optional. Enable only when pairing Taskies. Defaults to `false` |
 | `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
@@ -44,7 +45,7 @@ At the public proxy, set a finite timeout for reading responses from Habits and 
 
 ## First Administrator
 
-1. Open <http://localhost:3000> on the host, or open your HTTPS URL. The browser needs a secure context for RSAuth OPAQUE. Localhost meets this requirement.
+1. Open the address in `AUTH_PUBLIC_URL`. The browser needs a secure context for RSAuth OPAQUE. Localhost meets this requirement.
 2. On **Set Up Habits**, enter your username, display name, **Setup Token** and a password of at least 12 characters. Select **Create Administrator**.
 3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. The browser keeps its session token in memory, so refreshing or closing the page requires signing in again. Returning to an open tab loads changes from other devices. A lost connection keeps the session, and **Try Again** reloads the saved habits.
 

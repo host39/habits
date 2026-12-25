@@ -21,9 +21,9 @@ habits-logger = { path = "packages/logger" }
 habits-middleware = { path = "packages/middleware" }
 
 # External crates
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "4337abe70541b4c26a3098ea0a17ffa06ff7fffd", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "464cad149e5474587b33d5fb9c17f8f2bb41eddb", default-features = false }
 # The browser side of the key vault (`packages/vault`), the crate behind the npm package `@rsauth/vault`.
-rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "4337abe70541b4c26a3098ea0a17ffa06ff7fffd" }
+rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "464cad149e5474587b33d5fb9c17f8f2bb41eddb" }
 async-trait = "0.1.89"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 url = "2.5.9"
