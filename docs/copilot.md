@@ -25,3 +25,6 @@ bash scripts/build-copilot.sh dist/copilot
 The output folder contains `habits.wasm` and `copilot-plugins.json`. Serve that folder as a
 Copilot plugin source. Open the source in **Settings → Plugins → Plugin Sources**, review the
 listed tools, and install Habits on the device.
+
+When using Copilot in a browser, add the exact Copilot origin to Habits'
+`CORS_ALLOWED_ORIGINS`. The desktop host does not need a browser CORS entry.
