@@ -222,7 +222,8 @@ jobs:
         run: cargo test --workspace --all-features --locked
 
       - name: Run database tests
-        run: bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored
+        # The large-account deadline applies to the optimized production build.
+        run: bash scripts/with-env.sh apps/api/.env.local cargo test --release --workspace --locked -- --ignored
 
       - name: Check contract bindings are current
         run: |

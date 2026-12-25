@@ -115,9 +115,11 @@ impl JobSnapshot<'_> {
     pub async fn next(&mut self, after: i64) -> DomainResult<Vec<(i64, String, String, Value)>> {
         sqlx::query_as(
             "SELECT seq,kind,id,data FROM (
-                SELECT seq,'habits' AS kind,id,data FROM habits WHERE owner_id=$1 AND seq>$2 AND data IS NOT NULL
+                (SELECT seq,'habits' AS kind,id,data FROM habits
+                 WHERE owner_id=$1 AND seq>$2 AND data IS NOT NULL ORDER BY seq LIMIT 128)
                 UNION ALL
-                SELECT seq,'completions' AS kind,id,data FROM completions WHERE owner_id=$1 AND seq>$2 AND data IS NOT NULL
+                (SELECT seq,'completions' AS kind,id,data FROM completions
+                 WHERE owner_id=$1 AND seq>$2 AND data IS NOT NULL ORDER BY seq LIMIT 128)
             ) records ORDER BY seq LIMIT 128",
         )
         .bind(self.owner)
