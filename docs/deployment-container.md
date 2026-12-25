@@ -79,13 +79,30 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T pos
   pg_dump -U postgres -d habits -Fc > habits.dump
 ```
 
-Restore into a fresh volume, such as on a recovery host, using the matching image, Compose file and secrets. Start PostgreSQL alone so it creates the database and role before the restore. Start Habits after the restore command succeeds.
+A database restore can bring back signed-out sessions, spent tokens, old passwords, and accounts or privileges that were removed. Keep the reverse proxy route closed to users until the access checks below pass. Restore into a fresh volume, such as on a recovery host, using the matching image and Compose file. Recover the backup's `AUTH_ENCRYPTION_KEY` and `AUTH_OPAQUE_SETUP` from the secret store. If the restored records still require `AUTH_OPAQUE_SETUP_PREVIOUS`, recover it too and set it in the private environment file. Start PostgreSQL alone so it creates the database and role before the restore.
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait postgres
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
   pg_restore -U postgres -d habits --exit-on-error --single-transaction < habits.dump
-docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait
 ```
 
-Check readiness, sign in with an existing account and check the restored completion history. See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.
+With Habits still stopped, run the following against the restored database. It revokes all sessions and any personal access tokens, and clears unfinished password exchanges and enrollment tokens. Issue fresh enrollments for any restored accounts that still need them.
+
+```bash
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
+  psql -X -U postgres -d habits -v ON_ERROR_STOP=1 --single-transaction -f - <<'SQL'
+DELETE FROM auth.sessions;
+DELETE FROM auth.access_tokens;
+DELETE FROM auth.opaque_states;
+DELETE FROM auth.opaque_enrollments;
+SQL
+```
+
+After the transaction succeeds, start Habits with the install command and restrict access to trusted operators and verified account owners for recovery.
+
+1. Compare restored accounts by ID and username against a known-good account list from before the outage. Reapply role changes, restore the correct disabled and approval status, and disable accounts that were removed or whose access cannot be verified. Keep at least one verified administrator. Deleting an account also deletes its Habits data.
+2. Compare restored credentials against known-good password change and reset records. Use the RSAuth administrator enrollment flow (`POST /api/admin/users/{id}/enroll`) to reset passwords that changed after the backup or whose status cannot be verified. Give fresh enrollment tokens privately to verified owners. Confirm an encrypted account has another working way to unlock before resetting its password. See [End-to-End Encryption](#end-to-end-encryption).
+3. Check `/health/ready`, confirm a test session token present in the dump receives `401` from `GET /api/auth/me` if you have one, and sign in with a reconciled account to verify restored completion history. Reopen the reverse proxy route only after verifying account access.
+
+See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.
