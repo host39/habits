@@ -101,7 +101,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | --- | --- | --- |
 | `apps/api` | `habits-api` | axum HTTP adapter; composition root, OpenAPI routes, `server` entrypoint |
 | `apps/web` | `@habits/web` | Responsive React frontend shared by the browser and Tauri apps |
-| `apps/dap` | `habits-dap` + `@habits/dap` | Tauri 2 shell for Linux, Windows, macOS ([README](./apps/dap/README.md)) |
+| `apps/dca` | `habits-dca` + `@habits/dca` | Tauri 2 shell for Linux, Windows, macOS ([README](./apps/dca/README.md)) |
 | `apps/apk` | `habits-apk` + `@habits/apk` | Tauri 2 shell for Android ([README](./apps/apk/README.md)) |
 | `packages/native` | `habits-native` | Shared Rust for the Tauri shells; root of their own Cargo workspace ([README](./packages/native/README.md)) |
 | `packages/domain` | `habits-domain` | Habit rules shared by the server and every device: validation, schedules, streaks, statistics |
