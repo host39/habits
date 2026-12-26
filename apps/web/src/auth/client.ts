@@ -1,6 +1,7 @@
 import {
   authRoutes,
   bindToServer,
+  enrollPassword,
   errorResponseSchema,
   newPasswordSchema,
   opaqueLoginStartBodySchema,
@@ -68,22 +69,27 @@ async function check(response: Response) {
   throw new AccountError(message, code, retryAfterSecs(error.data));
 }
 
-export async function needsSetup(signal: AbortSignal) {
+export async function readAccountSetup(signal: AbortSignal) {
   const response = await send(`/api${authRoutes.setup}`, { signal });
   await check(response);
-  const { data } = setupStatusBodySchema.parse(await response.json());
+  return setupStatusBodySchema.parse(await response.json()).data;
+}
+
+export async function needsSetup(signal: AbortSignal) {
+  const data = await readAccountSetup(signal);
   if (!data.methods.includes("password"))
     throw new AccountError("Password sign-in is unavailable.");
   return data.needsSetup;
 }
 
-async function post(path: string, body: unknown, token?: string) {
+async function post(path: string, body: unknown, token?: string, signal?: AbortSignal) {
   const response = await send(
     `/api${path}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     },
     token
   );
@@ -91,6 +97,17 @@ async function post(path: string, body: unknown, token?: string) {
   if (response.status === 204) return;
   const result: unknown = await response.json();
   return result;
+}
+
+export async function enroll(enrollment: string, password: string, signal: AbortSignal) {
+  const opaque = await import("@serenity-kit/opaque");
+  await opaque.ready;
+  return enrollPassword(
+    (path, body) => post(path, body, undefined, signal),
+    opaque.client,
+    enrollment,
+    password
+  );
 }
 
 export async function signOut(token: string) {

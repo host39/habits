@@ -52,6 +52,12 @@ With the default registration policy, first setup ends when an administrator exi
 
 To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_SETUP_PREVIOUS` and put the newly generated value in `AUTH_OPAQUE_SETUP` in the same private environment file. Recreate `app` with `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`. Follow the [RSAuth rotation guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#rotate-the-setup) to check when you can remove the previous setup, then recreate `app` again.
 
+## Administrator Password Enrollment
+
+After verifying the account owner’s identity, use RSAuth’s `POST /api/admin/users/{id}/enroll` to issue an enrollment. Send the owner a private link at `https://your-habits-host/auth/enroll#<enrollment>`. The owner sets a new password in Habits and then signs in. The enrollment can be used once and expires at the time returned by RSAuth. Issuing it ends the account’s existing sessions.
+
+Before issuing the enrollment for a device-only account, confirm that the owner can unlock habits with a separate method, such as their recovery key. After setting a new password, they can unlock with that method and update the password slot. Hosted password sign-in and the standalone app remain available as before.
+
 ## End-to-End Encryption
 
 Every hosted account encrypts its records. By default the server can open the account with
