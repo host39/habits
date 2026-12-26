@@ -10,6 +10,102 @@ assert(token, "A fresh test instance and its setup token are required.");
 const address = "http://localhost:3000";
 const password = randomBytes(32).toString("base64url");
 const executablePath = process.env.CHROME_EXECUTABLE;
+
+function bearer(page) {
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem("habits.session")).token);
+}
+
+async function enrollAccount(browser, enrollment, newPassword) {
+  assert(typeof enrollment === "string" && /^[A-Za-z0-9_-]+$/.test(enrollment));
+  const page = await browser.newPage();
+  assert.equal((await page.context().cookies()).length, 0);
+  try {
+    await page.goto(`${address}/auth/enroll#${enrollment}`);
+  } catch {
+    throw new Error("Could not open the administrator enrollment page.");
+  }
+  await page.getByRole("heading", { name: "Choose a New Password" }).waitFor();
+  assert.equal(new URL(page.url()).hash.length, 0, "The enrollment fragment must be removed.");
+  await page.getByLabel("New Password", { exact: true }).fill(newPassword);
+  await page.getByLabel("Confirm New Password", { exact: true }).fill(newPassword);
+  await page.getByRole("button", { name: "Set Password", exact: true }).click();
+  await page.getByRole("heading", { name: "Password Updated" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), []);
+  return page;
+}
+
+async function administratorEnrollment(browser) {
+  const username = "enrollment_user";
+  const original = randomBytes(32).toString("base64url");
+  const replacement = randomBytes(32).toString("base64url");
+  const admin = await browser.newPage();
+  const signIn = async (page, name, secret, destination) => {
+    await page.goto(destination);
+    await page.locator('input[name="username"]').fill(name);
+    await page.locator('input[name="password"]').fill(secret);
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await page.locator(".save-guard:enabled").waitFor();
+  };
+  await signIn(admin, "test_admin", password, address);
+  const administrator = await bearer(admin);
+  const provider = (path, access, init = {}) =>
+    fetch(`${address}/api${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+      redirect: "error",
+    });
+  const invitation = await provider("/admin/users/invite", administrator, {
+    method: "POST",
+    body: JSON.stringify({ username, displayName: "Enrollment User", role: "user" }),
+  });
+  assert.equal(invitation.status, 201, "The administrator can invite a disposable user.");
+  const { data: invited } = await invitation.json();
+  const owner = await enrollAccount(browser, invited.enrollment, original);
+  await signIn(owner, username, original, address);
+  const oldSession = await bearer(owner);
+  const habit = "Walk after lunch";
+  await owner.getByRole("button", { name: "New Habit", exact: true }).click();
+  await owner.getByLabel("Name", { exact: true }).fill(habit);
+  await owner.getByRole("button", { name: "Create Habit", exact: true }).click();
+  await owner.getByRole("dialog").waitFor({ state: "detached" });
+  await owner.getByRole("button", { name: `Mark Done ${habit}`, exact: true }).click();
+  await owner.locator(".save-guard:enabled").waitFor();
+  await owner.getByRole("button", { name: `Done, Undo ${habit}`, exact: true }).waitFor();
+  await owner
+    .getByRole("region", { name: "Due Today", exact: true })
+    .getByText(habit, { exact: true })
+    .click();
+  await owner.getByRole("heading", { level: 1, name: habit, exact: true }).waitFor();
+  const habitUrl = new URL(owner.url());
+  assert.match(habitUrl.pathname, /^\/habits\/[a-zA-Z0-9._~-]+$/);
+  assert.equal((await provider("/auth/me", oldSession)).status, 200);
+
+  const reset = await provider(
+    `/admin/users/${encodeURIComponent(invited.user.id)}/enroll`,
+    administrator,
+    { method: "POST" }
+  );
+  assert.equal(reset.status, 200, "The administrator can issue a replacement enrollment.");
+  const { data: issued } = await reset.json();
+  assert.equal(issued.user.id, invited.user.id);
+  assert.equal(issued.contentNeedsKey, false);
+  assert.equal(
+    (await provider("/auth/me", oldSession)).status,
+    401,
+    "Issuing enrollment revokes the earlier session."
+  );
+
+  const recovered = await enrollAccount(browser, issued.enrollment, replacement);
+  await signIn(recovered, username, replacement, habitUrl.href);
+  assert.equal(recovered.url(), habitUrl.href);
+  await recovered.getByRole("heading", { level: 1, name: habit, exact: true }).waitFor();
+  await recovered
+    .getByRole("group", { name: /^\d{4}, Walk after lunch$/ })
+    .getByRole("button", { name: /, Done$/ })
+    .waitFor();
+  await Promise.all([admin.close(), owner.close(), recovered.close()]);
+}
+
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
 try {
   const context = await browser.newContext();
@@ -281,8 +377,9 @@ try {
   assert.equal(await page.getByText("Private cross-tab habit", { exact: true }).count(), 0);
   assert.deepEqual(await page.evaluate(() => Object.entries(sessionStorage)), []);
   assert.deepEqual(errors, []);
+  await administratorEnrollment(browser);
   console.log(
-    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, tools, account reset, and cross-tab sign-out passed."
+    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, tools, account reset, cross-tab sign-out, and administrator enrollment passed."
   );
 } finally {
   await browser.close();
