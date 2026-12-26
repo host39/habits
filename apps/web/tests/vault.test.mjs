@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { syncRequestSchema } from "@habits/contracts";
+import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { module } from "./support.mjs";
 
@@ -44,16 +45,18 @@ function serverKey() {
   }
 }
 
-function fixture(t, access = "only_my_devices") {
+function fixture(t, access = "only_my_devices", sharedOrigin) {
   const id = randomUUID();
-  const origin = `https://${id}.example.test`;
+  const origin = sharedOrigin ?? `https://${id}.example.test`;
   globalThis.location = { origin };
-  const storage = new Map();
-  globalThis.localStorage = {
-    getItem: (key) => storage.get(key) ?? null,
-    setItem: (key, value) => storage.set(key, value),
-    removeItem: (key) => storage.delete(key),
-  };
+  if (!sharedOrigin) {
+    const storage = new Map();
+    globalThis.localStorage = {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    };
+  }
   const key = cryptoVault.generateKeys();
   const identity = cryptoVault.generateIdentity(id);
   const recovery = cryptoVault.newRecoveryKey();
@@ -192,8 +195,8 @@ function fixture(t, access = "only_my_devices") {
   }
   const account = {
     id,
-    username: "test",
-    typedUsername: "test",
+    username: sharedOrigin ? id : "test",
+    typedUsername: sharedOrigin ? id : "test",
     exportKeys: [],
     async request(path, init) {
       requests.push(path);
@@ -208,7 +211,7 @@ function fixture(t, access = "only_my_devices") {
   }
   async function close() {
     for (const lock of devices) lock.close();
-    await forgetKept(origin);
+    await forgetKept(origin, id);
   }
   t.after(close);
   return {
@@ -266,7 +269,7 @@ test("password and recovery open the same ciphertext and a reload keeps the key"
   assert.doesNotMatch(JSON.stringify([...backend.rows.values()]), /Secret walk|2024-02|FREQ/);
   lock.close();
   assert.equal((await backend.client().store.load()).habits[0].completions.length, 1);
-  await forgetKept(globalThis.location.origin);
+  await forgetKept(globalThis.location.origin, backend.id);
   const second = backend.client();
   await assert.rejects(second.store.load(), Locked);
   const result = await second.store.secure(() =>
@@ -282,11 +285,60 @@ test("ending a kept sign-in drops an active tab's keys and prevents reopening", 
   const ended = Promise.withResolvers();
   const peer = backend.client([], ended.resolve);
   assert.equal((await peer.store.load()).habits[0].name, habit.name);
-  await forgetKept(globalThis.location.origin);
+  await forgetKept(globalThis.location.origin, backend.id);
   await ended.promise;
   assert.equal(peer.lock.kid, null);
   assert.throws(() => peer.lock.open("habits", habit.id, backend.rows.get("habitswalk").data));
   await assert.rejects(peer.store.load(), /Sign in again/);
+});
+
+test("forgetting one hosted account leaves the other account unlocked", async (t) => {
+  const first = await filled(t);
+  const { origin } = globalThis.location;
+  const second = fixture(t, "only_my_devices", origin);
+  const { store } = second.client([second.password]);
+  const start = await store.load();
+  await store.save(start.habits, [habit]);
+  assert.deepEqual((await first.backend.client().store.load()).habits, [habit]);
+
+  await forgetKept(origin, first.backend.id);
+
+  await assert.rejects(first.backend.client().store.load(), Locked);
+  assert.deepEqual((await second.client().store.load()).habits, [habit]);
+});
+
+function idbResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+test("a hosted account reopens with its kept key from the version 1 database", async (t) => {
+  const { backend, lock } = await filled(t);
+  lock.close();
+  const { origin } = globalThis.location;
+  const current = await idbResult(indexedDB.open("rsauth", 2));
+  const kept = await idbResult(
+    current.transaction("kept").objectStore("kept").get([origin, backend.id])
+  );
+  current.close();
+  assert.ok(kept?.sealed);
+
+  // The provider's version 1 schema stored the same envelope under the server origin alone.
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = new IDBFactory();
+  try {
+    const open = indexedDB.open("rsauth", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kept").put(kept, origin);
+    const legacy = await idbResult(open);
+    legacy.close();
+    const reopened = backend.client();
+    assert.deepEqual((await reopened.store.load()).habits, [habit]);
+    reopened.lock.close();
+  } finally {
+    globalThis.indexedDB = previous;
+  }
 });
 
 test("plaintext, moved envelopes and envelopes under unknown keys are never displayed", async (t) => {
@@ -357,7 +409,7 @@ test("an interrupted sync resumes resealing records after rotating", async (t) =
   );
   assert.equal(lock.reencrypting, true);
   lock.close();
-  await forgetKept(globalThis.location.origin);
+  await forgetKept(globalThis.location.origin, backend.id);
   const next = backend.client();
   await assert.rejects(next.store.load(), Locked);
   const loaded = await next.store.secure(() => next.lock.unlock({ recovery }));
@@ -375,7 +427,7 @@ test("a completed rotation refuses old-key changes after reopening the browser",
   assert.deepEqual((await store.load()).habits, [habit]);
   assert.equal(backend.rows.get("habitswalk").data.kid, lock.kid);
   lock.close();
-  await forgetKept(globalThis.location.origin);
+  await forgetKept(globalThis.location.origin, backend.id);
 
   for (const data of [
     { ...original, name: "Changed after rotation" },
@@ -539,7 +591,7 @@ test("replaced and removed unlock methods stop working in a fresh session", asyn
   await store.secure(() => lock.addPassphrase(passphrase));
   const password = lock.slots.find(({ kind }) => kind === "password");
   await store.secure(() => lock.remove(password.id));
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   const next = backend.client([backend.password]);
   await assert.rejects(next.store.load(), { status: "locked" });
   await assert.rejects(next.lock.unlock({ recovery: backend.recovery }), /not right/);
@@ -547,7 +599,7 @@ test("replaced and removed unlock methods stop working in a fresh session", asyn
   assert.deepEqual((await next.store.secure(() => next.lock.unlock({ passphrase }))).habits, [
     habit,
   ]);
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   const fresh = backend.client([backend.password]);
   await assert.rejects(fresh.store.load(), { status: "locked" });
   const result = await fresh.store.secure(() => fresh.lock.unlock({ recovery }));
@@ -561,23 +613,23 @@ test("replaced and removed unlock methods stop working in a fresh session", asyn
 test("a previous export key renews the password slot for the next sign-in", async (t) => {
   const { backend } = await filled(t);
   const next = randomBytes(64);
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   const changed = backend.client([next, backend.password]);
   assert.deepEqual((await changed.store.load()).habits, [habit]);
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   await assert.rejects(backend.client([backend.password]).store.load(), { status: "locked" });
   assert.deepEqual((await backend.client([next]).store.load()).habits, [habit]);
 });
 
 test("recovery renews a stale password slot after a reset", async (t) => {
   const { backend } = await filled(t);
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   backend.markPasswordStale();
   const reset = randomBytes(64);
   const next = backend.client([reset]);
   await assert.rejects(next.store.load(), { status: "locked" });
   await next.store.secure(() => next.lock.unlock({ recovery: backend.recovery }));
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, backend.id);
   assert.deepEqual((await backend.client([reset]).store.load()).habits, [habit]);
 });
 
@@ -638,7 +690,7 @@ test("replacing a key survives a lost connection at every request and response",
         await assert.rejects(rotate(session), /Connection lost/);
         backend.intercept(null);
         lock.close();
-        await forgetKept(location.origin);
+        await forgetKept(location.origin, backend.id);
         const next = backend.client([backend.password]);
         const loaded = await next.store.load();
         const committed = index > rotation || (index === rotation && phase === "response");
