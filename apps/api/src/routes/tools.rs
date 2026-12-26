@@ -11,13 +11,13 @@ use habits_core::DomainError;
 use habits_device::{Call, Profile, TOOLS};
 use habits_middleware::{HttpError, JsonBody, RsAuth};
 use rsauth::vault::{DataKey, Envelope, Keys, Kid, RetiredKey};
-use rsauth::{AccountKey, AuthError, AuthUser, Scope};
+use rsauth::{AccountKey, AuthError, AuthUser, Scope, UserId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
 
-const DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const DEADLINE: Duration = Duration::from_secs(5);
 const MAX_ENCODED_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 50_000;
 
@@ -100,31 +100,13 @@ async fn call_tool(state: AppState, user: AuthUser, id: Value, params: Value) ->
     let Ok(_permit) = state.tool_slot.try_lock() else {
         return error(id, -32000, "Habits is busy. Try again.");
     };
-    let vault = state.auth.vault();
-    let principal = user.principal();
-    let result = tokio::time::timeout(DEADLINE, async {
-        let before = vault.status(principal.user_id).await?;
-        let result = vault
-            .open_for(principal.user_id, "Habits tool", |account| async {
-                let retired = state
-                    .postgres_records
-                    .job_history(principal.user_id)
-                    .await?;
-                let keys = job_keys(account, retired)?;
-                let profile = read_profile(&state, principal.user_id, &keys).await?;
-                call.run(&profile)
-                    .map_err(|message| HttpError::from(DomainError::validation(message)))
-            })
-            .await?;
-        if before != vault.status(principal.user_id).await? {
-            return Err(DomainError::conflict(
-                "Account access changed during the job.",
-                "KEY_CHANGED",
-            )
-            .into());
-        }
-        Ok::<_, HttpError>(result)
-    })
+    let result = tokio::time::timeout(
+        DEADLINE,
+        open_profile(&state, user.user_id, "Habits tool", |profile| {
+            call.run(profile)
+                .map_err(|message| HttpError::from(DomainError::validation(message)))
+        }),
+    )
     .await;
     match result {
         Ok(Ok(value)) => rpc(
@@ -144,6 +126,30 @@ async fn call_tool(state: AppState, user: AuthUser, id: Value, params: Value) ->
         Ok(Err(_)) => error(id, -32000, "Habits could not finish this tool call."),
         Err(_) => error(id, -32000, "The tool exceeded its time limit."),
     }
+}
+
+pub(super) async fn open_profile<T>(
+    state: &AppState,
+    user: UserId,
+    reason: &'static str,
+    read: impl FnOnce(&Profile) -> Result<T, HttpError>,
+) -> Result<T, HttpError> {
+    let vault = state.auth.vault();
+    let before = vault.status(user).await?;
+    let result = vault
+        .open_for(user, reason, |account| async {
+            let retired = state.postgres_records.job_history(user).await?;
+            let keys = job_keys(account, retired)?;
+            let profile = read_profile(state, user, &keys).await?;
+            read(&profile)
+        })
+        .await?;
+    if before != vault.status(user).await? {
+        return Err(
+            DomainError::conflict("Account access changed during the job.", "KEY_CHANGED").into(),
+        );
+    }
+    Ok(result)
 }
 
 fn job_keys(

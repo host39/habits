@@ -17,6 +17,11 @@ the deployment key. Keep `AUTH_ENCRYPTION_KEY` separately from the database back
 It protects future writes. It cannot revoke plaintext or keys the server already saw. Authorized
 server tools skip these accounts. An open device can still run the same habit rules locally.
 
+Milestones uses a Habits sign-in session to list habit names and read a linked habit's summary.
+The response contains the live completion count, last completion, and next occurrence for the
+requested date. Both requests require an account that permits server access. The server calculates
+the summary from sealed records using the same engine as the device.
+
 The server runs one account job at a time with a five-second deadline. It opens records in batches
 of 128 and limits the encoded input to 32 MiB. On a disposable local PostgreSQL database, a release
 build summarized one habit with 49,999 sealed completions in 668 ms. Server resident memory rose by

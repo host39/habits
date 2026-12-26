@@ -401,17 +401,90 @@ async fn sync_requires_vault_and_refuses_plaintext_another_key_and_extra_fields(
     assert_eq!(owner.sync(json!({})).await["pull"][0]["id"], "walk");
     other.create_vault(false).await;
     assert_eq!(other.sync(json!({})).await["pull"], json!([]));
-    for path in [
-        "/api/v1/habits",
-        "/api/v1/habits/walk/summary",
-        "/api/v1/habits/walk/completions",
-        "/api/v1/links/taskies",
-    ] {
+    for path in ["/api/v1/habits/walk/completions", "/api/v1/links/taskies"] {
         owner.get(path, 404).await;
     }
     owner.post("/api/v1/sync/decrypt", &json!({}), 404).await;
     owner.token = None;
     owner.post(SYNC, &json!({}), 401).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn milestones_reads_only_live_completions_from_its_signed_in_habits_account() {
+    let (mut owner, other) = clients().await;
+    let owner_keys = owner.create_vault(true).await;
+    let other_keys = other.create_vault(false).await;
+    let walk = seal(&owner_keys, "habits", "walk", &habit("Walking"));
+    let mut archived = habit("Stretching");
+    archived["id"] = json!("stretch");
+    archived["archived"] = json!(true);
+    let stretch = seal(&owner_keys, "habits", "stretch", &archived);
+    let first = seal(&owner_keys, "completions", "first", &event("first"));
+    let second = seal(&owner_keys, "completions", "second", &event("second"));
+    let saved = owner
+        .sync(json!({"push":[walk,stretch,first,second]}))
+        .await;
+    assert_eq!(saved["accepted"].as_array().expect("changes").len(), 4);
+
+    let picker = "/api/v1/habits?limit=100&offset=0";
+    let summary = "/api/v1/habits/walk/summary?on=2024-02-29";
+    let (choices, progress) = tokio::join!(owner.get(picker, 200), owner.get(summary, 200));
+    assert_eq!(
+        choices,
+        json!({
+            "items":[
+                {"id":"stretch","name":"Stretching","archived":true},
+                {"id":"walk","name":"Walking","archived":false}
+            ],"total":2
+        })
+    );
+    assert_eq!(
+        owner.get("/api/v1/habits?limit=1&offset=1", 200).await,
+        json!({"items":[{"id":"walk","name":"Walking","archived":false}],"total":2})
+    );
+    assert_eq!(
+        progress["data"],
+        json!({
+            "totalCompletions":2,"lastCompletion":"2024-02-29","nextOccurrence":"2024-03-01"
+        })
+    );
+    let base = saved["accepted"]
+        .as_array()
+        .expect("changes")
+        .iter()
+        .find(|change| change["id"] == "second")
+        .expect("second completion")["seq"]
+        .clone();
+    owner.sync(json!({"push":[{"kind":"completions","id":"second","data":null,"updatedAt":20,"base":base}]})).await;
+    assert_eq!(owner.get(summary, 200).await["data"]["totalCompletions"], 1);
+    assert_eq!(
+        owner.get("/api/v1/habits/walk/summary", 200).await["data"],
+        json!({
+            "totalCompletions":1,"lastCompletion":"2024-02-29"
+        })
+    );
+    owner
+        .get("/api/v1/habits/missing/summary?on=2024-02-29", 404)
+        .await;
+    assert_eq!(
+        owner
+            .get("/api/v1/habits/stretch/summary?on=2024-02-29", 200)
+            .await["data"],
+        json!({"totalCompletions":0,"lastCompletion":null,"nextOccurrence":null})
+    );
+
+    let private = seal(&other_keys, "habits", "walk", &habit("Private walking"));
+    assert_eq!(
+        other.sync(json!({"push":[private]})).await["accepted"][0]["id"],
+        "walk"
+    );
+    assert_eq!(other.get(picker, 403).await["code"], "VAULT_CLOSED");
+    assert_eq!(other.get(summary, 403).await["code"], "VAULT_CLOSED");
+    assert_eq!(owner.get(picker, 200).await["items"][1]["name"], "Walking");
+    owner.token = None;
+    owner.get(picker, 401).await;
+    owner.get(summary, 401).await;
 }
 
 #[tokio::test]

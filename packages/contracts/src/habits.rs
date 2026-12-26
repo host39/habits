@@ -92,6 +92,17 @@ pub struct Completion {
     pub recorded_at: String,
 }
 
+/// A habit's entry in the Milestones picker.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HabitChoice {
+    pub id: String,
+    #[schema(min_length = 1, max_length = 120)]
+    pub name: String,
+    pub archived: bool,
+}
+
 /// A habit's live completion count, last completion, and requested next occurrence.
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
