@@ -13,7 +13,9 @@ export default defineConfig({
   },
   plugins: [
     pluginReact(),
-    pluginPwa({ serverPaths: ["/api", "/health", "/.well-known", "/authorize", "/mcp"] }),
+    pluginPwa({
+      serverPaths: ["/api", "/health", "/.well-known", "/authorize", "/auth/enroll", "/mcp"],
+    }),
   ],
   html: {
     title: "Habits",

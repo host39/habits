@@ -11,7 +11,7 @@ const build = {
   entries: ["/static/js/index.1.js"],
   files: ["/static/js/index.1.js"],
   publicFiles: ["/theme.js"],
-  serverPaths: ["/api", "/health"],
+  serverPaths: ["/api", "/health", "/auth/enroll"],
 };
 
 /** Whether the worker answers a request, or leaves it to the browser. */
@@ -51,6 +51,7 @@ test("answers pages and the files of the build", () => {
 test("never touches the server's own paths, so no private answer is saved", () => {
   assert.equal(answers(`${app}/api/lists`), false);
   assert.equal(answers(`${app}/api/files/1`, { destination: "document" }), false);
+  assert.equal(answers(`${app}/auth/enroll`, { destination: "document" }), false);
   assert.equal(answers(`${app}/health`), false);
 });
 

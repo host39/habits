@@ -1,4 +1,5 @@
 import { loadRules } from "@habits/wasm";
+import { captureEnrollment, forgetRestoredEnrollment } from "@web/auth/enrollment-link";
 import { ErrorBoundary } from "@web/components/Error/ErrorBoundary";
 import { ErrorView } from "@web/components/Error/ErrorView";
 import { UpdateNotice } from "@web/components/UpdateNotice/UpdateNotice";
@@ -10,6 +11,11 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 const root = document.getElementById("root");
+if (import.meta.env.HABITS_SERVER) {
+  captureEnrollment(window);
+  window.addEventListener("hashchange", () => captureEnrollment(window));
+  window.addEventListener("pageshow", forgetRestoredEnrollment);
+}
 if (root) {
   const app = ReactDOM.createRoot(root);
   loadRules().then(
