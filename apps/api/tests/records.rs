@@ -254,13 +254,14 @@ async fn sync_requires_vault_and_refuses_plaintext_another_key_and_extra_fields(
     assert_eq!(result["rejected"].as_array().expect("rejections").len(), 2);
     assert_eq!(result["accepted"][0]["id"], "walk");
     owner.markers = vec!["1"];
-    owner.post(SYNC, &json!({}), 403).await;
+    assert_eq!(owner.sync(json!({})).await["pull"][0]["id"], "walk");
     other.create_vault(false).await;
     assert_eq!(other.sync(json!({})).await["pull"], json!([]));
     for path in [
         "/api/v1/habits",
         "/api/v1/habits/walk/summary",
         "/api/v1/habits/walk/completions",
+        "/api/v1/links/taskies",
     ] {
         owner.get(path, 404).await;
     }

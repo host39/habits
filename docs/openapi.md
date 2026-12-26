@@ -14,7 +14,6 @@ RSAuth handles first setup, OPAQUE sign-in, sessions and account administration 
 
 | Method | Path | Operation |
 | --- | --- | --- |
-| GET | `/api/v1/links/taskies` | Reports the legacy connection as unavailable |
 | POST | `/api/v1/sync` | Push and pull sealed habit and completion records |
 | POST | `/api/v1/mcp` | Stateless MCP tools for signed-in accounts that allow server access |
 

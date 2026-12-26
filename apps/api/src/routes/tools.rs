@@ -108,12 +108,14 @@ async fn call_tool(state: AppState, user: AuthUser, id: Value, params: Value) ->
             json!({"content":[{"type":"text","text":value.to_string()}]}),
         ),
         Ok(Err(HttpError::Auth(auth))) => {
-            let response = HttpError::Auth(auth).into_response();
-            if response.status() == StatusCode::FORBIDDEN {
-                error(id, -32000, "This account cannot be opened by the server.")
+            let message = if matches!(auth.error(), Some(AuthError::VaultClosed)) {
+                "This account cannot be opened by the server."
             } else {
-                error(id, -32000, "The account could not be opened.")
-            }
+                "The account could not be opened."
+            };
+            // Keep RSAuth's error logging when returning a JSON-RPC response.
+            let _ = (*auth).into_response();
+            error(id, -32000, message)
         }
         Ok(Err(_)) => error(id, -32000, "Habits could not finish this tool call."),
         Err(_) => error(id, -32000, "The tool exceeded its time limit."),

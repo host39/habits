@@ -6,7 +6,6 @@ import {
   scheduleSchema,
   syncRequestSchema,
   syncResponseSchema,
-  taskiesCapabilitySchema,
 } from "@habits/contracts";
 
 const habit = {
@@ -154,18 +153,10 @@ test("sync preserves independent rejection details and completion events", () =>
   );
 });
 
-test("link setup requires the Habits capability and explicit consent state", () => {
-  for (const enabled of [false, true]) {
-    const capability = { app: "habits", enabled };
-    assert.deepEqual(taskiesCapabilitySchema.parse(capability), capability);
-  }
-  for (const value of [
-    { app: "habits" },
-    { app: "habits", enabled: "yes" },
-    { app: "taskies", enabled: true },
-  ]) {
-    assert.equal(taskiesCapabilitySchema.safeParse(value).success, false);
-  }
+test("sync requests accept only the documented cursor and pushes", () => {
+  const request = { cursor: 0, push: [] };
+  assert.deepEqual(syncRequestSchema.parse(request), request);
+  assert.equal(syncRequestSchema.safeParse({ ...request, taskiesLink: true }).success, false);
 });
 
 test("an encrypted record holds only its key id and its sealed content", () => {

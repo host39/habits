@@ -19,5 +19,5 @@ pub use crate::habits::{Cadence, Completion, Group, Habit, HabitSummary, Link, L
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
 pub use crate::sync::{
     AcceptedChange, PushChange, RecordData, RecordKind, RecordVersion, RejectedChange,
-    SealedRecord, SyncRecord, SyncRequest, SyncResponse, TaskiesCapability,
+    SealedRecord, SyncRecord, SyncRequest, SyncResponse,
 };

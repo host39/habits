@@ -151,7 +151,7 @@ try {
     assert(response.ok());
     const body = await response.json();
     if (expected) assert.match(body.result.content[0].text, /Exercise/);
-    else assert.match(body.error.message, /could not be opened|cannot be opened/);
+    else assert.equal(body.error.message, "This account cannot be opened by the server.");
   }
   await button("Mark Done Read With A Reconnection").click();
   await button("Done, Undo Read With A Reconnection").waitFor();

@@ -1,12 +1,8 @@
 //! Account-scoped encrypted record sync.
-use axum::{
-    Json,
-    extract::State,
-    http::{HeaderMap, StatusCode},
-};
+use axum::{Json, extract::State, http::StatusCode};
 use habits_contracts::{ErrorResponse, PushChange, SyncRequest, SyncResponse};
-use habits_core::{DomainError, records::Push};
-use habits_middleware::{Actor, HttpError, JsonBody, TASKIES_LINK_HEADER};
+use habits_core::records::Push;
+use habits_middleware::{Actor, HttpError, JsonBody};
 use serde_json::Value;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -34,12 +30,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 async fn sync(
     State(state): State<AppState>,
     actor: Actor,
-    headers: HeaderMap,
     JsonBody(request): JsonBody<SyncRequest>,
 ) -> Result<Json<Value>, HttpError> {
-    if headers.contains_key(TASKIES_LINK_HEADER) {
-        return Err(DomainError::forbidden("This version of Taskies links is unavailable.").into());
-    }
     Ok(Json(
         state
             .records
@@ -86,7 +78,12 @@ mod tests {
             sync["responses"]["401"]["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ErrorResponse",
         );
-        for removed in ["/habits", "/habits/{id}/summary", "/sync/decrypt"] {
+        for removed in [
+            "/habits",
+            "/habits/{id}/summary",
+            "/sync/decrypt",
+            "/links/taskies",
+        ] {
             assert!(paths[format!("/api/v1{removed}")].is_null());
         }
     }

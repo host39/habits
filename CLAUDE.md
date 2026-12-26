@@ -52,7 +52,7 @@ After a Biome upgrade, run `pnpm biome migrate --write` if fields are deprecated
 
 - Server services live in `habits-core`; sqlx adapters in `habits-database`. No domain logic in repositories or handlers.
 - Habit rules (validation, schedules, streaks, statistics) live in `habits-domain` and nowhere else. It does no IO and takes the day as an argument. The web app calls it through `@habits/wasm` and never repeats a rule in TypeScript.
-- An encrypted account sends and stores only sealed records. Every new content field goes inside the envelope, and every new server feature that reads records answers `ENCRYPTION_REQUIRED` for such an account.
+- Every hosted account sends and stores only sealed records. Put new content fields inside the envelope. Authorized server jobs use RSAuth's `open_for` and skip accounts set to Only My Devices.
 - `habits-core` must not depend on `axum`, `sqlx`, `utoipa`, contracts, database, middleware, logger, or apps (`pnpm boundaries`).
 - Services fail with `DomainError` variants carrying human-readable messages; HTTP mapping lives in `habits-middleware` (`HttpError`). Infrastructure failures use `DomainError::internal("<dotted.key>", error)`.
 - Wire services in the composition root (`ApiContext::create` / `create_app`), store them in `AppState`, and never construct repositories in handlers.
