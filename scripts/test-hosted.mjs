@@ -246,10 +246,30 @@ try {
   await button("Open Account").click();
   await button("New Habit").waitFor();
 
-  await leave();
+  // A fresh tab does not end this tab's session. Signing out there clears this tab too.
+  await page.goto(address);
+  await button("New Habit").click();
+  await page.getByLabel("Name", { exact: true }).fill("Private cross-tab habit");
+  await button("Create Habit").click();
+  await dialog.waitFor({ state: "detached" });
+  const peer = await context.newPage();
+  await peer.goto(address);
+  const peerButton = (name) => peer.getByRole("button", { name, exact: true });
+  await peerButton("Sign In").waitFor();
+  await due.getByText("Private cross-tab habit", { exact: true }).waitFor();
+  await peer.locator('input[name="username"]').fill("test_admin");
+  await peer.locator('input[name="password"]').fill(password);
+  await peerButton("Sign In").click();
+  await peer.getByText("Private cross-tab habit", { exact: true }).waitFor();
+  await page.route("**/api/**", (route) => route.abort());
+  await peerButton("Account Menu").click();
+  await peer.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
+  await button("Sign In").waitFor();
+  assert.equal(await page.getByText("Private cross-tab habit", { exact: true }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => Object.entries(sessionStorage)), []);
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, tools, and account reset passed."
+    "Hosted setup, sync, reconnect, encrypted access changes, kept browser key, deceptive vault response, tools, account reset, and cross-tab sign-out passed."
   );
 } finally {
   await browser.close();

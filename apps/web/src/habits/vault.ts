@@ -95,6 +95,7 @@ export function vault(account: NonNullable<Account>) {
   const server = location.origin;
   let crypto: Crypto | undefined;
   let kept: KeptKeys | undefined;
+  let closed = false;
   let status: Status = "locked";
   let header: Header | null = null;
   let keys: Keys | null = null;
@@ -109,11 +110,31 @@ export function vault(account: NonNullable<Account>) {
     status = "locked";
   }
 
+  function close() {
+    closed = true;
+    kept?.close();
+    kept = undefined;
+    lock();
+  }
+
+  function requireActive() {
+    if (closed) throw new VaultError("Sign in again to open your habits.");
+  }
+
   const loaded = async () => {
+    requireActive();
     crypto ??= await loadCrypto();
+    requireActive();
     if (!kept) {
       const { keepUnlocked } = await import("@rsauth/vault/kept");
-      kept = await keepUnlocked(server, account.id, lock);
+      requireActive();
+      const handle = await keepUnlocked(server, account.id, () => {
+        close();
+        account.end();
+      });
+      if (closed) handle.close();
+      requireActive();
+      kept = handle;
     }
     return { crypto, kept };
   };
@@ -131,6 +152,7 @@ export function vault(account: NonNullable<Account>) {
   }
 
   async function request(path: string, method = "GET", body?: unknown, empty = false) {
+    requireActive();
     const response = await account.request(api(path), {
       method,
       ...(body !== undefined && {
@@ -177,6 +199,7 @@ export function vault(account: NonNullable<Account>) {
     const { crypto: from, kept } = await loaded();
     const previous = memory(from);
     const result = await kept.standing(previous, next, retired, opened);
+    requireActive();
     if (result.standing !== "ready") throw tampered();
     remember(from, result.memory);
     known.clear();
@@ -234,7 +257,7 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
-  async function create(from: Crypto, previous: Memory) {
+  async function create(from: Crypto) {
     const epoch = vaultNextBodySchema.parse(await request(authRoutes.vaultNext)).data.epoch;
     const fresh = from.generateKeys();
     const body = from.createVault(
@@ -242,7 +265,7 @@ export function vault(account: NonNullable<Account>) {
       from.generateIdentity(account.id),
       [],
       await serverKey(),
-      Math.max(epoch, (previous?.epoch ?? 0) + 1)
+      Math.max(epoch, 1)
     );
     pending = fresh;
     try {
@@ -255,6 +278,13 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
+  async function adoptCreated(from: Crypto, previous: Memory) {
+    if (previous) throw tampered();
+    const created = await create(from);
+    if (pending && from.keyId(pending) === created.kid) await accept(created, pending);
+    else await fromServer(from, created, previous);
+  }
+
   async function applyStanding(
     from: Crypto,
     result: Awaited<ReturnType<KeptKeys["standing"]>>,
@@ -263,12 +293,7 @@ export function vault(account: NonNullable<Account>) {
   ) {
     switch (result.standing) {
       case "create":
-        {
-          if (previous) throw tampered();
-          const created = await create(from, previous);
-          if (pending && from.keyId(pending) === created.kid) await accept(created, pending);
-          else await fromServer(from, created, previous);
-        }
+        await adoptCreated(from, previous);
         break;
       case "ask_server":
         if (!next) throw tampered();
@@ -369,11 +394,7 @@ export function vault(account: NonNullable<Account>) {
 
   return {
     follow,
-    close() {
-      kept?.close();
-      kept = undefined;
-      lock();
-    },
+    close,
     get status() {
       return status;
     },

@@ -18,6 +18,11 @@ import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 
 const sessionKey = "habits.session";
 type RestoredSession = { token: string; username: string };
+function wipe(keys: Uint8Array[]) {
+  for (const key of keys) key.fill(0);
+  keys.length = 0;
+}
+
 async function forget() {
   const { forgetKept } = await import("@rsauth/vault/kept");
   await forgetKept(location.origin);
@@ -25,7 +30,7 @@ async function forget() {
 
 type Screen =
   | { page: "loading" | "insecure" | "unavailable" | "leaving" }
-  | { page: "retry"; retry: () => void }
+  | { page: "retry"; retry: () => void; message: string }
   | { page: "form"; setup: boolean; message?: string }
   | { page: "active"; account: NonNullable<Account>; verify: (signal: AbortSignal) => void };
 
@@ -168,8 +173,9 @@ export default function Hosted({ children }: AccountProps) {
           return;
         }
         sessionStorage.removeItem(sessionKey);
+        await forget();
       }
-      await forget();
+      // Another tab can still be signed in when this fresh tab has no session of its own.
       const setup = await needsSetup(signal);
       if (!signal.aborted) setScreen({ page: "form", setup });
     }
@@ -210,35 +216,57 @@ export default function Hosted({ children }: AccountProps) {
       sessionStorage.setItem(sessionKey, JSON.stringify({ token, username: typedUsername }));
     storeSession();
     const lifetime = new AbortController();
-    function expire() {
-      if (lifetime.signal.aborted) return;
+    function stop(): boolean {
+      if (lifetime.signal.aborted) return false;
       lifetime.abort();
       sessionStorage.removeItem(sessionKey);
-      void forget();
+      wipe(exportKeys);
+      return true;
+    }
+    function expire() {
+      if (!stop()) return;
+      void forget().catch(() => undefined);
       setScreen({
         page: "form",
         setup: false,
         message: "Could not verify your session. Please sign in again.",
       });
     }
-    async function leave() {
-      lifetime.abort();
-      sessionStorage.removeItem(sessionKey);
+    function end() {
+      if (!stop()) return;
+      setScreen({ page: "form", setup: false, message: "This browser was signed out." });
+      void signOut(token).catch(() => undefined);
+    }
+    async function finishLeaving(clearLocal: boolean, revoke: boolean) {
       setScreen({ page: "leaving" });
-      try {
-        await forget();
-        await signOut(token);
-        setScreen({ page: "form", setup: false });
-      } catch {
-        setScreen({ page: "retry", retry: leave });
-      }
+      const [local, server] = await Promise.allSettled([
+        clearLocal ? forget() : undefined,
+        revoke ? signOut(token) : undefined,
+      ]);
+      const localFailure = local.status === "rejected";
+      const serverFailure = server.status === "rejected";
+      setScreen(
+        localFailure || serverFailure
+          ? {
+              page: "retry",
+              retry: () => finishLeaving(localFailure, serverFailure),
+              message: localFailure
+                ? "This browser may still hold your encryption key. Retry to remove it."
+                : "Could not confirm sign-out. Check your connection and try again.",
+            }
+          : { page: "form", setup: false }
+      );
+    }
+    async function leave() {
+      if (stop()) await finishLeaving(true, true);
     }
     setScreen({
       page: "active",
       async verify(signal) {
+        const requestedToken = token;
         try {
-          const profile = await current(token, signal);
-          if (signal.aborted) return;
+          const profile = await current(requestedToken, signal);
+          if (signal.aborted || requestedToken !== token) return;
           if (profile?.id !== user.id || profile.disabled || profile.pending) expire();
         } catch {
           // A device waking up is often offline for a moment. The next request checks again.
@@ -250,23 +278,30 @@ export default function Hosted({ children }: AccountProps) {
         username: user.username,
         typedUsername,
         signOut: leave,
+        end,
         exportKeys,
         async confirm(password) {
           const next = await confirm(user.username, user.id, password);
-          if (lifetime.signal.aborted) return signOut(next.token);
+          if (lifetime.signal.aborted) {
+            wipe(next.exportKeys);
+            return signOut(next.token);
+          }
           const old = token;
           token = next.token;
           storeSession();
-          exportKeys.splice(0, exportKeys.length, ...next.exportKeys);
+          wipe(exportKeys);
+          exportKeys.push(...next.exportKeys);
           // It ends by itself if this fails.
           await signOut(old).catch(() => undefined);
         },
         async request(path, init) {
+          const requestedToken = token;
           const signal = init?.signal
             ? AbortSignal.any([lifetime.signal, init.signal])
             : lifetime.signal;
-          const response = await request(path, { ...init, signal }, token);
-          if (response.status === 401 && !(await onlyOld(response))) expire();
+          const response = await request(path, { ...init, signal }, requestedToken);
+          if (response.status === 401 && !(await onlyOld(response)) && requestedToken === token)
+            expire();
           return response;
         },
       },
@@ -313,7 +348,7 @@ export default function Hosted({ children }: AccountProps) {
         )}
         {screen.page === "retry" && (
           <>
-            <p role="alert">Could not confirm sign-out. Check your connection and try again.</p>
+            <p role="alert">{screen.message}</p>
             <button type="button" className="primary" onClick={screen.retry}>
               Retry Sign Out
             </button>

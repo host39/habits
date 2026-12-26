@@ -6,6 +6,8 @@ export type Account =
   | (Pick<UserResponse, "id" | "username" | "displayName"> & {
       typedUsername: string;
       signOut: () => void;
+      /** Ends this tab's session after RSAuth reports the kept sign-in ended. */
+      end: () => void;
       request: (path: string, init?: RequestInit) => Promise<Response>;
       /** What the password gives at sign-in to unlock encrypted habits, the current one first. */
       exportKeys: Uint8Array[];

@@ -134,8 +134,8 @@ function fixture() {
       }
     },
   };
-  function client(exportKeys = []) {
-    const lock = vault({ ...account, exportKeys });
+  function client(exportKeys = [], end = () => undefined) {
+    const lock = vault({ ...account, exportKeys, end });
     devices.push(lock);
     return { lock, store: hosted(account, lock) };
   }
@@ -196,6 +196,20 @@ test("password and recovery open the same ciphertext and a reload keeps the key"
     second.lock.unlock({ recovery: backend.recovery })
   );
   assert.deepEqual(result.habits, [completed]);
+});
+
+test("ending a kept sign-in drops an active tab's keys and prevents reopening", {
+  timeout: 5000,
+}, async (t) => {
+  const { backend } = await filled(t);
+  const ended = Promise.withResolvers();
+  const peer = backend.client([], ended.resolve);
+  assert.equal((await peer.store.load()).habits[0].name, habit.name);
+  await forgetKept(globalThis.location.origin);
+  await ended.promise;
+  assert.equal(peer.lock.kid, null);
+  assert.throws(() => peer.lock.open("habits", habit.id, backend.rows.get("habitswalk").data));
+  await assert.rejects(peer.store.load(), /Sign in again/);
 });
 
 test("plaintext, moved envelopes and envelopes under unknown keys are never displayed", async (t) => {
