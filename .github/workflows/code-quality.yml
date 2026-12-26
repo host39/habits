@@ -288,6 +288,7 @@ jobs:
           export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           export DB_PASSWORD="$(openssl rand -hex 32)"
           export AUTH_PUBLIC_URL="http://localhost:3000"
+          export AUTH_ACCESS_TOKENS=true
           export AUTH_ENCRYPTION_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
           export AUTH_SETUP_TOKEN="$(openssl rand -hex 32)"
           export AUTH_OPAQUE_SETUP="$(docker run --rm --log-driver=none habits:local opaque-setup)"

@@ -3,6 +3,7 @@
 #[cfg(feature = "docs")]
 pub mod docs;
 pub mod health;
+mod oauth;
 pub mod records;
 mod tools;
 pub mod web;
@@ -28,14 +29,18 @@ pub struct ApiDoc;
 
 /// Every documented route, collected into one router plus the OpenAPI document.
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
-    let protected = records::router()
-        .merge(OpenApiRouter::from(tools::router()))
-        .fallback(not_found)
-        .layer(auth.guard());
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    let protected = records::router().fallback(not_found).layer(auth.guard());
+    let router = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
         .nest("/api", auth.router())
-        .nest("/api/v1", protected)
+        .nest("/api/v1", protected);
+    if auth.access_tokens().is_some() {
+        router.merge(OpenApiRouter::from(
+            oauth::router(auth).merge(tools::router(auth)),
+        ))
+    } else {
+        router
+    }
 }
 
 #[cfg(test)]
@@ -116,15 +121,13 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn logout_revokes_access_immediately() {
-        let auth = auth().await;
+    async fn administrator(auth: &rsauth::RsAuth) -> rsauth::SessionToken {
         let opaque = auth.opaque().expect("password provider");
         let registration = opaque
             .register_start("test_user", &FakeOpaque::request())
             .await
             .expect("registration");
-        let signed = opaque
+        opaque
             .register_finish(
                 registration.token.expose(),
                 "Test User",
@@ -133,8 +136,14 @@ mod tests {
                 &ClientInfo::default(),
             )
             .await
-            .expect("first administrator");
+            .expect("first administrator")
+            .token
+    }
 
+    #[tokio::test]
+    async fn logout_revokes_access_immediately() {
+        let auth = auth().await;
+        let session = administrator(&auth).await;
         let config = config();
         let db = habits_database::create_pool(&config.db);
         let app = create_app(AppDependencies { config, db, auth });
@@ -142,7 +151,7 @@ mod tests {
             Request::builder()
                 .method(method)
                 .uri(path)
-                .header(AUTHORIZATION, format!("Bearer {}", signed.token.expose()))
+                .header(AUTHORIZATION, format!("Bearer {}", session.expose()))
                 .body(Body::empty())
                 .expect("request")
         };
@@ -157,5 +166,93 @@ mod tests {
             send(app, protected()).await.status,
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    #[cfg(feature = "docs")]
+    #[tokio::test]
+    async fn connector_cannot_use_any_session_route() {
+        let auth = auth().await;
+        let session = administrator(&auth).await;
+        let user = auth
+            .service()
+            .verify(session.expose())
+            .await
+            .expect("session");
+        let service = auth.access_tokens().expect("tokens");
+        let create =
+            |scope| service.create(&user, rsauth::NewAccessToken::new("test", vec![scope], 1));
+        let reader = create(rsauth::Scope::Read).await.expect("reader");
+        let writer = create(rsauth::Scope::Write).await.expect("writer");
+        let config = config();
+        let db = habits_database::create_pool(&config.db);
+        let app = create_app(AppDependencies {
+            config,
+            db,
+            auth: auth.clone(),
+        });
+        let request = |path: &str, method: &str, token: &rsauth::SessionToken| {
+            Request::builder()
+                .uri(path)
+                .method(method)
+                .header(AUTHORIZATION, format!("Bearer {}", token.expose()))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+                ))
+                .expect("request")
+        };
+        let list = |token| send(app.clone(), request("/api/v1/mcp", "POST", token));
+        assert_eq!(list(&session).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(list(&writer.token).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(list(&reader.token).await.status, StatusCode::OK);
+
+        let doc = get(app.clone(), "/doc").await.body;
+        let mut protected = vec![("/api/v1/oauth/authorize".to_owned(), "POST".to_owned())];
+        for (path, operations) in doc["paths"].as_object().expect("paths") {
+            let path = path
+                .split('/')
+                .map(|part| {
+                    if part.starts_with('{') {
+                        "00000000-0000-4000-8000-000000000001"
+                    } else {
+                        part
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            for (method, operation) in operations.as_object().expect("methods") {
+                if operation["security"]
+                    .as_array()
+                    .is_some_and(|requirements| {
+                        requirements
+                            .iter()
+                            .any(|entry| entry.get("bearerAuth").is_some())
+                    })
+                {
+                    protected.push((path.clone(), method.to_uppercase()));
+                }
+            }
+        }
+        for required in [
+            "/api/auth/me",
+            "/api/auth/vault/open",
+            "/api/v1/sync",
+            "/api/admin/users",
+            "/api/auth/tokens",
+        ] {
+            assert!(
+                protected.iter().any(|(path, _)| path == required),
+                "{required}"
+            );
+        }
+        for (path, method) in protected {
+            let response = send(app.clone(), request(&path, &method, &reader.token)).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {path}");
+        }
+        service
+            .revoke(&user, reader.access_token.id)
+            .await
+            .expect("revoked");
+        assert_eq!(list(&reader.token).await.status, StatusCode::UNAUTHORIZED);
     }
 }

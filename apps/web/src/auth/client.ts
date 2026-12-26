@@ -44,12 +44,16 @@ function send(path: string, init: RequestInit, token?: string) {
 export function request(path: string, init: RequestInit, token: string) {
   const url = new URL(path, location.origin);
   const allowed = ["/api/v1/", `/api${authRoutes.vault}`];
+  const tokens =
+    path === `/api${authRoutes.accessTokens}` ||
+    (init.method === "DELETE" &&
+      path === `/api${authRoutes.accessToken(path.split("/").at(-1) ?? "")}`);
   const sharing = [authRoutes.sharing, authRoutes.sharingGroups].some(
     (route) => path === `/api${route}`
   );
   if (
     url.pathname !== path ||
-    (!sharing && !allowed.some((prefix) => path.startsWith(prefix))) ||
+    (!tokens && !sharing && !allowed.some((prefix) => path.startsWith(prefix))) ||
     url.origin !== location.origin
   )
     throw new Error("Invalid Habits API path.");

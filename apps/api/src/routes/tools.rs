@@ -1,16 +1,17 @@
-//! Stateless MCP endpoint for a signed-in account that allows server access.
+//! Stateless MCP endpoint for a read-only connection to an account that allows server access.
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header::WWW_AUTHENTICATE};
+use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use habits_core::DomainError;
 use habits_device::{Call, Profile, TOOLS};
-use habits_middleware::{HttpError, JsonBody};
+use habits_middleware::{HttpError, JsonBody, RsAuth};
 use rsauth::vault::{DataKey, Envelope, Keys, Kid, RetiredKey};
-use rsauth::{AccountKey, AuthError, AuthUser};
+use rsauth::{AccountKey, AuthError, AuthUser, Scope};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -29,8 +30,23 @@ struct Message {
     params: Value,
 }
 
-pub fn router() -> Router<AppState> {
-    Router::new().route("/mcp", axum::routing::post(handle))
+pub fn router(auth: &RsAuth) -> Router<AppState> {
+    let challenge = HeaderValue::try_from(format!(
+        r#"Bearer resource_metadata="{}/.well-known/oauth-protected-resource/api/v1/mcp""#,
+        auth.config().public_url()
+    ))
+    .expect("configured public URL");
+    Router::new()
+        .route("/api/v1/mcp", axum::routing::post(handle))
+        .layer(auth.guard().scope(Scope::Read))
+        .layer(map_response(move |mut response: Response| {
+            if response.status() == StatusCode::UNAUTHORIZED {
+                response
+                    .headers_mut()
+                    .insert(WWW_AUTHENTICATE, challenge.clone());
+            }
+            async move { response }
+        }))
 }
 
 fn rpc(id: Value, result: Value) -> Response {
@@ -42,7 +58,12 @@ fn error(id: Value, code: i32, message: &str) -> Response {
 }
 
 fn tools() -> Value {
-    let list: Value = serde_json::from_str(TOOLS).expect("static tool definitions");
+    // The device plugin uses readOnly. MCP clients expect annotations.
+    let mut list: Vec<Value> = serde_json::from_str(TOOLS).expect("static tool definitions");
+    for tool in &mut list {
+        let read_only = tool.as_object_mut().expect("tool").remove("readOnly");
+        tool["annotations"] = json!({"readOnlyHint":read_only});
+    }
     json!({"tools":list})
 }
 
@@ -85,7 +106,10 @@ async fn call_tool(state: AppState, user: AuthUser, id: Value, params: Value) ->
         let before = vault.status(principal.user_id).await?;
         let result = vault
             .open_for(principal.user_id, "Habits tool", |account| async {
-                let retired = vault.retired(principal).await?;
+                let retired = state
+                    .postgres_records
+                    .job_history(principal.user_id)
+                    .await?;
                 let keys = job_keys(account, retired)?;
                 let profile = read_profile(&state, principal.user_id, &keys).await?;
                 call.run(&profile)
@@ -201,4 +225,37 @@ async fn read_profile(
     }
     snapshot.finish().await?;
     Ok(profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::helpers::testing::{app, send};
+    use axum::body::Body;
+    use axum::http::{Request, header::CONTENT_TYPE};
+
+    #[tokio::test]
+    async fn advertises_protected_resource() {
+        let response = send(
+            app().await,
+            Request::post("/api/v1/mcp")
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .expect("request"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.headers[WWW_AUTHENTICATE],
+            r#"Bearer resource_metadata="https://habits.example/.well-known/oauth-protected-resource/api/v1/mcp""#
+        );
+    }
+
+    #[test]
+    fn advertises_read_only_tools() {
+        for tool in tools()["tools"].as_array().expect("tools") {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true);
+            assert!(tool.get("readOnly").is_none());
+        }
+    }
 }

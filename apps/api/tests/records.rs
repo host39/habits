@@ -67,6 +67,7 @@ async fn clients() -> (Client, Client) {
     let config = AppConfig::parse(&env).expect("API environment");
     let db = habits_database::create_pool(&config.db);
     let mut settings = env.as_ref().clone();
+    settings.insert("AUTH_ACCESS_TOKENS".into(), "true".into());
     settings.insert("AUTH_REGISTRATION".into(), "open".into());
     settings.insert("AUTH_SETUP_TOKEN".into(), SETUP.into());
     let auth = {
@@ -593,8 +594,21 @@ async fn hosted_job_can_open_a_large_account_within_its_deadline() {
         .await
         .expect("benchmark fixture");
     }
+    let token = owner
+        .post(
+            "/api/auth/tokens",
+            &json!({"name":"benchmark","scopes":["read"],"expiresInDays":1}),
+            201,
+        )
+        .await;
+    let connector = Client {
+        token: Some(SessionToken::new(
+            token["data"]["token"].as_str().expect("token").to_owned(),
+        )),
+        ..owner
+    };
     let started = std::time::Instant::now();
-    let result = owner
+    let result = connector
         .post(
             "/api/v1/mcp",
             &json!({

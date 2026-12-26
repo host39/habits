@@ -23,6 +23,9 @@ name = "opaque-setup"
 path = "src/bin/opaque-setup.rs"
 
 [dependencies]
+sha2 = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 tower-http = { workspace = true, features = ["fs"] }
 axum = { workspace = true }
 hyper = { workspace = true, features = ["http1", "server"] }

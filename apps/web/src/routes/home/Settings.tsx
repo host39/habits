@@ -28,6 +28,10 @@ const EncryptionSettings = import.meta.env.HABITS_SERVER
   ? lazy(() => import("@web/routes/home/Encryption"))
   : null;
 
+const Connections = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/routes/home/Connections"))
+  : null;
+
 const sections = {
   general: "General",
   appearance: "Appearance",
@@ -457,6 +461,15 @@ export function Settings(props: SettingsProps) {
             </Section>
           )}
           <Section id="links" title="Linked Apps">
+            {Connections && account && (
+              <Suspense>
+                <Connections
+                  key={account.id}
+                  account={account}
+                  available={encryption.access === "server"}
+                />
+              </Suspense>
+            )}
             {linkedApps.map(([app, name, unlinked]) => {
               const linked = account
                 ? 0
