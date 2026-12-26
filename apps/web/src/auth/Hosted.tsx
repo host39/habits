@@ -18,34 +18,46 @@ import "@web/assets/styles/auth.css";
 import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 
 const sessionKey = "habits.session";
-type RestoredSession = { token: string; username: string };
+type RestoredSession = { token: string; username: string; accountId?: string };
 function wipe(keys: Uint8Array[]) {
   for (const key of keys) key.fill(0);
   keys.length = 0;
 }
 
-async function forget() {
+async function forget(accountId: string) {
   const { forgetKept } = await import("@rsauth/vault/kept");
-  await forgetKept(location.origin);
+  await forgetKept(location.origin, accountId);
+}
+
+async function restoreSession(signal: AbortSignal) {
+  const raw = sessionStorage.getItem(sessionKey);
+  if (!raw) return;
+  const session: RestoredSession = JSON.parse(raw);
+  const user = await current(session.token, signal);
+  if (signal.aborted) return;
+  const accountId = session.accountId ?? user?.id;
+  if (user && user.id === accountId && !user.pending && !user.disabled) return { session, user };
+  sessionStorage.removeItem(sessionKey);
+  if (accountId) await forget(accountId);
 }
 
 // A signed-in tab holds a shared lock until it signs out or closes. Serialize the
 // check and acquisition so another startup cannot clear a key while we open it.
-async function prepareSession(lifetime?: AbortSignal, restored = false) {
+async function prepareSession(accountId: string, lifetime: AbortSignal, restored: boolean) {
+  const lock = `${sessionKey}:${accountId}`;
   if (!navigator.locks) {
-    if (!restored) await forget();
+    if (!restored) await forget(accountId);
     return;
   }
-  await navigator.locks.request("habits.session.start", async () => {
+  await navigator.locks.request(`${lock}:start`, async () => {
     if (!restored) {
-      await navigator.locks.request(sessionKey, { ifAvailable: true }, (alone) =>
-        alone ? forget() : undefined
+      await navigator.locks.request(lock, { ifAvailable: true }, (alone) =>
+        alone ? forget(accountId) : undefined
       );
     }
-    if (!lifetime) return;
     await new Promise<void>((ready, reject) => {
       navigator.locks
-        .request(sessionKey, { mode: "shared" }, () => {
+        .request(lock, { mode: "shared" }, () => {
           ready();
           return new Promise<void>((release) => {
             lifetime.addEventListener("abort", () => release(), { once: true });
@@ -207,19 +219,12 @@ export default function Hosted({ children }: AccountProps) {
     const controller = new AbortController();
     const { signal } = controller;
     async function resume() {
-      const raw = sessionStorage.getItem(sessionKey);
-      if (raw) {
-        const session: RestoredSession = JSON.parse(raw);
-        const user = await current(session.token, signal);
-        if (signal.aborted) return;
-        if (user && !user.pending && !user.disabled) {
-          await open({ user, token: session.token, exportKeys: [] }, session.username, signal);
-          return;
-        }
-        sessionStorage.removeItem(sessionKey);
-        await forget();
-      } else {
-        await prepareSession();
+      const restored = await restoreSession(signal);
+      if (signal.aborted) return;
+      if (restored) {
+        const { session, user } = restored;
+        await open({ user, token: session.token, exportKeys: [] }, session.username, signal);
+        return;
       }
       const setup = await needsSetup(signal);
       if (!signal.aborted) setScreen({ page: "form", setup });
@@ -260,13 +265,16 @@ export default function Hosted({ children }: AccountProps) {
   ) {
     let token = initial;
     const storeSession = () =>
-      sessionStorage.setItem(sessionKey, JSON.stringify({ token, username: typedUsername }));
+      sessionStorage.setItem(
+        sessionKey,
+        JSON.stringify({ token, username: typedUsername, accountId: user.id })
+      );
     const lifetime = new AbortController();
     // The last signed-in tab might have closed while this form was open.
     try {
-      await prepareSession(lifetime.signal, Boolean(restoring));
+      await prepareSession(user.id, lifetime.signal, Boolean(restoring));
       if (restoring?.aborted) return lifetime.abort();
-      if (!restoring) storeSession();
+      storeSession();
     } catch (error) {
       lifetime.abort();
       throw error;
@@ -283,7 +291,7 @@ export default function Hosted({ children }: AccountProps) {
     }
     function expire() {
       if (!stop()) return;
-      void forget().catch(() => undefined);
+      void forget(user.id).catch(() => undefined);
       setScreen({
         page: "form",
         setup: false,
@@ -298,7 +306,7 @@ export default function Hosted({ children }: AccountProps) {
     async function finishLeaving(clearLocal: boolean, revoke: boolean) {
       setScreen({ page: "leaving" });
       const [local, server] = await Promise.allSettled([
-        clearLocal ? forget() : undefined,
+        clearLocal ? forget(user.id) : undefined,
         revoke ? signOut(token) : undefined,
       ]);
       const localFailure = local.status === "rejected";
