@@ -37,22 +37,25 @@ export function Authorize({ account }: { account: NonNullable<Account> }) {
     );
   }
 
-  async function approve(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function respond(form: HTMLFormElement | null) {
     if (!request || busy) return;
-    const form = event.currentTarget;
+    const decline = form === null;
+    const fallback = "Habits could not finish this request. Please try again.";
+    let failure = fallback;
     setBusy(true);
     setError("");
     try {
-      if (confirm) {
+      if (confirm && form) {
+        failure = "Check your password and try again.";
         const password = String(new FormData(form).get("password"));
         form.reset();
         await account.confirm(password);
+        failure = fallback;
       }
       const response = await account.request("/api/v1/oauth/authorize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request.fields),
+        body: JSON.stringify({ ...request.fields, decline }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -63,13 +66,22 @@ export function Authorize({ account }: { account: NonNullable<Account> }) {
       if (target.origin !== request.origin) throw new Error("Unexpected callback.");
       location.replace(target.href);
     } catch {
-      setError(
-        confirm
-          ? "Check your password and try again."
-          : "Habits could not connect this app. Please try again."
-      );
+      setError(failure);
     } finally {
       setBusy(false);
+    }
+  }
+
+  function approve(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void respond(event.currentTarget);
+  }
+
+  function cancel() {
+    if (request) {
+      void respond(null);
+    } else {
+      location.replace("/");
     }
   }
   return (
@@ -115,7 +127,7 @@ export function Authorize({ account }: { account: NonNullable<Account> }) {
         ) : (
           <p role="alert">This connection request is invalid. Start again in the app.</p>
         )}
-        <button type="button" disabled={busy} onClick={() => location.replace("/")}>
+        <button type="button" disabled={busy} onClick={cancel}>
           Cancel
         </button>
       </div>

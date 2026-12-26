@@ -21,7 +21,7 @@ export default function Connections({
       const response = await account.request(`/api${authRoutes.accessTokens}`, { signal });
       if (response.status === 404) return;
       const { items } = accessTokenListBodySchema.parse(await response.json());
-      if (!signal.aborted) setItems(items);
+      if (!signal.aborted) setItems(items.filter((item) => item.scopes.includes("read")));
     }
     read().catch(() => {
       if (!signal.aborted) setError("Habits could not load your connections.");
