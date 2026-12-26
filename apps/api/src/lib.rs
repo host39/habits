@@ -10,10 +10,12 @@ pub mod routes;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::middleware::from_fn;
+use axum::http::HeaderValue;
+use axum::middleware::{from_fn, from_fn_with_state};
 use habits_core::records::Records;
 use habits_database::DbPool;
 use habits_database::repositories::records::PostgresRecords;
+use habits_middleware::auth::account_origin;
 use habits_middleware::{
     AccountVaults, CorsOptions, RsAuth, catch_panics, cors, deadline, method_not_allowed,
     not_found, request_id, request_logger, security_headers,
@@ -29,6 +31,7 @@ pub struct AppDependencies {
 
 pub fn create_app(dependencies: AppDependencies) -> Router {
     let AppDependencies { config, db, auth } = dependencies;
+    let origin = HeaderValue::from_str(auth.config().public_url()).expect("validated public URL");
     let cors_options = CorsOptions {
         allow_localhost: config.environment.is_local(),
         allowed_origins: config.cors_allowed_origins.clone(),
@@ -70,6 +73,7 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
         .layer(catch_panics())
         .layer(from_fn(request_logger))
         .layer(from_fn(request_id))
+        .layer(from_fn_with_state(origin, account_origin))
         .layer(from_fn(security_headers))
         .layer(cors(cors_options))
         .with_state(state)

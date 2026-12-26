@@ -1,12 +1,23 @@
 import {
   authRoutes,
   bindToServer,
+  codeForServer,
+  emailConfirmRequestSchema,
+  emailStartBodySchema,
+  emailStartRequestSchema,
+  emailVerifyRequestSchema,
   errorResponseSchema,
+  type MfaChallengeResponse,
+  mfaChallengeBodySchema,
+  mfaCodeRequestSchema,
+  mfaVerifyRequestSchema,
   newPasswordSchema,
+  opaqueConfirmRequestSchema,
   opaqueLoginStartBodySchema,
   opaqueRegisterFinishRequestSchema,
   opaqueRegisterStartBodySchema,
   opaqueRegisterStartRequestSchema,
+  redeemPasswordRecovery,
   retryAfterSecs,
   type SignInResponse,
   setupStatusBodySchema,
@@ -17,11 +28,13 @@ import {
 export class AccountError extends Error {
   readonly wait?: number;
   readonly code?: string;
+  readonly status?: number;
 
-  constructor(message: string, code?: string, wait?: number) {
+  constructor(message: string, code?: string, wait?: number, status?: number) {
     super(message);
     this.code = code;
     this.wait = wait;
+    this.status = status;
   }
 }
 
@@ -63,25 +76,29 @@ export function request(path: string, init: RequestInit, token: string) {
 async function check(response: Response) {
   if (response.ok) return;
   const error = errorResponseSchema.safeParse(await response.json().catch(() => undefined));
-  if (!error.success) throw new AccountError("Habits is unavailable. Please try again.");
-  const { code, error: message } = error.data;
-  throw new AccountError(message, code, retryAfterSecs(error.data));
+  const retry = response.headers.get("Retry-After");
+  const wait = retry && /^\d+$/.test(retry) ? Number(retry) : undefined;
+  throw new AccountError(
+    error.data?.error ?? "Habits is unavailable. Please try again.",
+    error.data?.code,
+    (error.success ? retryAfterSecs(error.data) : undefined) ?? wait,
+    response.status
+  );
 }
 
-export async function needsSetup(signal: AbortSignal) {
+export async function readAccountSetup(signal: AbortSignal) {
   const response = await send(`/api${authRoutes.setup}`, { signal });
   await check(response);
   const { data } = setupStatusBodySchema.parse(await response.json());
-  if (!data.methods.includes("password"))
-    throw new AccountError("Password sign-in is unavailable.");
-  return data.needsSetup;
+  return { ...data, trusted: response.headers.get("Habits-Account-Origin") === location.origin };
 }
 
-async function post(path: string, body: unknown, token?: string) {
+async function post(path: string, body: unknown, token?: string, signal?: AbortSignal) {
   const response = await send(
     `/api${path}`,
     {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
@@ -176,16 +193,41 @@ async function register(form: FormData): Promise<Session> {
  */
 const deviceKey = (username: string) => `habits.device.${username.toLowerCase()}`;
 
-async function login(username: string, password: string): Promise<Session> {
+export type Verify = (
+  challenge: MfaChallengeResponse,
+  signal: AbortSignal
+) => Promise<SignInResponse>;
+
+type SecondStep = (challenge: MfaChallengeResponse) => Promise<SignInResponse>;
+
+async function completeSignIn(response: unknown, verify: SecondStep) {
+  const challenge = mfaChallengeBodySchema.safeParse(response);
+  if (!challenge.success) return signInBodySchema.parse(response).data;
+  const { rekey, device } = challenge.data.data;
+  const signed = await verify(challenge.data.data);
+  return { ...signed, rekey: rekey ?? signed.rekey, device: device ?? signed.device };
+}
+
+export async function signInSecondFactor(challenge: string, code: string) {
+  const body = mfaVerifyRequestSchema.parse({ challenge, code });
+  return signInBodySchema.parse(await post(authRoutes.mfaVerify, body)).data;
+}
+
+async function passwordProof(username: string, password: string, signal?: AbortSignal) {
   const opaque = await import("@serenity-kit/opaque");
   await opaque.ready;
   const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password });
   const { data } = opaqueLoginStartBodySchema.parse(
-    await post(authRoutes.opaqueLoginStart, {
-      username,
-      credentialRequest: startLoginRequest,
-      device: localStorage.getItem(deviceKey(username)) ?? undefined,
-    })
+    await post(
+      authRoutes.opaqueLoginStart,
+      {
+        username,
+        credentialRequest: startLoginRequest,
+        device: localStorage.getItem(deviceKey(username)) ?? undefined,
+      },
+      undefined,
+      signal
+    )
   );
   const login = opaque.client.finishLogin({
     clientLoginState,
@@ -193,15 +235,31 @@ async function login(username: string, password: string): Promise<Session> {
     password,
   });
   if (!login) throw new AccountError("Invalid username or password.");
-  const exportKeys = [decode(login.exportKey)];
-  const { data: session } = signInBodySchema.parse(
-    await post(authRoutes.opaqueLoginFinish, {
+  return {
+    exportKey: login.exportKey,
+    proof: {
       login: data.login,
       credentialFinalization: login.finishLoginRequest,
       // Every request goes to the page's own origin. No other server can pass this sign-in on.
       serverProof: await bindToServer(location.origin, login.sessionKey),
-    })
-  );
+    },
+  };
+}
+
+async function login(
+  username: string,
+  password: string,
+  verify: SecondStep,
+  signal?: AbortSignal
+): Promise<Session> {
+  const { proof, exportKey } = await passwordProof(username, password, signal);
+  signal?.throwIfAborted();
+  const session = await completeSignIn(await post(authRoutes.opaqueLoginFinish, proof), verify);
+  if (signal?.aborted) {
+    await signOut(session.token);
+    signal.throwIfAborted();
+  }
+  const exportKeys = [decode(exportKey)];
   if (session.device) localStorage.setItem(deviceKey(username), session.device);
   if (session.rekey) {
     try {
@@ -218,20 +276,92 @@ async function login(username: string, password: string): Promise<Session> {
 }
 
 /** A new session of the same person. The caller signs the old one out. */
-export async function confirm(username: string, id: string, password: string): Promise<Session> {
-  const session = await login(username, password);
+export async function confirm(
+  username: string,
+  id: string,
+  password: string,
+  verify: SecondStep
+): Promise<Session> {
+  const session = await login(username, password, verify);
   if (session.user.id === id) return session;
   await signOut(session.token);
   throw new AccountError("This password belongs to another account.");
 }
 
-export async function signIn(fields: FormData, setup: boolean): Promise<Session> {
+export async function signIn(
+  fields: FormData,
+  setup: boolean,
+  verify: SecondStep,
+  signal: AbortSignal
+): Promise<Session> {
   const session = await (setup
     ? register(fields)
-    : login(String(fields.get("username")).trim(), String(fields.get("password"))));
+    : login(String(fields.get("username")).trim(), String(fields.get("password")), verify, signal));
+  return active(session);
+}
+
+async function active(session: Session) {
   if (session.user.disabled || session.user.pending) {
     await signOut(session.token);
     throw new AccountError("This account is not active. Contact your administrator.");
   }
   return session;
+}
+
+export function accountPost(signal: AbortSignal) {
+  return (path: string, body: unknown) => post(path, body, undefined, signal);
+}
+
+export async function bindMailCode(entered: string) {
+  const code = await codeForServer(location.origin, entered);
+  if (!code) throw new AccountError("Check the code and make sure it was sent for this server.");
+  return code;
+}
+
+export async function redeemRecoveryProof(
+  proof: { email: string; code: string } | { token: string },
+  signal: AbortSignal
+) {
+  const request = "code" in proof ? { ...proof, code: await bindMailCode(proof.code) } : proof;
+  return redeemPasswordRecovery(accountPost(signal), request);
+}
+
+export async function requestSignInEmail(email: string, signal: AbortSignal) {
+  const body = emailStartRequestSchema.parse({ email });
+  return emailStartBodySchema.parse(await accountPost(signal)(authRoutes.emailStart, body)).data;
+}
+
+export async function signInEmail(
+  proof: { email: string; code: string } | { token: string },
+  verify: SecondStep,
+  signal: AbortSignal
+) {
+  const request = "code" in proof ? { ...proof, code: await bindMailCode(proof.code) } : proof;
+  signal.throwIfAborted();
+  // Once a request can mint a session, read the result even after navigation so it can be revoked.
+  const result = await post(authRoutes.emailVerify, emailVerifyRequestSchema.parse(request));
+  const session = await completeSignIn(result, verify);
+  return active({ ...session, exportKeys: [] });
+}
+
+export async function verifyAddress(
+  token: string,
+  username: string,
+  email: string,
+  confirmation: { password: string } | { code: string },
+  signal: AbortSignal
+) {
+  const body = emailStartRequestSchema.parse({ email });
+  if ("password" in confirmation) {
+    const { proof } = await passwordProof(username, confirmation.password, signal);
+    await post(authRoutes.opaqueConfirm, opaqueConfirmRequestSchema.parse(proof), token, signal);
+  } else {
+    await post(authRoutes.mfaStepUp, mfaCodeRequestSchema.parse(confirmation), token, signal);
+  }
+  emailStartBodySchema.parse(await post(authRoutes.emailChange, body, token, signal));
+}
+
+export async function confirmAddress(token: string, entered: string, signal: AbortSignal) {
+  const body = emailConfirmRequestSchema.parse({ code: await bindMailCode(entered) });
+  return userBodySchema.parse(await post(authRoutes.emailConfirm, body, token, signal)).data;
 }

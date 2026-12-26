@@ -29,6 +29,10 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+exceptions = [
+    # RSAuth's SMTP transport uses this permissively licensed MIME encoder.
+    { crate = "quoted_printable@0.5.2", allow = ["0BSD"] },
+]
 
 # The workspace crates are unpublished and carry the project's own license.
 [licenses.private]

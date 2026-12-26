@@ -10,7 +10,7 @@ With the API running locally (`ENVIRONMENT=local`), the OpenAPI JSON is at <http
 
 ## Authentication and Records
 
-RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. A client makes its sign-in for the address it sends it to, which has to be [`AUTH_PUBLIC_URL`](env.md) ([RSAuth guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#the-servers-address)). After signing in, send `Authorization: Bearer <session-token>` for account and sync requests. All record operations use the authenticated account's own data.
+RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status and the [RSAuth recovery capabilities](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/account-recovery.md). Habits returns the configured public origin in the `Habits-Account-Origin` response header so the hosted web app can check its landing page before redeeming a link. A client makes its sign-in for the address it sends it to, which has to be [`AUTH_PUBLIC_URL`](env.md) ([RSAuth guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#the-servers-address)). After signing in, send `Authorization: Bearer <session-token>` for account and sync requests. All record operations use the authenticated account's own data.
 
 | Method | Path | Operation |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ an app to keep it blocked if you later restore server access. The
 ### Using a Read-Only Token
 
 For a client without OAuth, a signed-in client can create a token through the
-[RSAuth token API](https://github.com/atb00ker/rsauth/blob/869c17a/docs/integration.md#personal-access-tokens).
+[RSAuth token API](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/integration.md#personal-access-tokens).
 Send `POST /api/auth/tokens` from your own recently authenticated Habits session.
 Use a descriptive name and choose how many days the connection should last.
 
