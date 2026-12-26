@@ -1,7 +1,9 @@
 // Run only on the fresh, disposable database provisioned by CI.
+
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
+import { connect } from "#connector";
 
 const token = process.env.HABITS_TEST_SETUP;
 assert(token, "A fresh test instance and its setup token are required.");
@@ -126,32 +128,14 @@ try {
 
   // The new account opens automatically and pushes envelopes in the default setting.
   const sent = [];
-  let session;
   context.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/v1/sync") {
       sent.push(request.postDataJSON());
-      session = request.headers().authorization;
     }
   });
   async function settings() {
     await button("Account Menu").click();
     await button("Settings").click();
-  }
-  async function tool(expected) {
-    assert(session, "The connector needs the signed-in test session");
-    const response = await context.request.post(`${address}/api/v1/mcp`, {
-      headers: { authorization: session },
-      data: {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "search_habits", arguments: { query: "Exercise" } },
-      },
-    });
-    assert(response.ok());
-    const body = await response.json();
-    if (expected) assert.match(body.result.content[0].text, /Exercise/);
-    else assert.equal(body.error.message, "This account cannot be opened by the server.");
   }
   await button("Mark Done Read With A Reconnection").click();
   await button("Done, Undo Read With A Reconnection").waitFor();
@@ -161,7 +145,7 @@ try {
       if (change.data) assert.deepEqual(Object.keys(change.data).sort(), ["kid", "sealed"]);
     }
   }
-  await tool(true);
+  const connector = await connect(browser, address, password);
   await settings();
   await page.getByText("The server can open my data", { exact: true }).waitFor();
   assert.equal(await button("Use My Password").count(), 0);
@@ -183,7 +167,7 @@ try {
     return recovery;
   }
   const recovery = await privatize();
-  await tool(false);
+  await connector.blocked();
 
   // The same browser remains unlocked on reload. Another browser needs its own slot.
   await page.reload();
@@ -229,7 +213,10 @@ try {
   await button("Retry Sync").click();
   await button("The Server Can Open My Data").click();
   await page.getByText("The server can open my data", { exact: true }).waitFor();
-  await tool(true);
+  await connector.check();
+  await button("Disconnect").click();
+  await button("Disconnect").waitFor({ state: "detached" });
+  await connector.revoked();
   await phone.reload();
   await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
 

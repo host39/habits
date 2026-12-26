@@ -46,6 +46,7 @@ pub async fn auth() -> RsAuth {
     let config = AuthConfig::builder()
         .public_url("https://habits.example")
         .setup_token(SETUP_TOKEN)
+        .access_tokens(true)
         .opaque_setup(Fakes::SETUP)
         .encryption(rsauth::EncryptionConfig::new(Fakes::ENCRYPTION_KEY).expect("test key"))
         .build()

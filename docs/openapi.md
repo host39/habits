@@ -10,12 +10,12 @@ With the API running locally (`ENVIRONMENT=local`), the OpenAPI JSON is at <http
 
 ## Authentication and Records
 
-RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. A client makes its sign-in for the address it sends it to, which has to be [`AUTH_PUBLIC_URL`](env.md) ([RSAuth guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#the-servers-address)). After signing in, send `Authorization: Bearer <session-token>` with every protected request. All record operations use the authenticated account's own data.
+RSAuth handles first setup, OPAQUE sign-in, sessions and account administration under `/api`. Use `GET /api/auth/setup` for first-run status. A client makes its sign-in for the address it sends it to, which has to be [`AUTH_PUBLIC_URL`](env.md) ([RSAuth guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#the-servers-address)). After signing in, send `Authorization: Bearer <session-token>` for account and sync requests. All record operations use the authenticated account's own data.
 
 | Method | Path | Operation |
 | --- | --- | --- |
 | POST | `/api/v1/sync` | Push and pull sealed habit and completion records |
-| POST | `/api/v1/mcp` | Stateless MCP tools for signed-in accounts that allow server access |
+| POST | `/api/v1/mcp` | Read-only MCP tools with a separate [OAuth credential](#connecting-an-ai-app) |
 
 The sync request contains `cursor` and `push`. Start with cursor zero and an empty push. Include
 up to 500 changes in the `habits` and `completions` kinds. Each change includes an opaque
@@ -31,10 +31,32 @@ routes, and the decrypt sync route, were removed. The previous Taskies and Miles
 are tracked in [#99](https://github.com/host39/habits/issues/99) and
 [#98](https://github.com/host39/habits/issues/98).
 
-The hosted connector takes an RSAuth session token in the `Authorization` header. The
-`search_habits` and `habit_summary` tools run only for the session's account. An account with
-device-only access cannot use the hosted connector. Use the [on-device Copilot plugin](copilot.md)
-for either access setting.
+## Connecting an AI App
+
+1. On the hosted server, set `AUTH_ACCESS_TOKENS=true` and restart Habits. Serve the web app and API at the same HTTPS origin as `AUTH_PUBLIC_URL`. Forward `/.well-known/`, `/authorize` and `/api/` to Habits. Local tests use HTTP on localhost.
+2. In your AI app, add a Streamable HTTP MCP server at `https://habits.example/api/v1/mcp`, replacing the origin with yours. Choose OAuth. Never give an AI app your Habits password or session token.
+3. Sign in on the Habits site. Check the account and the app’s callback address, then choose **Allow Read-Only Access**. The app can search your habits with `search_habits` and read completion summaries with `habit_summary`. The app can keep anything it receives.
+4. To end access, open **Settings → Linked Apps** and choose **Disconnect** beside the address. To renew expired access, connect again from the AI app.
+
+Only accounts that let the server open their data can use the hosted connector.
+**Only My Devices** blocks tool calls, including existing connections. Disconnect
+an app to keep it blocked if you later restore server access. The
+[on-device Copilot plugin](copilot.md) works with either setting.
+
+### Protocol
+
+Habits advertises protected resource metadata in the MCP `401` challenge.
+Public OAuth clients discover `/.well-known/oauth-authorization-server`, register
+at `/api/oauth/register`, open `/authorize` and exchange the authorization code at
+`/api/oauth/token`. Use the exact MCP URL as `resource` on both requests, the
+`habits.read` scope, PKCE with `S256` and an exact HTTPS callback URL or a
+loopback HTTP URL. Codes are single-use and expire after two minutes. Approval
+and exchange must reach the same server process. Restart the connection if the
+server restarts during this step.
+
+RSAuth issues a read-only bearer token for up to 30 days. There is no refresh
+token. The MCP endpoint accepts only read-scoped tokens. The vault, sync,
+token management and account routes require a Habits session.
 
 ## Adding a Documented Route
 

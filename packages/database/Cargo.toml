@@ -8,6 +8,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+rsauth-core = { workspace = true }
+rsauth-postgres = { workspace = true }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }

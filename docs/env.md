@@ -57,7 +57,8 @@ Habits uses RSAuth with OPAQUE password sign-in. Keep its persistent secrets ide
 | `AUTH_IP_FAILURE_LIMIT` | `30` | Failed sign-ins allowed per client IP per 15 minutes |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `60` | Public authentication requests allowed per client IP per minute |
 | `AUTH_MFA` | `false` | Habits requires this to remain off |
-| `AUTH_ACCESS_TOKENS` | `false` | Habits requires this to remain off |
+| `AUTH_ACCESS_TOKENS` | `false` | Enables the [hosted MCP connector](openapi.md#connecting-an-ai-app) and RSAuth token management |
+| `AUTH_ACCESS_TOKEN_MAX_DAYS` | `365` | RSAuth token lifetime limit. OAuth connections expire after the shorter of this limit and 30 days |
 
 The example Compose file exposes a subset of these settings. Set other supported overrides explicitly in the app service environment when customizing the deployment.
 

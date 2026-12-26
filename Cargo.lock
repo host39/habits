@@ -788,14 +788,17 @@ dependencies = [
  "rsauth",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tokio",
  "tower",
  "tower-http",
  "tracing",
+ "url",
  "utoipa",
  "utoipa-axum",
  "utoipa-swagger-ui",
+ "uuid",
 ]
 
 [[package]]
@@ -843,6 +846,8 @@ dependencies = [
  "habits-domain",
  "habits-logger",
  "rsauth",
+ "rsauth-core",
+ "rsauth-postgres",
  "serde_json",
  "sqlx",
  "thiserror",

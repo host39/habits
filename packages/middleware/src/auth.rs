@@ -31,9 +31,6 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     if config.mfa().is_some() {
         fields.push("AUTH_MFA");
     }
-    if config.access_tokens() {
-        fields.push("AUTH_ACCESS_TOKENS");
-    }
     if fields.is_empty() {
         Ok(config)
     } else {
@@ -127,11 +124,10 @@ mod tests {
         );
         auth_config(&env).expect("valid password configuration");
         env.insert("AUTH_ACCESS_TOKENS".into(), "true".into());
-        assert_eq!(
+        assert!(
             auth_config(&env)
-                .expect_err("access tokens are unsupported")
-                .fields,
-            ["AUTH_ACCESS_TOKENS"]
+                .expect("connector configuration")
+                .access_tokens()
         );
     }
 

@@ -1,6 +1,7 @@
 import { errorResponseSchema, type UserResponse } from "@rsauth/contracts";
 import logo from "@web/assets/images/habits-icon.svg";
 import type { Account, AccountProps } from "@web/auth/AccountGate";
+import { Authorize } from "@web/auth/Authorize";
 import {
   AccountError,
   confirm,
@@ -192,6 +193,10 @@ async function onlyOld(response: Response) {
   return error.data?.code === "REAUTH_REQUIRED";
 }
 
+function activePage(account: NonNullable<Account>, children: AccountProps["children"]) {
+  return location.pathname === "/authorize" ? <Authorize account={account} /> : children(account);
+}
+
 export default function Hosted({ children }: AccountProps) {
   const [screen, setScreen] = useState<Screen>({
     page: window.isSecureContext ? "loading" : "insecure",
@@ -362,7 +367,7 @@ export default function Hosted({ children }: AccountProps) {
     });
   }
 
-  if (screen.page === "active") return children(screen.account);
+  if (screen.page === "active") return activePage(screen.account, children);
   const setup = screen.page === "form" && screen.setup;
   const leaving = screen.page === "leaving" || screen.page === "retry";
   const title = leaving ? "Sign Out" : setup ? "Set Up Habits" : "Sign In";
