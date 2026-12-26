@@ -1,11 +1,16 @@
-//! HTTP server (the default entrypoint) and one-shot migration command.
+//! HTTP server and one-shot maintenance commands.
 
+use std::io::{self, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 
+use habits_api::AppConfig;
 use habits_api::helpers::bootstrap::ApiContext;
 use habits_api::helpers::serve::{Limits, serve as serve_app};
 use habits_core::BoxError;
+use habits_database::Env;
 use habits_database::operations::migrate;
+use habits_middleware::auth_config;
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -14,8 +19,48 @@ async fn main() -> Result<ExitCode, BoxError> {
     match (args.next(), args.next()) {
         (None, None) => Ok(run().await),
         (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
-        _ => Err("usage: server [migrate]".into()),
+        (Some(command), None) if command == "reseal" => reseal().await,
+        _ => Err("usage: server [migrate | reseal]".into()),
     }
+}
+
+async fn reseal() -> Result<ExitCode, BoxError> {
+    let env = Env::load();
+    let config = AppConfig::parse(&env)?;
+    let auth = auth_config(env.as_ref())?;
+    let encryption = auth
+        .encryption()
+        .ok_or("AUTH_ENCRYPTION_KEY is required for resealing")?;
+    habits_logger::init(habits_logger::LoggerOptions {
+        environment: config.environment,
+        level: config.log_level,
+    })?;
+    let db = habits_database::create_pool(&config.db);
+    migrate::prepare(&db, false).await?;
+    let sealer = rsauth::sealer(encryption, "habits");
+
+    // RSAuth can skip rows locked by a concurrent write. Retry those without spinning forever.
+    for pass in 1..=10 {
+        let report = rsauth::reseal(&db, &sealer, &[]).await?;
+        writeln!(
+            io::stdout(),
+            "pass={pass} resealed={} unreadable={} remaining={}",
+            report.resealed,
+            report.unreadable,
+            report.remaining
+        )?;
+        if report.finished() {
+            return Ok(ExitCode::SUCCESS);
+        }
+        if report.unreadable != 0 {
+            return Err("unreadable values remain; verify the current and previous keys".into());
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    Err(
+        "values still need resealing; run server reseal again before removing the previous key"
+            .into(),
+    )
 }
 
 async fn run() -> ExitCode {

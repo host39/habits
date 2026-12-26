@@ -1,5 +1,8 @@
 //! Exercise encrypted sync and vault lifecycle against real PostgreSQL and HTTP routing.
 
+use std::collections::HashMap;
+use std::process::{Command, Output};
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
@@ -8,10 +11,11 @@ use habits_api::{AppConfig, AppDependencies, create_app};
 use habits_database::operations::migrate;
 use habits_database::{DbPool, Env};
 use habits_middleware::{REQUEST_ID_HEADER, RsAuth, auth_config};
-use rsauth::opaque::Registration;
+use rsauth::opaque::{Login, Registration};
 use rsauth::vault::{DeviceKey, Envelope, Identity, Keys, Memory, OsRandom, RecoveryKey, new_id};
 use rsauth::{ClientInfo, SessionToken, UserId};
 use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
 
@@ -20,6 +24,8 @@ const SYNC: &str = "/api/v1/sync";
 const VAULT: &str = "/api/auth/vault";
 const LABEL: &str = "habits/record/v1";
 const PASSWORD: &str = "a disposable test account password";
+const ENCRYPTION_KEY: &str = "AUTH_ENCRYPTION_KEY";
+const PREVIOUS_KEY: &str = "AUTH_ENCRYPTION_KEY_PREVIOUS";
 static BOOTSTRAP: Mutex<()> = Mutex::const_new(());
 
 struct Client {
@@ -99,6 +105,142 @@ async fn clients() -> (Client, Client) {
     (client(one), client(two))
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres; the reseal command needs a disposable database"]
+async fn reseal_command_preserves_sign_in_and_server_vault_after_removing_the_old_key() {
+    let env = Env::load();
+    let config = AppConfig::parse(&env).expect("API environment");
+    let admin = habits_database::create_pool(&config.db);
+    // The command operates on every account, so give it a database used only by this test.
+    let database = format!("habits_reseal_{}", UserId::generate().as_uuid().simple());
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {database}")))
+        .execute(&admin)
+        .await
+        .expect("disposable database");
+    let mut settings = env.as_ref().clone();
+    settings.insert("DB_NAME".into(), database.clone());
+    settings.insert("AUTH_SETUP_TOKEN".into(), SETUP.into());
+    settings.remove(PREVIOUS_KEY);
+    let result = tokio::spawn(check_reseal(settings)).await;
+    sqlx::query(AssertSqlSafe(format!(
+        "DROP DATABASE {database} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .expect("drop disposable database");
+    result.expect("reseal scenario");
+}
+
+async fn check_reseal(mut settings: HashMap<String, String>) {
+    let old = rsauth::base64url::encode(&[53; 32]);
+    let new = rsauth::base64url::encode(&[91; 32]);
+    settings.insert(ENCRYPTION_KEY.into(), old.clone());
+    let env = settings.clone().into_iter().collect();
+    let config = AppConfig::parse(&env).expect("API environment");
+    let db = habits_database::create_pool(&config.db);
+    migrate::prepare(&db, true).await.expect("migrations");
+    let build = |settings: &HashMap<String, String>| {
+        RsAuth::builder()
+            .pool(db.clone())
+            .config(auth_config(settings).expect("test auth config"))
+            .build()
+    };
+    let auth = build(&settings).await.expect("provider with old key");
+    let owner = Client {
+        token: Some(register(&auth, Some(SETUP)).await),
+        db: db.clone(),
+        app: create_app(AppDependencies {
+            config: config.clone(),
+            db: db.clone(),
+            auth,
+        }),
+        markers: Vec::new(),
+    };
+    let account = owner.get("/api/auth/me", 200).await["data"].clone();
+    let keys = owner.create_vault(true).await;
+
+    settings.insert(ENCRYPTION_KEY.into(), new);
+    let unable = run_reseal(&settings);
+    assert!(!unable.status.success());
+    assert!(String::from_utf8_lossy(&unable.stdout).contains("unreadable=2 remaining=2"));
+
+    settings.insert(PREVIOUS_KEY.into(), old);
+    let command = run_reseal(&settings);
+    assert!(
+        command.status.success(),
+        "reseal failed: {}",
+        String::from_utf8_lossy(&command.stderr)
+    );
+    assert!(String::from_utf8_lossy(&command.stdout).contains("remaining=0"));
+
+    settings.remove(PREVIOUS_KEY);
+    let auth = build(&settings).await.expect("provider with new key only");
+    let opaque = auth.opaque().expect("password provider");
+    let info = ClientInfo::default();
+    let (login, request) = Login::start(PASSWORD).expect("login start");
+    let challenge = opaque
+        .login_start(
+            account["username"].as_str().expect("username"),
+            &request,
+            &info,
+        )
+        .await
+        .expect("login challenge");
+    let login = login
+        .finish(PASSWORD, &challenge.response)
+        .expect("login finish");
+    let proof = rsauth::bind_to_server(
+        auth.config().public_url(),
+        &rsauth::base64url::encode(&login.session_key),
+    );
+    let signed = opaque
+        .login_finish(challenge.token.expose(), &login.finalization, &proof, &info)
+        .await
+        .expect("sign in with new key only")
+        .session()
+        .expect("session");
+    let owner = Client {
+        token: Some(signed.token),
+        db: db.clone(),
+        app: create_app(AppDependencies { config, db, auth }),
+        markers: Vec::new(),
+    };
+    let profile = owner.get("/api/auth/me", 200).await;
+    assert_eq!(profile["data"]["id"], account["id"]);
+    assert_eq!(profile["data"]["displayName"], account["displayName"]);
+    let device = DeviceKey::generate(&mut OsRandom);
+    let response = owner
+        .post(
+            "/api/auth/vault/open",
+            &json!({"deviceKey":device.public()}),
+            200,
+        )
+        .await;
+    let header =
+        serde_json::from_value(owner.get(VAULT, 200).await["data"].clone()).expect("vault header");
+    let opened = device
+        .open(
+            &Memory::new(),
+            &header,
+            account["id"].as_str().expect("account id"),
+            response["data"]["sealed"].as_str().expect("sealed key"),
+        )
+        .expect("open resealed vault");
+    assert!(
+        *opened.export() == *keys.export(),
+        "vault returned a different key"
+    );
+}
+
+fn run_reseal(settings: &HashMap<String, String>) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_server"))
+        .arg("reseal")
+        .env_clear()
+        .envs(settings)
+        .output()
+        .expect("start reseal command")
+}
+
 impl Client {
     async fn send(&self, method: &str, path: &str, body: impl Into<Body>, status: u16) -> Value {
         let mut request = Request::builder()
@@ -164,7 +306,8 @@ impl Client {
 
     async fn create_vault(&self, server: bool) -> Keys {
         let keys = Keys::generate(&mut OsRandom);
-        let identity = Identity::generate(&mut OsRandom, &self.account().await).expect("identity");
+        let account = self.account().await;
+        let identity = Identity::generate(&mut OsRandom, &account).expect("identity");
         let body = self.get("/api/auth/vault/server", 200).await;
         let public = body["data"]["publicKey"].as_str().expect("server key");
         let slot = keys

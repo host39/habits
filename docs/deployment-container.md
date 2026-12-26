@@ -60,6 +60,27 @@ A password reset keeps data accessible in the default setting. A device-only acc
 of its existing recovery methods. A security key remains bound to the domain where it was added.
 See [what the server stores](server-data.md).
 
+## Replace the Server Encryption Key
+
+1. Back up the database and keep its encryption keys separately. Move the current
+   `AUTH_ENCRYPTION_KEY` to `AUTH_ENCRYPTION_KEY_PREVIOUS` and set a new random
+   `AUTH_ENCRYPTION_KEY` in the private environment file.
+2. Recreate every app instance with both keys so that new values are always written under the
+   new key. In the example Compose deployment, run
+   `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`.
+3. Run this command against that database. It reseals display names and the server's copies
+   of account keys. It prints counts for values it resealed, could not read, and still need attention.
+
+   ```bash
+   docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T app server reseal
+   ```
+
+4. Remove `AUTH_ENCRYPTION_KEY_PREVIOUS` from the deployment only after the command exits
+   successfully with `remaining=0` for every database that uses the key. If the command reports
+   unreadable values, keep the previous key configured and verify the keys for those values before
+   trying again. Recreate all app instances after removing the variable. Keep the old key in the
+   secret store for as long as any backup needs it.
+
 ## Upgrade
 
 1. Read the target version's release notes and make a backup. For pre-1.0 builds, check migration compatibility before applying the new version to an existing database.
