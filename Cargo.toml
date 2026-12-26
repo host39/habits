@@ -25,7 +25,7 @@ habits-middleware = { path = "packages/middleware" }
 rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "869c17af48f82d5482ba1bfd1139449cb515ccf0", default-features = false }
 rsauth-core = { git = "https://github.com/atb00ker/rsauth", rev = "869c17af48f82d5482ba1bfd1139449cb515ccf0", default-features = false }
 rsauth-postgres = { git = "https://github.com/atb00ker/rsauth", rev = "869c17af48f82d5482ba1bfd1139449cb515ccf0", default-features = false }
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 # The browser side of the key vault (`packages/vault`), the crate behind the npm package `@rsauth/vault`.
 rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "869c17af48f82d5482ba1bfd1139449cb515ccf0" }
 async-trait = "0.1.89"
