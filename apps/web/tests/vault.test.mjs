@@ -5,6 +5,13 @@ import { syncRequestSchema } from "@habits/contracts";
 import "fake-indexeddb/auto";
 import { module } from "./support.mjs";
 
+const {
+  changeVaultRequestSchema,
+  createVaultRequestSchema,
+  openVaultRequestSchema,
+  rotateVaultRequestSchema,
+} = await import("@rsauth/contracts");
+const { cache } = await import("@web/habits/cache");
 const cryptoVault = await import("@rsauth/vault");
 await cryptoVault.loadVault(module("rsauth_vault_wasm"));
 const { forgetKept } = await import("@rsauth/vault/kept");
@@ -28,7 +35,16 @@ const json = (data, status = 200) => Response.json(data, { status });
 const details = (data) => json({ data });
 const refusal = (code) => json({ error: code, code }, 404);
 
-function fixture() {
+function serverKey() {
+  const device = new cryptoVault.DeviceKey();
+  try {
+    return device.publicKey();
+  } finally {
+    device.free();
+  }
+}
+
+function fixture(t, access = "only_my_devices") {
   const id = randomUUID();
   const origin = `https://${id}.example.test`;
   globalThis.location = { origin };
@@ -46,20 +62,29 @@ function fixture() {
     cryptoVault.recoverySlot(key, cryptoVault.newSlotId(), "Recovery Key", recovery),
     cryptoVault.passwordSlot(key, cryptoVault.newSlotId(), "Password", password),
   ];
-  const makeHeader = (body) => ({
-    ...body,
+  const makeHeader = ({ scheme, kid, verifier, epoch, seal, slots }) => ({
+    scheme,
+    kid,
+    verifier,
+    epoch,
+    seal,
     createdAt: time,
     updatedAt: time,
-    slots: body.slots.map((slot) => ({ ...slot, stale: false, createdAt: time, updatedAt: time })),
+    slots: slots.map((slot) => ({ stale: false, ...slot, createdAt: time, updatedAt: time })),
   });
-  const launched = cryptoVault.createVault(key, identity, slots, null, 2);
+  const launched =
+    access === "server"
+      ? cryptoVault.createVault(key, identity, [], serverKey(), 2)
+      : cryptoVault.createVault(key, identity, slots, null, 2);
   const initial = makeHeader(launched);
   let header = initial;
   let sharing = { ...launched.sharing, revision: launched.sharing.revision + 1 };
   let retired = [];
-  let members = [];
   let seq = 0;
   let breakSave = false;
+  let intercept;
+  const requests = [];
+  const cursors = [];
   const rows = new Map();
   const sent = [];
   const devices = [];
@@ -69,6 +94,7 @@ function fixture() {
   }
   function sync(body) {
     const { cursor, push } = syncRequestSchema.parse(body);
+    cursors.push(cursor);
     sent.push(...push);
     const accepted = [];
     const rejected = [];
@@ -93,45 +119,86 @@ function fixture() {
     }
     return json({ accepted, rejected, pull, cursor: seq, more: false });
   }
+  function respond(path, { method, body }) {
+    switch (path) {
+      case "/api/auth/vault/next":
+        return details({ epoch: 1 });
+      case "/api/auth/vault/server":
+        return details({ publicKey: serverKey() });
+      case "/api/auth/vault/open":
+        assert.equal(method, "POST");
+        openVaultRequestSchema.parse(JSON.parse(body));
+        assert(header.slots.some(({ kind }) => kind === "server"));
+        return details({ kid: header.kid, sealed: "server-reply" });
+      case "/api/auth/vault/retired":
+        return json({ items: retired, total: retired.length });
+      case "/api/auth/sharing":
+        return details(sharing);
+      case "/api/auth/sharing/groups":
+        return json({ items: [], total: 0 });
+      case "/api/auth/vault":
+        if (method === "POST") {
+          assert.equal(header, null);
+          const created = createVaultRequestSchema.parse(JSON.parse(body));
+          header = makeHeader(created);
+          sharing = { ...created.sharing, revision: 1 };
+          return details(header);
+        }
+        if (method === "PATCH") {
+          const {
+            epoch,
+            seal,
+            add = [],
+            replace = [],
+            remove = [],
+          } = changeVaultRequestSchema.parse(JSON.parse(body));
+          assert.equal(epoch, header.epoch);
+          const gone = new Set([...remove, ...replace.map(({ id }) => id)]);
+          const kept = header.slots.filter(({ id }) => !gone.has(id));
+          header = makeHeader({
+            ...header,
+            seal,
+            epoch: epoch + 1,
+            slots: [...kept, ...replace, ...add],
+          });
+          return details(header);
+        }
+        assert.equal(method, "GET");
+        return header ? details(header) : refusal("VAULT_MISSING");
+      case "/api/auth/vault/rotate": {
+        const now = rotateVaultRequestSchema.parse(JSON.parse(body));
+        assert.equal(now.epoch, header.epoch);
+        retired = [
+          ...retired,
+          {
+            kid: header.kid,
+            epoch: header.epoch,
+            seal: now.retiredSeal,
+            wrap: now.retiredWrap,
+            nextKid: now.kid,
+            retiredAt: time,
+          },
+        ];
+        header = makeHeader({ scheme: header.scheme, ...now, epoch: header.epoch + 1 });
+        sharing = { ...now.sharing, revision: sharing.revision + 1 };
+        return details(header);
+      }
+      case "/api/v1/sync":
+        return sync(JSON.parse(body));
+      default:
+        illegal.push(path);
+        throw new Error("Unexpected route");
+    }
+  }
   const account = {
     id,
     username: "test",
     typedUsername: "test",
     exportKeys: [],
-    async request(path, { method, body }) {
-      switch (path) {
-        case "/api/auth/vault/retired":
-          return json({ items: retired, total: retired.length });
-        case "/api/auth/sharing":
-          return details(sharing);
-        case "/api/auth/sharing/groups":
-          return json({ items: members, total: members.length });
-        case "/api/auth/vault":
-          assert.equal(method, "GET");
-          return header ? details(header) : refusal("VAULT_MISSING");
-        case "/api/auth/vault/rotate": {
-          const now = JSON.parse(body);
-          retired = [
-            ...retired,
-            {
-              kid: header.kid,
-              epoch: header.epoch,
-              seal: now.retiredSeal,
-              wrap: now.retiredWrap,
-              nextKid: now.kid,
-              retiredAt: time,
-            },
-          ];
-          header = makeHeader({ scheme: header.scheme, ...now, epoch: header.epoch + 1 });
-          sharing = { ...now.sharing, revision: sharing.revision + 1 };
-          return details(header);
-        }
-        case "/api/v1/sync":
-          return sync(JSON.parse(body));
-        default:
-          illegal.push(path);
-          throw new Error("Unexpected route");
-      }
+    async request(path, init) {
+      requests.push(path);
+      const send = (request = init) => respond(path, request);
+      return intercept ? intercept(path, init, send) : send();
     },
   };
   function client(exportKeys = [], end = () => undefined) {
@@ -143,12 +210,26 @@ function fixture() {
     for (const lock of devices) lock.close();
     await forgetKept(origin);
   }
+  t.after(close);
   return {
+    id,
     key,
+    requests,
+    cursors,
+    intercept(handler) {
+      intercept = handler;
+    },
+    restore(backup) {
+      rows.clear();
+      for (const [key, row] of backup) rows.set(key, row);
+      seq = Math.max(0, ...[...rows.values()].map(({ seq }) => seq));
+    },
+    markPasswordStale() {
+      cryptoVault.findPasswordSlot(header).stale = true;
+    },
     recovery,
     password,
     client,
-    close,
     put,
     rows,
     sent,
@@ -164,9 +245,6 @@ function fixture() {
       header = null;
       rows.clear();
     },
-    extraMember() {
-      members = [{ id: "unexpected", kid: "group-key", epoch: 1, manager: true, accepted: true }];
-    },
     failSave() {
       breakSave = true;
     },
@@ -174,8 +252,7 @@ function fixture() {
 }
 
 async function filled(t) {
-  const backend = fixture();
-  t.after(backend.close);
+  const backend = fixture(t);
   const { lock, store } = backend.client([backend.password]);
   const start = await store.load();
   const saved = await store.save(start.habits, [habit]);
@@ -244,17 +321,28 @@ test("a known start-over drops access to the previous account records", async (t
   await assert.rejects(store.load(), Locked);
   assert.equal(lock.status, "started_over");
   assert.equal(lock.kid, null);
+  assert.deepEqual(await cache(backend.id).load(), []);
 });
 
 test("unexpected sharing memberships prevent key rotation", async (t) => {
   const { backend, lock, store } = await filled(t);
-  backend.extraMember();
+  const member = { id: "unexpected", kid: "group-key", epoch: 1, manager: true, accepted: true };
   const before = lock.kid;
-  await assert.rejects(
-    store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
-    { code: "TAMPERED" }
-  );
-  assert.equal(lock.kid, before);
+  for (const groups of [
+    { items: [member], total: 1 },
+    { items: [], total: 1 },
+    { items: [member], total: 0 },
+  ]) {
+    backend.intercept((path, _init, send) =>
+      path === "/api/auth/sharing/groups" ? json(groups) : send()
+    );
+    await assert.rejects(
+      store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
+      { code: "TAMPERED" }
+    );
+    assert.equal(lock.kid, before);
+    assert(!backend.requests.includes("/api/auth/vault/rotate"));
+  }
   assert.equal((await store.load()).habits[0].name, habit.name);
 });
 
@@ -326,4 +414,278 @@ test("reload finds a committed change once after a connection fails", async (t) 
   const retried = await store.save(saved.habits, next);
   assert(retried.rejected);
   assert.equal(retried.habits[0].completions.length, 1);
+});
+
+test("the first sign-in recovers a default server vault after a lost creation reply", async (t) => {
+  const backend = fixture(t);
+  backend.conceal();
+  backend.intercept((path, { method }, send) => {
+    const reply = send();
+    if (path === "/api/auth/vault" && method === "POST") throw new TypeError("Reply lost");
+    return reply;
+  });
+  const { lock, store } = backend.client();
+  await store.load();
+  assert.equal(lock.access, "server");
+  assert.deepEqual(
+    lock.slots.map(({ kind }) => kind),
+    ["server"]
+  );
+  assert(!backend.requests.includes("/api/auth/vault/open"));
+  assert.equal((await store.save([], [habit])).rejected, false);
+  assert.equal(backend.rows.get("habitswalk").data.kid, lock.kid);
+});
+
+test("a server open reply must name the requested key before it can be opened", async (t) => {
+  const backend = fixture(t, "server");
+  // The browser package has no server implementation. Stub only the device's
+  // handoff of the fixture key, keeping standing and record operations real.
+  const opened = t.mock.method(
+    cryptoVault.DeviceKey.prototype,
+    "open",
+    (_memory, header, account, sealed) => {
+      assert.equal(header.kid, cryptoVault.keyId(backend.key));
+      assert.equal(account, backend.id);
+      assert.equal(sealed, "server-reply");
+      return backend.key;
+    }
+  );
+  backend.intercept(async (path, _init, send) => {
+    const reply = send();
+    if (path !== "/api/auth/vault/open") return reply;
+    const { data } = await reply.json();
+    return details({ ...data, kid: "different" });
+  });
+  const { lock, store } = backend.client();
+  await assert.rejects(store.load(), { status: "unproven" });
+  assert.equal(opened.mock.callCount(), 0);
+  assert.equal(backend.cursors.length, 0);
+  backend.intercept(null);
+  // A matching id alone isn't enough if the handed-off key cannot open this vault.
+  opened.mock.mockImplementationOnce(() => cryptoVault.generateKeys());
+  await assert.rejects(store.load(), { status: "unproven" });
+  assert.equal(opened.mock.callCount(), 1);
+  assert.equal(backend.cursors.length, 0);
+  await store.load();
+  assert.equal(opened.mock.callCount(), 2);
+  assert.equal(lock.access, "server");
+  const saved = await store.save([], [habit]);
+  assert.deepEqual(saved.habits, [habit]);
+});
+
+test("rotation cannot report device-only access while the server keeps its key", async (t) => {
+  const backend = fixture(t);
+  backend.conceal();
+  const { lock, store } = backend.client();
+  await store.load();
+  await store.save([], [habit]);
+  const before = backend.cursors.length;
+  backend.intercept((path, _init, send) =>
+    path === "/api/auth/vault/rotate" ? new Response(null, { status: 204 }) : send()
+  );
+  await assert.rejects(
+    store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
+    { code: "TAMPERED" }
+  );
+  assert.equal(lock.access, "server");
+  assert.equal(backend.cursors.length, before);
+  backend.intercept((path, _init, send) => {
+    const reply = send();
+    if (path === "/api/auth/vault/rotate") throw new TypeError("Reply lost");
+    return reply;
+  });
+  const loaded = await store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false));
+  assert.deepEqual(loaded.habits, [habit]);
+  assert.equal(lock.access, "only_my_devices");
+  assert.equal(backend.rows.get("habitswalk").data.kid, lock.kid);
+});
+
+for (const field of ["seal", "epoch"]) {
+  test(`a different ${field} in the saved header stops sync`, async (t) => {
+    const { backend, lock, store } = await filled(t);
+    const before = backend.cursors.length;
+    backend.intercept(async (_path, { method }, send) => {
+      const reply = send();
+      if (method !== "PATCH") return reply;
+      const { data } = await reply.json();
+      return details({ ...data, [field]: field === "seal" ? "different" : data.epoch + 1 });
+    });
+    await assert.rejects(
+      store.secure(() => lock.replaceRecovery(cryptoVault.newRecoveryKey())),
+      { code: "TAMPERED" }
+    );
+    assert.equal(backend.cursors.length, before);
+  });
+}
+
+test("a missing wrap on a device slot is refused before sync", async (t) => {
+  const backend = fixture(t);
+  backend.intercept(async (path, _init, send) => {
+    const reply = send();
+    if (path !== "/api/auth/vault") return reply;
+    const { data } = await reply.json();
+    delete data.slots[0].wrap;
+    return details(data);
+  });
+  await assert.rejects(backend.client().store.load(), { code: "TAMPERED" });
+  assert.deepEqual(backend.cursors, []);
+});
+
+test("replaced and removed unlock methods stop working in a fresh session", async (t) => {
+  const { backend, lock, store } = await filled(t);
+  const recovery = cryptoVault.newRecoveryKey();
+  const passphrase = "a long passphrase";
+  await store.secure(() => lock.replaceRecovery(recovery));
+  await store.secure(() => lock.addPassphrase(passphrase));
+  const password = lock.slots.find(({ kind }) => kind === "password");
+  await store.secure(() => lock.remove(password.id));
+  await forgetKept(location.origin);
+  const next = backend.client([backend.password]);
+  await assert.rejects(next.store.load(), { status: "locked" });
+  await assert.rejects(next.lock.unlock({ recovery: backend.recovery }), /not right/);
+  await assert.rejects(next.lock.unlock({ passphrase: "another passphrase" }), /not right/);
+  assert.deepEqual((await next.store.secure(() => next.lock.unlock({ passphrase }))).habits, [
+    habit,
+  ]);
+  await forgetKept(location.origin);
+  const fresh = backend.client([backend.password]);
+  await assert.rejects(fresh.store.load(), { status: "locked" });
+  const result = await fresh.store.secure(() => fresh.lock.unlock({ recovery }));
+  assert.deepEqual(result.habits, [habit]);
+  await fresh.store.secure(() => fresh.lock.addPassword());
+  assert(fresh.lock.slots.some(({ kind }) => kind === "password"));
+  await fresh.store.secure(() => fresh.lock.allowServer());
+  assert.equal(fresh.lock.access, "server");
+});
+
+test("a previous export key renews the password slot for the next sign-in", async (t) => {
+  const { backend } = await filled(t);
+  const next = randomBytes(64);
+  await forgetKept(location.origin);
+  const changed = backend.client([next, backend.password]);
+  assert.deepEqual((await changed.store.load()).habits, [habit]);
+  await forgetKept(location.origin);
+  await assert.rejects(backend.client([backend.password]).store.load(), { status: "locked" });
+  assert.deepEqual((await backend.client([next]).store.load()).habits, [habit]);
+});
+
+test("recovery renews a stale password slot after a reset", async (t) => {
+  const { backend } = await filled(t);
+  await forgetKept(location.origin);
+  backend.markPasswordStale();
+  const reset = randomBytes(64);
+  const next = backend.client([reset]);
+  await assert.rejects(next.store.load(), { status: "locked" });
+  await next.store.secure(() => next.lock.unlock({ recovery: backend.recovery }));
+  await forgetKept(location.origin);
+  assert.deepEqual((await backend.client([reset]).store.load()).habits, [habit]);
+});
+
+test("a new session checks the newest cached record and restarts after a server restore", async (t) => {
+  const { backend, store, saved } = await filled(t);
+  const backup = new Map(backend.rows);
+  const completed = record(saved.habits[0], day, day);
+  await store.save(saved.habits, [completed]);
+  const stored = await cache(backend.id).load();
+  assert.equal(stored.length, 2);
+  assert.doesNotMatch(JSON.stringify(stored), /Secret walk|2024-02/);
+  const newest = Math.max(...stored.map(({ seq }) => seq));
+  const { completions, ...added } = { ...habit, id: "read", name: "Read" };
+  backend.put(
+    "habits",
+    added.id,
+    cryptoVault.sealValue(backend.key, recordDomain, "habits", added.id, added)
+  );
+  backend.cursors.length = 0;
+  assert.deepEqual((await backend.client().store.load()).habits, [
+    completed,
+    { ...added, completions },
+  ]);
+  assert.deepEqual(backend.cursors, [newest - 1, newest + 1]);
+  backend.restore(backup);
+  backend.cursors.length = 0;
+  assert.deepEqual((await backend.client().store.load()).habits, [habit]);
+  assert.deepEqual(backend.cursors, [newest, 0]);
+  assert.deepEqual(
+    (await cache(backend.id).load()).map(({ id }) => id),
+    [habit.id]
+  );
+});
+
+test("replacing a key survives a lost connection at every request and response", async (t) => {
+  const rotate = ({ store, lock }) =>
+    store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), true));
+  const baseline = await filled(t);
+  const start = baseline.backend.requests.length;
+  await rotate(baseline);
+  const paths = baseline.backend.requests.slice(start);
+  const rotation = paths.indexOf("/api/auth/vault/rotate");
+  assert(rotation >= 0);
+  assert(paths.includes("/api/v1/sync"));
+  for (const [index, path] of paths.entries()) {
+    for (const phase of ["request", "response"]) {
+      await t.test(`${index + 1} ${path} ${phase}`, async (step) => {
+        const session = await filled(step);
+        const { backend, lock } = session;
+        const before = lock.kid;
+        let count = 0;
+        backend.intercept((_path, _init, send) => {
+          const current = count++;
+          if (current < index) return send();
+          if (current === index && phase === "response") send();
+          throw new TypeError("Connection lost");
+        });
+        await assert.rejects(rotate(session), /Connection lost/);
+        backend.intercept(null);
+        lock.close();
+        await forgetKept(location.origin);
+        const next = backend.client([backend.password]);
+        const loaded = await next.store.load();
+        const committed = index > rotation || (index === rotation && phase === "response");
+        assert.equal(next.lock.kid !== before, committed);
+        assert.equal(loaded.unreadable, 0);
+        assert.deepEqual(loaded.habits, [habit]);
+        assert.equal(backend.rows.get("habitswalk").data.kid, next.lock.kid);
+        assert.equal(next.lock.reencrypting, false);
+      });
+    }
+  }
+});
+
+test("returning the unchanged header for a slot edit prevents sync", async (t) => {
+  const { backend, lock, store } = await filled(t);
+  const before = backend.cursors.length;
+  const previous = lock.slots;
+  backend.intercept((_path, { method }, send) =>
+    method === "PATCH" ? send({ method: "GET" }) : send()
+  );
+  await assert.rejects(
+    store.secure(() => lock.replaceRecovery(cryptoVault.newRecoveryKey())),
+    { code: "TAMPERED" }
+  );
+  assert.deepEqual(lock.slots, previous);
+  assert.equal(backend.cursors.length, before);
+});
+
+test("a vault error other than a missing vault cannot trigger creation", async (t) => {
+  const backend = fixture(t);
+  backend.intercept(() => refusal("VAULT_CONFLICT"));
+  await assert.rejects(backend.client().store.load(), { code: "VAULT_CONFLICT", httpStatus: 404 });
+  assert.deepEqual(backend.requests, ["/api/auth/vault"]);
+});
+
+test("rotation fails if the follow-up read cannot establish a trusted vault", async (t) => {
+  const { backend, lock, store } = await filled(t);
+  const before = backend.cursors.length;
+  backend.intercept((path, _init, send) => {
+    const reply = send();
+    if (path === "/api/auth/vault/rotate") backend.conceal();
+    return reply;
+  });
+  await assert.rejects(
+    store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
+    { code: "TAMPERED" }
+  );
+  assert.equal(lock.status, "unproven");
+  assert.equal(backend.cursors.length, before);
 });

@@ -78,7 +78,7 @@ async function setup(schedule = daily) {
     return links;
   }
   const { habits } = await store.load();
-  return { store, habits, sent, receive, link, open };
+  return { store, habits, sent, receive, link, open, account };
 }
 
 test("completed events use opaque IDs, replay once and leave voluntary logs independent", async () => {
@@ -211,4 +211,118 @@ test("a link made by another app does not block the next completion, but blocks 
   const stale = await store.save(habits, [{ ...habits[0], name: "Hike" }]);
   assert.equal(stale.rejected, true);
   assert.equal(sent.length, 1);
+});
+
+test("even a correctly sealed completion must have the same id inside and outside", async () => {
+  const { store, receive, habits, sent } = await setup();
+  receive(first, { id: second, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
+  const loaded = await store.load();
+  assert.equal(loaded.unreadable, 1);
+  assert.deepEqual(loaded.habits, habits);
+  const saved = await store.save(habits, [record(habits[0], day, day)]);
+  assert.equal(saved.rejected, true);
+  assert.equal(sent.length, 0);
+});
+
+test("a server cannot acknowledge an entry that was never sent", async () => {
+  const { store, account } = await setup();
+  account.request = async () =>
+    Response.json({
+      accepted: [{ kind: "habits", id: "unsent", seq: 2 }],
+      rejected: [],
+      cursor: 2,
+      more: false,
+      pull: [],
+    });
+  await assert.rejects(store.load(), /Unknown sync response/);
+});
+
+test("pagination stops immediately if the cursor repeats or goes backwards", async () => {
+  const { store, account } = await setup();
+  for (const cursor of [1, 0]) {
+    let calls = 0;
+    account.request = async () => {
+      assert.equal(++calls, 1);
+      return Response.json({ accepted: [], rejected: [], cursor, more: true, pull: [] });
+    };
+    await assert.rejects(store.load(), /Invalid sync cursor/);
+    assert.equal(calls, 1);
+  }
+});
+
+test("only an encryption conflict retries a load, and only once", async () => {
+  const { store, account } = await setup();
+  for (const [status, code, expected] of [
+    [409, "ENCRYPTION_REQUIRED", 2],
+    [400, "ENCRYPTION_REQUIRED", 1],
+    [409, "CONFLICT", 1],
+  ]) {
+    let calls = 0;
+    account.request = async () => {
+      calls++;
+      return Response.json({ error: code, code }, { status });
+    };
+    await assert.rejects(store.load(), expected === 1 ? /Sync failed/ : Error);
+    assert.equal(calls, expected);
+  }
+});
+
+test("an encryption conflict during save refreshes without resending the edit", async () => {
+  const { store, account, habits } = await setup();
+  const request = account.request;
+  let writes = 0;
+  let reads = 0;
+  account.request = async (path, init) => {
+    if (JSON.parse(init.body).push.length) {
+      writes++;
+      return Response.json({ error: "Key changed", code: "ENCRYPTION_REQUIRED" }, { status: 409 });
+    }
+    reads++;
+    return request(path, init);
+  };
+  const saved = await store.save(habits, [record(habits[0], day, day)]);
+  assert.equal(saved.rejected, true);
+  assert.deepEqual(saved.habits, habits);
+  assert.equal(writes, 1);
+  assert.equal(reads, 2);
+});
+
+test("duplicate or older rows cannot replace a newer revision", async () => {
+  const { store, account, receive } = await setup();
+  receive(first, { id: first, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
+  const latest = await store.load();
+  for (const seq of [2, 1]) {
+    account.request = async () =>
+      Response.json({
+        accepted: [],
+        rejected: [],
+        cursor: 2,
+        more: false,
+        pull: [{ kind: "completions", id: first, data: null, seq, updatedAt: seq }],
+      });
+    assert.deepEqual((await store.load()).habits, latest.habits);
+  }
+});
+
+test("a conflicting completion uses the server revision and its tombstone", async () => {
+  const { store, habits, account } = await setup();
+  const request = account.request;
+  account.request = async (path, init) => {
+    const { push } = JSON.parse(init.body);
+    if (!push.length) return request(path, init);
+    const [{ id, kind }] = push;
+    return Response.json({
+      accepted: [],
+      rejected: [{ kind, id, reason: "conflict", current: { data: null, seq: 2, updatedAt: 2 } }],
+      cursor: 2,
+      more: false,
+      pull: [],
+    });
+  };
+  const next = [record(habits[0], day, day)];
+  const saved = await store.save(habits, next);
+  assert.equal(saved.rejected, true);
+  assert.deepEqual(saved.habits, habits);
+  account.request = request;
+  assert.equal((await store.save(habits, next)).rejected, true);
 });
