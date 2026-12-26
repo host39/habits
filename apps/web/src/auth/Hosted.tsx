@@ -28,11 +28,43 @@ async function forget() {
   await forgetKept(location.origin);
 }
 
+// A signed-in tab holds a shared lock until it signs out or closes. Serialize the
+// check and acquisition so another startup cannot clear a key while we open it.
+async function prepareSession(lifetime?: AbortSignal, restored = false) {
+  if (!navigator.locks) {
+    if (!restored) await forget();
+    return;
+  }
+  await navigator.locks.request("habits.session.start", async () => {
+    if (!restored) {
+      await navigator.locks.request(sessionKey, { ifAvailable: true }, (alone) =>
+        alone ? forget() : undefined
+      );
+    }
+    if (!lifetime) return;
+    await new Promise<void>((ready, reject) => {
+      navigator.locks
+        .request(sessionKey, { mode: "shared" }, () => {
+          ready();
+          return new Promise<void>((release) => {
+            lifetime.addEventListener("abort", () => release(), { once: true });
+          });
+        })
+        .catch(reject);
+    });
+  });
+}
+
 type Screen =
   | { page: "loading" | "insecure" | "unavailable" | "leaving" }
   | { page: "retry"; retry: () => void; message: string }
   | { page: "form"; setup: boolean; message?: string }
-  | { page: "active"; account: NonNullable<Account>; verify: (signal: AbortSignal) => void };
+  | {
+      page: "active";
+      account: NonNullable<Account>;
+      verify: (signal: AbortSignal) => void;
+      dispose: () => void;
+    };
 
 function Credentials({
   setup,
@@ -42,7 +74,7 @@ function Credentials({
 }: {
   setup: boolean;
   message?: string;
-  open: (session: Session, username: string) => void;
+  open: (session: Session, username: string) => Promise<void>;
   refresh: () => void;
 }) {
   const [error, setError] = useState(message);
@@ -63,7 +95,14 @@ function Credentials({
     setError(undefined);
     setShow(false);
     try {
-      open(await signIn(fields, setup), String(fields.get("username")));
+      const session = await signIn(fields, setup);
+      try {
+        await open(session, String(fields.get("username")));
+      } catch {
+        wipe(session.exportKeys);
+        await signOut(session.token).catch(() => undefined);
+        throw new AccountError("Could not prepare this browser. Check site storage and try again.");
+      }
     } catch (failure) {
       const issue =
         failure instanceof AccountError
@@ -169,13 +208,14 @@ export default function Hosted({ children }: AccountProps) {
         const user = await current(session.token, signal);
         if (signal.aborted) return;
         if (user && !user.pending && !user.disabled) {
-          open({ user, token: session.token, exportKeys: [] }, session.username);
+          await open({ user, token: session.token, exportKeys: [] }, session.username, signal);
           return;
         }
         sessionStorage.removeItem(sessionKey);
         await forget();
+      } else {
+        await prepareSession();
       }
-      // Another tab can still be signed in when this fresh tab has no session of its own.
       const setup = await needsSetup(signal);
       if (!signal.aborted) setScreen({ page: "form", setup });
     }
@@ -199,28 +239,41 @@ export default function Hosted({ children }: AccountProps) {
     document.addEventListener("visibilitychange", resume);
     return () => {
       check?.abort();
+      screen.dispose();
       document.removeEventListener("visibilitychange", resume);
     };
   }, [screen]);
 
-  function open(
+  async function open(
     {
       user,
       exportKeys,
       token: initial,
     }: { user: UserResponse; token: string; exportKeys: Uint8Array[] },
-    typedUsername: string
+    typedUsername: string,
+    restoring?: AbortSignal
   ) {
     let token = initial;
     const storeSession = () =>
       sessionStorage.setItem(sessionKey, JSON.stringify({ token, username: typedUsername }));
-    storeSession();
     const lifetime = new AbortController();
+    // The last signed-in tab might have closed while this form was open.
+    try {
+      await prepareSession(lifetime.signal, Boolean(restoring));
+      if (restoring?.aborted) return lifetime.abort();
+      if (!restoring) storeSession();
+    } catch (error) {
+      lifetime.abort();
+      throw error;
+    }
+    function dispose() {
+      lifetime.abort();
+      wipe(exportKeys);
+    }
     function stop(): boolean {
       if (lifetime.signal.aborted) return false;
-      lifetime.abort();
+      dispose();
       sessionStorage.removeItem(sessionKey);
-      wipe(exportKeys);
       return true;
     }
     function expire() {
@@ -262,6 +315,7 @@ export default function Hosted({ children }: AccountProps) {
     }
     setScreen({
       page: "active",
+      dispose,
       async verify(signal) {
         const requestedToken = token;
         try {

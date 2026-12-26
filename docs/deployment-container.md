@@ -46,7 +46,7 @@ At the public proxy, set a finite timeout for reading responses from Habits and 
 
 1. Open the address in `AUTH_PUBLIC_URL`. The browser needs a secure context for RSAuth OPAQUE. Localhost meets this requirement.
 2. On **Set Up Habits**, enter your username, display name, **Setup Token** and a password of at least 12 characters. Select **Create Administrator**.
-3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. The browser keeps its session token in memory, so refreshing or closing the page requires signing in again. Returning to an open tab loads changes from other devices. A lost connection keeps the session, and **Try Again** reloads the saved habits.
+3. Create a habit, record a completion, sign out and sign in again. The hosted account stores records in PostgreSQL. Each tab keeps its session token in `sessionStorage`. Reloading the tab resumes a valid session. A fresh tab asks you to sign in. On a shared computer, select **Sign Out** to clear the browser’s saved encryption key. Returning to an open tab loads changes from other devices. A lost connection keeps the session, and **Try Again** reloads the saved habits.
 
 With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the encryption key and OPAQUE setup stable.
 

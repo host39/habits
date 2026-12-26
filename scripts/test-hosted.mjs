@@ -78,7 +78,7 @@ try {
   await button("Undo Last For Exercise").waitFor();
 
   // Another device removes the completion. Returning to this tab should show it.
-  const phone = await (await browser.newContext()).newPage();
+  let phone = await (await browser.newContext()).newPage();
   await phone.goto(`${address}/calendar`);
   await phone.locator('input[name="username"]').fill("test_admin");
   await phone.locator('input[name="password"]').fill(password);
@@ -195,6 +195,22 @@ try {
   await phone.getByRole("button", { name: "Unlock", exact: true }).click();
   await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
 
+  // The sign-in form opened while a peer was unlocked. Its key must end with the last tab.
+  const waiting = await phone.context().newPage();
+  await waiting.goto(`${address}/calendar`);
+  await waiting.getByRole("button", { name: "Sign In", exact: true }).waitFor();
+  await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
+  await phone.close();
+  phone = waiting;
+  await phone.locator('input[name="username"]').fill("test_admin");
+  await phone.locator('input[name="password"]').fill(password);
+  await phone.getByRole("button", { name: "Sign In", exact: true }).click();
+  await phone.getByRole("heading", { name: "Unlock Habits" }).waitFor();
+  assert.equal(await phone.getByText("Exercise", { exact: true }).count(), 0);
+  await phone.getByLabel("Recovery Key", { exact: true }).fill(recovery);
+  await phone.getByRole("button", { name: "Unlock", exact: true }).click();
+  await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
+
   // A known device refuses an omitted vault and never sends sync to that server.
   const vaultUrl = "**/api/auth/vault";
   const missing = (route) =>
@@ -260,7 +276,10 @@ try {
   await peer.locator('input[name="username"]').fill("test_admin");
   await peer.locator('input[name="password"]').fill(password);
   await peerButton("Sign In").click();
-  await peer.getByText("Private cross-tab habit", { exact: true }).waitFor();
+  await peer
+    .getByRole("region", { name: "Due Today", exact: true })
+    .getByText("Private cross-tab habit", { exact: true })
+    .waitFor();
   await page.route("**/api/**", (route) => route.abort());
   await peerButton("Account Menu").click();
   await peer.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
