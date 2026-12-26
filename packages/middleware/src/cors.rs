@@ -43,6 +43,7 @@ pub fn cors(options: CorsOptions) -> CorsLayer {
             REQUEST_ID_HEADER,
         ])
         .expose_headers([
+            crate::auth::ACCOUNT_ORIGIN,
             REQUEST_ID_HEADER,
             header::RETRY_AFTER,
             header::WWW_AUTHENTICATE,

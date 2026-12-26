@@ -1,3 +1,5 @@
+// Remove account link fragments before the router or any asynchronous startup.
+import "@web/auth/paths";
 import { loadRules } from "@habits/wasm";
 import { ErrorBoundary } from "@web/components/Error/ErrorBoundary";
 import { ErrorView } from "@web/components/Error/ErrorView";

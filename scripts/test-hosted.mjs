@@ -36,6 +36,7 @@ try {
     await button("Account Menu").click();
     await page.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
     await button("Sign In").waitFor();
+    assert.equal(await page.getByText("Forgot password?", { exact: true }).count(), 0);
     assert.equal(await page.getByText("Exercise", { exact: true }).count(), 0);
     assert.deepEqual(await page.evaluate(() => Object.entries(sessionStorage)), []);
     assert.equal(
