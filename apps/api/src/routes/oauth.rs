@@ -134,6 +134,8 @@ struct Authorization {
     resource: String,
     scope: Option<String>,
     state: Option<String>,
+    #[serde(default)]
+    decline: bool,
     code_challenge_method: String,
     code_challenge: String,
 }
@@ -167,6 +169,16 @@ async fn approve(
     let mut redirect = input
         .validate(issuer)
         .ok_or_else(|| DomainError::validation("The app sent an invalid connection request."))?;
+    redirect.query_pairs_mut().append_pair("iss", issuer);
+    if let Some(value) = &input.state {
+        redirect.query_pairs_mut().append_pair("state", value);
+    }
+    if input.decline {
+        redirect
+            .query_pairs_mut()
+            .append_pair("error", "access_denied");
+        return Ok(Json(json!({"redirect":redirect.as_str()})));
+    }
     let now = SystemTime::now()
         .try_into()
         .map_err(|_| AuthError::ReauthRequired)?;
@@ -198,13 +210,7 @@ async fn approve(
             challenge: input.code_challenge,
         },
     );
-    redirect
-        .query_pairs_mut()
-        .append_pair("code", &code)
-        .append_pair("iss", issuer);
-    if let Some(value) = input.state {
-        redirect.query_pairs_mut().append_pair("state", &value);
-    }
+    redirect.query_pairs_mut().append_pair("code", &code);
     Ok(Json(json!({"redirect":redirect.as_str()})))
 }
 
@@ -294,10 +300,12 @@ mod tests {
             resource: format!("{ISSUER}/api/v1/mcp"),
             scope: Some(SCOPE.into()),
             state: None,
+            decline: false,
             code_challenge_method: "S256".into(),
             code_challenge: CHALLENGE.into(),
         };
         assert!(input.validate(ISSUER).is_some());
+        input.decline = true;
         input.redirect_uri.push_str("/another");
         assert!(input.validate(ISSUER).is_none());
         input.redirect_uri = CALLBACK.into();

@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 // The only browser credential stays in Habits. The test app receives a code on
 // its own loopback callback, then uses the SDK's PKCE verifier to redeem it.
-async function authorize(browser, serverUrl, password, deviceOnly = false) {
+async function authorize(browser, serverUrl, password, decision = "allow") {
   const redirectUrl = "http://127.0.0.1:49112/callback";
   const state = randomBytes(24).toString("base64url");
   let client, verifier, tokens, start;
@@ -46,8 +46,9 @@ async function authorize(browser, serverUrl, password, deviceOnly = false) {
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign In", exact: true }).click();
   await page.getByText(new URL(redirectUrl).origin, { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Allow Read-Only Access" }).click();
-  if (deviceOnly) {
+  const action = decision === "cancel" ? "Cancel" : "Allow Read-Only Access";
+  await page.getByRole("button", { name: action, exact: true }).click();
+  if (decision === "device-only") {
     await page
       .getByRole("alert")
       .filter({ hasText: "Only your devices can open this account" })
@@ -60,6 +61,11 @@ async function authorize(browser, serverUrl, password, deviceOnly = false) {
   await page.close();
   assert.equal(query.get("state"), state);
   assert.equal(query.get("iss"), serverUrl.origin);
+  if (decision === "cancel") {
+    assert.deepEqual([...query.keys()].sort(), ["error", "iss", "state"]);
+    assert.equal(query.get("error"), "access_denied");
+    return;
+  }
   assert.deepEqual([...query.keys()].sort(), ["code", "iss", "state"]);
   const authorizationCode = query.get("code");
   assert.equal(await auth(provider, { serverUrl, authorizationCode }), "AUTHORIZED");
@@ -132,6 +138,7 @@ async function modelRoundTrip(client, tools) {
 
 export async function connect(browser, address, password) {
   const serverUrl = new URL("/api/v1/mcp", address);
+  await authorize(browser, serverUrl, password, "cancel");
   const token = await authorize(browser, serverUrl, password);
   const headers = { authorization: `Bearer ${token}` };
   const client = new Client({ name: "habits-test", version: "1" });
@@ -167,7 +174,7 @@ export async function connect(browser, address, password) {
     },
     async blocked() {
       await assert.rejects(search, /This account cannot be opened by the server/);
-      await authorize(browser, serverUrl, password, true);
+      await authorize(browser, serverUrl, password, "device-only");
     },
     async revoked() {
       await assert.rejects(search, (error) => error.code === 401);

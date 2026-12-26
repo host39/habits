@@ -43,6 +43,21 @@ Only accounts that let the server open their data can use the hosted connector.
 an app to keep it blocked if you later restore server access. The
 [on-device Copilot plugin](copilot.md) works with either setting.
 
+### Using a Read-Only Token
+
+For a client without OAuth, a signed-in client can create a token through the
+[RSAuth token API](https://github.com/atb00ker/rsauth/blob/869c17a/docs/integration.md#personal-access-tokens).
+Send `POST /api/auth/tokens` from your own recently authenticated Habits session.
+Use a descriptive name and choose how many days the connection should last.
+
+```json
+{"name":"My AI app","scopes":["read"],"expiresInDays":7}
+```
+
+The response shows the token once. Enter that token as the bearer credential for
+the MCP URL in your AI app. It appears in **Settings → Linked Apps**, where you
+can disconnect it.
+
 ### Protocol
 
 Habits advertises protected resource metadata in the MCP `401` challenge.
