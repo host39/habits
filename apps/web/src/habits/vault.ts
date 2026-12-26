@@ -279,7 +279,7 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
-  async function create(from: Crypto) {
+  async function create(from: Crypto, previous: Memory) {
     const epoch = vaultNextBodySchema.parse(await request(authRoutes.vaultNext)).data.epoch;
     const fresh = from.generateKeys();
     const body = from.createVault(
@@ -287,7 +287,7 @@ export function vault(account: NonNullable<Account>) {
       from.generateIdentity(account.id),
       [],
       await serverKey(),
-      Math.max(epoch, 1)
+      Math.max(epoch, (previous?.epoch ?? 0) + 1)
     );
     pending = fresh;
     try {
@@ -301,8 +301,7 @@ export function vault(account: NonNullable<Account>) {
   }
 
   async function adoptCreated(from: Crypto, previous: Memory) {
-    if (previous) throw tampered();
-    const created = await create(from);
+    const created = await create(from, previous);
     if (pending && from.keyId(pending) === created.kid) await accept(created, pending);
     else await fromServer(from, created, previous);
   }

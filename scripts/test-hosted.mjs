@@ -233,13 +233,18 @@ try {
   await phone.reload();
   await phone.getByRole("button", { name: "Correct Exercise", exact: true }).waitFor();
 
-  // A locked browser must confirm the deletion and reauthenticate before a reset.
+  // This browser last saw server access and misses the switch to device-only access.
+  const locked = phone;
+  const lockedButton = (name) => locked.getByRole("button", { name, exact: true });
+  await lockedButton("Account Menu").click();
+  await locked.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
+  await lockedButton("Sign In").waitFor();
   await privatize();
-  const locked = await (await browser.newContext()).newPage();
+
+  // A locked browser must confirm the deletion and reauthenticate before a reset.
   await locked.goto(address);
   await locked.locator('input[name="username"]').fill("test_admin");
   await locked.locator('input[name="password"]').fill(password);
-  const lockedButton = (name) => locked.getByRole("button", { name, exact: true });
   await lockedButton("Sign In").click();
   await lockedButton("Start Over").click();
   await locked
@@ -255,6 +260,10 @@ try {
   await lockedButton("Delete My Habits And Start Over").click();
   await lockedButton("New Habit").waitFor();
   assert.equal(await locked.getByText("Exercise", { exact: true }).count(), 0);
+  await lockedButton("New Habit").click();
+  await locked.getByLabel("Name", { exact: true }).fill("Private cross-tab habit");
+  await lockedButton("Create Habit").click();
+  await locked.getByRole("dialog").waitFor({ state: "detached" });
 
   // Existing devices acknowledge the reset before opening the new vault.
   await page.reload();
@@ -264,10 +273,7 @@ try {
 
   // A fresh tab does not end this tab's session. Signing out there clears this tab too.
   await page.goto(address);
-  await button("New Habit").click();
-  await page.getByLabel("Name", { exact: true }).fill("Private cross-tab habit");
-  await button("Create Habit").click();
-  await dialog.waitFor({ state: "detached" });
+  await due.getByText("Private cross-tab habit", { exact: true }).waitFor();
   const peer = await context.newPage();
   await peer.goto(address);
   const peerButton = (name) => peer.getByRole("button", { name, exact: true });
