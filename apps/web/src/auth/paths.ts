@@ -8,11 +8,11 @@ export const accountPath = {
 };
 
 type Landing = { path: string; token?: string };
+const linkPaths = [accountPath.recover, accountPath.enroll, accountPath.email];
 
 function captureLanding(): Landing | undefined {
   const { pathname, hash } = window.location;
-  const paths = [accountPath.recover, accountPath.enroll, accountPath.email];
-  if (!import.meta.env.HABITS_SERVER || !hash || !paths.includes(pathname)) return;
+  if (!import.meta.env.HABITS_SERVER || !hash || !linkPaths.includes(pathname)) return;
   window.history.replaceState(window.history.state, "", pathname);
 
   const fragment = hash.slice(1);
@@ -25,14 +25,22 @@ let landing = captureLanding();
 let revision = 0;
 const listeners = new Set<() => void>();
 
-if (import.meta.env.HABITS_SERVER)
+function replaceLanding(next: Landing | undefined) {
+  landing = next;
+  revision += 1;
+  for (const listener of listeners) listener();
+}
+
+if (import.meta.env.HABITS_SERVER) {
   window.addEventListener("hashchange", () => {
     const next = captureLanding();
-    if (!next) return;
-    landing = next;
-    revision += 1;
-    for (const listener of listeners) listener();
+    if (next) replaceLanding(next);
   });
+  // React may still hold the consumed fragment when the browser restores this document.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && linkPaths.includes(window.location.pathname)) replaceLanding(undefined);
+  });
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

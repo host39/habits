@@ -346,7 +346,14 @@ try {
     status: 201,
   });
   const invite = await newPage(browser);
-  await safeLanding(invite, `${RECOVERY_TEST_WEB}/auth/enroll#${invited.enrollment}`);
+  const invitationLink = `${RECOVERY_TEST_WEB}/auth/enroll#${invited.enrollment}`;
+  await safeLanding(invite, invitationLink);
+  await show(invite, "Choose a New Password");
+  await invite.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
+  );
+  await show(invite, "Recovery Unavailable");
+  await safeLanding(invite, invitationLink);
   await choosePassword(invite, "a password for the invited user");
   const invitedSession = await fixture.login("invited_user", "a password for the invited user");
   const { data: enrollment } = await fixture.request(authRoutes.enrollUser(invited.user.id), {
