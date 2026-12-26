@@ -11,6 +11,12 @@ key. For a device-only account, use an existing password slot or enter its recov
 plugin settings. The module refuses a missing or inconsistent vault. Sign in again if the Habits
 session ends. End the plugin session from Habits when removing its access.
 
+For a device-only account, Copilot reads only records encrypted with the current key.
+The plugin is read-only and cannot see whether your browser finished re-encrypting records.
+If any record still uses an older key, the tool stops without returning a partial result.
+Open Habits in your browser, sync and check Settings for unfinished re-encryption before
+trying again.
+
 The tools return habit names, ids and summaries. Tool results become part of the chat and can
 reach its provider. The Habits key and session are kept in Copilot's device secret storage.
 A Copilot browser is subject to the Copilot site's trust model.

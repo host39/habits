@@ -401,6 +401,13 @@ export default function EncryptionSettings({
           </button>
         )}
       </Row>
+      {encryption.reencrypting && (
+        <Row label="Re-encryption In Progress" note="Keep Habits open and sync to finish.">
+          <button type="button" onClick={() => work((store) => store.load())}>
+            Retry Sync
+          </button>
+        </Row>
+      )}
       {devicesOnly && (
         <>
           <Ways encryption={encryption} open={setDialog} work={work} />

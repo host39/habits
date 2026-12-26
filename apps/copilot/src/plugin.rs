@@ -262,24 +262,7 @@ async fn follow(
         serde_json::to_string(&checked).map_err(|_| "Could not remember the Habits vault.")?;
     write(place, Some(&checked)).await?;
     write_secret("habits-key", Some(&current.export())).await?;
-    let mut keys = BTreeMap::new();
-    let mut current = current;
-    loop {
-        let kid = current.kid().to_string();
-        let older = retired
-            .iter()
-            .find(|past| past.next_kid.as_deref() == Some(&kid))
-            .map(|past| current.open_retired(past))
-            .transpose()
-            .map_err(|_| "Invalid Habits key history.")?;
-        if keys.insert(kid, current).is_some() {
-            return Err("Invalid Habits key history.".into());
-        }
-        match older {
-            Some(older) => current = older,
-            None => return Ok(keys),
-        }
-    }
+    crate::records::record_keys(current, header.access(), &retired)
 }
 
 async fn unlock_device(header: &Header, memory: &Memory, session: &Session) -> Result<Keys> {
@@ -370,9 +353,9 @@ async fn read_profile(
                 if total > MAX_BYTES {
                     return Err("The Habits account exceeds the plugin’s data limit.".into());
                 }
-                let key = keys
-                    .get(&envelope.kid)
-                    .ok_or("A Habits record used an unknown key.")?;
+                let key = keys.get(&envelope.kid).ok_or(
+                    "A Habits record uses an unavailable key. Open Habits in your browser and sync to finish any pending re-encryption.",
+                )?;
                 Some((key, envelope))
             } else {
                 None

@@ -9,7 +9,7 @@ const cryptoVault = await import("@rsauth/vault");
 await cryptoVault.loadVault(module("rsauth_vault_wasm"));
 const { forgetKept } = await import("@rsauth/vault/kept");
 const { hosted, Locked } = await import("@web/habits/hosted");
-const { vault } = await import("@web/habits/vault");
+const { recordDomain, vault } = await import("@web/habits/vault");
 const { record } = await import("@web/habits/model");
 
 const day = "2024-02-29";
@@ -261,15 +261,59 @@ test("unexpected sharing memberships prevent key rotation", async (t) => {
 test("an interrupted sync resumes resealing records after rotating", async (t) => {
   const { backend, lock, store } = await filled(t);
   const before = lock.kid;
+  const recovery = cryptoVault.newRecoveryKey();
   backend.failSave();
   await assert.rejects(
-    store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
+    store.secure(() => lock.rotate(recovery, false)),
     /Connection lost after storage/
   );
-  const loaded = await store.load();
+  assert.equal(lock.reencrypting, true);
+  lock.close();
+  await forgetKept(globalThis.location.origin);
+  const next = backend.client();
+  await assert.rejects(next.store.load(), Locked);
+  const loaded = await next.store.secure(() => next.lock.unlock({ recovery }));
   assert.deepEqual(loaded.habits, [habit]);
-  assert.notEqual(lock.kid, before);
+  assert.notEqual(next.lock.kid, before);
+  assert.equal(backend.rows.get("habitswalk").data.kid, next.lock.kid);
+  assert.equal(next.lock.reencrypting, false);
+});
+
+test("a completed rotation refuses old-key changes after reopening the browser", async (t) => {
+  const { backend, lock, store } = await filled(t);
+  const original = lock.open("habits", habit.id, backend.rows.get("habitswalk").data);
+  const recovery = cryptoVault.newRecoveryKey();
+  await store.secure(() => lock.rotate(recovery, false));
+  assert.deepEqual((await store.load()).habits, [habit]);
   assert.equal(backend.rows.get("habitswalk").data.kid, lock.kid);
+  lock.close();
+  await forgetKept(globalThis.location.origin);
+
+  for (const data of [
+    { ...original, name: "Changed after rotation" },
+    { ...original, id: "extra", name: "Added after rotation" },
+  ]) {
+    backend.put(
+      "habits",
+      data.id,
+      cryptoVault.sealValue(backend.key, recordDomain, "habits", data.id, data)
+    );
+  }
+  const before = backend.sent.length;
+  const reopened = backend.client();
+  await assert.rejects(reopened.store.load(), Locked);
+  const loaded = await reopened.store.secure(() => reopened.lock.unlock({ recovery }));
+  assert.deepEqual(loaded.habits, []);
+  assert.equal(loaded.unreadable, 2);
+  assert.equal(loaded.refused, 2);
+  assert.equal(backend.sent.length, before);
+
+  const rotated = await reopened.store.secure(() =>
+    reopened.lock.rotate(cryptoVault.newRecoveryKey(), false)
+  );
+  assert.deepEqual(rotated.habits, []);
+  assert.equal(rotated.refused, 2);
+  assert.equal(backend.sent.length, before);
 });
 
 test("reload finds a committed change once after a connection fails", async (t) => {
