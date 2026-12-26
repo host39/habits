@@ -339,6 +339,17 @@ try {
     "Verified the original records and renewed password slot in a new browser.\n"
   );
 
+  // Let the provider's public-authentication window turn over while the email expires.
+  const expiryStart = await fixture.snapshot();
+  const expiry = await fixture.request(authRoutes.passwordForgot, { body: { email }, status: 202 });
+  const expiryMail = await fixture.mailAfter(expiryStart, email, "Reset your password");
+  await new Promise((resolve) => setTimeout(resolve, (expiry.data.expiresInSecs + 1) * 1000));
+  const expiredProof = await fixture.request(authRoutes.passwordReset, {
+    body: { token: new URL(fixture.linkFrom(expiryMail)).hash.slice("#token=".length) },
+    status: 401,
+  });
+  assert.equal(expiredProof.code, "INVALID_CODE");
+
   // Exercise enrollment handed over by a verified administrator through RSAuth.
   const { data: invited } = await fixture.request(authRoutes.inviteUser, {
     body: { username: "invited_user", displayName: "Invited User", role: "user" },
@@ -383,16 +394,6 @@ try {
 } finally {
   await browser.close();
 }
-const expiryStart = await fixture.snapshot();
-const expiry = await fixture.request(authRoutes.passwordForgot, { body: { email }, status: 202 });
-const expiryMail = await fixture.mailAfter(expiryStart, email, "Reset your password");
-await new Promise((resolve) => setTimeout(resolve, (expiry.data.expiresInSecs + 1) * 1000));
-const expiredProof = await fixture.request(authRoutes.passwordReset, {
-  body: { token: new URL(fixture.linkFrom(expiryMail)).hash.slice("#token=".length) },
-  status: 401,
-});
-assert.equal(expiredProof.code, "INVALID_CODE");
-
 let throttled = false;
 for (let retry = 0; retry < 15; retry += 1) {
   const result = await fixture.request(authRoutes.passwordForgot, {
