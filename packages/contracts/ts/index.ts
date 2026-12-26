@@ -24,7 +24,6 @@ import type { SealedRecord } from "@contracts/generated/SealedRecord";
 import type { SyncRecord } from "@contracts/generated/SyncRecord";
 import type { SyncRequest } from "@contracts/generated/SyncRequest";
 import type { SyncResponse } from "@contracts/generated/SyncResponse";
-import type { TaskiesCapability } from "@contracts/generated/TaskiesCapability";
 import { z } from "zod";
 
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
@@ -52,15 +51,9 @@ export type {
   SyncRecord,
   SyncRequest,
   SyncResponse,
-  TaskiesCapability,
 };
 
 export const REQUEST_ID_HEADER = "X-Request-Id";
-
-export const taskiesCapabilitySchema = z.strictObject({
-  app: z.literal("habits"),
-  enabled: z.boolean(),
-}) satisfies z.ZodType<TaskiesCapability>;
 
 export const rootResponseSchema = z.object({
   status: z.string(),

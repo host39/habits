@@ -7,12 +7,10 @@ pub mod records;
 mod tools;
 pub mod web;
 
-use axum::Json;
-use habits_contracts::{ErrorResponse, TaskiesCapability};
+use habits_contracts::ErrorResponse;
 use habits_middleware::{RsAuth, not_found};
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::config::AppState;
 
@@ -36,20 +34,8 @@ pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
         .layer(auth.guard());
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
-        .routes(routes!(taskies))
         .nest("/api", auth.router())
         .nest("/api/v1", protected)
-}
-
-#[utoipa::path(
-    get, path = "/api/v1/links/taskies", tag = "sync",
-    responses((status = OK, body = TaskiesCapability))
-)]
-async fn taskies() -> Json<TaskiesCapability> {
-    Json(TaskiesCapability {
-        app: "habits".to_owned(),
-        enabled: false,
-    })
 }
 
 #[cfg(test)]
@@ -66,15 +52,10 @@ mod tests {
     use crate::{AppDependencies, create_app};
 
     #[tokio::test]
-    async fn public_capability_and_preflight() {
+    async fn preflight_allows_supported_headers_and_omits_the_old_taskies_header() {
         let mut config = config();
         config.cors_allowed_origins = vec!["https://tasks.example.org".into()];
         let app = app_with(config).await;
-        let response = get(app.clone(), "/api/v1/links/taskies").await;
-        assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.body, json!({"app":"habits", "enabled":false}));
-        assert_eq!(response.headers["cache-control"], "no-store");
-
         let request = Request::builder()
             .method(Method::OPTIONS)
             .uri("/api/v1/sync")
@@ -94,14 +75,14 @@ mod tests {
         let allowed = headers["access-control-allow-headers"]
             .to_str()
             .expect("allowed headers");
-        for name in [
-            "authorization",
-            "content-type",
-            "x-taskies-link",
-            "x-client-name",
-        ] {
+        for name in ["authorization", "content-type", "x-client-name"] {
             assert!(allowed.split(',').any(|value| value.trim() == name));
         }
+        assert!(
+            !allowed
+                .split(',')
+                .any(|value| value.trim() == "x-taskies-link")
+        );
     }
 
     #[tokio::test]

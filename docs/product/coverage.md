@@ -12,5 +12,5 @@ The browser implements habit tracking and [statistics](metrics.md) on this devic
 | Milestones summary and link | [#5](https://github.com/host39/habits/issues/5) |
 | Shared API and persistence | [#11](https://github.com/host39/habits/issues/11) |
 | Authentication and security | [#10](https://github.com/host39/habits/issues/10), [#13](https://github.com/host39/habits/issues/13) |
-| End-to-end encryption | [#57](https://github.com/host39/habits/issues/57) |
+| End-to-end encryption | [#97](https://github.com/host39/habits/issues/97) |
 | Self-hosted operation | [#14](https://github.com/host39/habits/issues/14) |
