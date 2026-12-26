@@ -27,11 +27,13 @@ function saveFailure(result: SaveResult): string | undefined {
 }
 
 type Hosted = ReturnType<typeof hosted>;
-type Result = { habits: Habit[]; unreadable?: number };
+type Result = { habits: Habit[]; unreadable?: number; refused?: number };
+const replacedRecordNotice = "Some records used a replaced encryption key and were left out.";
 export type Encryption = {
   status: Status;
   slots: Vault["slots"];
   access: Vault["access"];
+  reencrypting: boolean;
   /** Does the work and shows its records. Returns what went wrong, or an empty text. */
   run: (work: (store: Hosted, vault: Vault) => Promise<Result>) => Promise<string>;
 };
@@ -59,10 +61,11 @@ export function useHabits(account: Account) {
   const vault = useRef<Vault | null>(null);
   const remote = useRef<Hosted | null>(null);
   useEffect(() => () => vault.current?.close(), []);
-  const [encryption, setEncryption] = useState<Pick<Encryption, "status" | "slots" | "access">>({
+  const [encryption, setEncryption] = useState<Omit<Encryption, "run">>({
     status: "loading",
     access: null,
     slots: [],
+    reencrypting: false,
   });
   const [state, setState] = useState(() =>
     account ? { habits: [] as Habit[], revision: null, error: "" } : initialHabits()
@@ -84,17 +87,18 @@ export function useHabits(account: Account) {
     }
     focus.current = null;
   }, [saving]);
-  function show({ habits, unreadable = 0 }: Result) {
+  function show({ habits, unreadable = 0, refused = 0 }: Result) {
     setState({ habits, revision: null, error: "" });
-    if (unreadable)
+    if (refused) setNotice(replacedRecordNotice);
+    else if (unreadable)
       setNotice("Some encrypted records could not be opened. They are not shown, and were kept.");
     follow();
   }
   /** Shows the account's encryption. A locked device keeps nothing on the screen. */
   function follow() {
     if (!vault.current) return;
-    const { status, slots, access } = vault.current;
-    setEncryption({ status, slots, access });
+    const { status, slots, access, reencrypting } = vault.current;
+    setEncryption({ status, slots, access, reencrypting });
     const closed = blocksSync(status);
     if (closed) setState({ habits: [], revision: null, error: "" });
     return closed;
@@ -133,9 +137,9 @@ export function useHabits(account: Account) {
     async function refresh() {
       if (document.visibilityState !== "visible") return;
       try {
-        const habits = await remote.current?.refresh();
+        const result = await remote.current?.refresh();
         if (cancelled) return;
-        if (habits) show({ habits });
+        if (result) show(result);
         else follow();
       } catch {
         // Keep the last loaded habits. Saving reports connection problems.
@@ -173,7 +177,11 @@ export function useHabits(account: Account) {
       const { rejected, ...result } = await remote.current.save(state.habits, next);
       show(result);
       setNotice(
-        rejected ? "Some changes were not saved. Review the latest data before retrying." : ""
+        result.refused
+          ? replacedRecordNotice
+          : rejected
+            ? "Some changes were not saved. Review the latest data before retrying."
+            : ""
       );
       return !rejected;
     } catch {

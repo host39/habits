@@ -21,6 +21,9 @@ serde_json.workspace = true
 url.workspace = true
 zeroize = "1.9.0"
 
+[dev-dependencies]
+rsauth = { workspace = true, features = ["vault"] }
+
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 dbg_macro = "deny"

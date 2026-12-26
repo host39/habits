@@ -51,6 +51,8 @@ async function setup(schedule = daily) {
   const store = hosted(account, {
     status: "unlocked",
     kid,
+    reencrypting: false,
+    refuses: () => false,
     follow: async () => "unlocked",
     seal,
     open,
@@ -181,7 +183,7 @@ test("a refresh reports changes from another device once", async () => {
   const { store, receive } = await setup();
   assert.equal(await store.refresh(), null);
   receive(first, { id: first, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
-  const habits = await store.refresh();
+  const { habits } = await store.refresh();
   assert.equal(habits[0].completions.length, 1);
   assert.equal(await store.refresh(), null);
 });
@@ -191,7 +193,7 @@ test("a save waits for a refresh that is already running", async () => {
   receive(first, { id: first, habitId: "walk", day, recordedAt: "2024-02-29T11:00:00Z" });
   const refreshing = store.refresh();
   const saving = store.save(habits, [record(habits[0], day, day)]);
-  assert.equal((await refreshing)[0].completions.length, 1);
+  assert.equal((await refreshing).habits[0].completions.length, 1);
   assert.equal((await saving).rejected, true);
   assert.equal(sent.length, 0);
 });

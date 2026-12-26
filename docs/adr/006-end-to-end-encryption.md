@@ -19,7 +19,10 @@ key. Device-only mode protects future writes and cannot revoke data already seen
 Devices use RSAuth's vault standing, account memory, and kept-browser keys. A locked device sends
 nothing. A device that sees an inconsistent vault refuses to sync. A device notified that the
 account started over clears the old records before asking to open the account again. Rotation
-reseals old records as a device syncs and can resume after an interruption.
+reseals old records as a device syncs and can resume after an interruption. In device-only mode,
+the browser takes a full sync before it marks replaced keys as refused in local storage. Once
+marked, records under those keys are omitted from the UI with a notice and are never resealed.
+Settings shows when re-encryption is still in progress.
 
 The shared Rust engine in `packages/device` uses `habits-domain` for schedules, completion history
 and statistics. The browser calls it through WASM. The hosted connector authorizes each job,
@@ -33,3 +36,9 @@ The server can observe ids, sizes, sequence numbers and update times. With a ser
 open account content. See [server data](../server-data.md) for the field inventory and
 [RSAuth ADR-029](https://github.com/atb00ker/rsauth/blob/869c17a/docs/adr/029-server-vault-slot.md)
 for access and key trust details.
+
+The re-encryption checkpoint belongs to each browser. A browser that has yet to reach the
+checkpoint can still accept data authenticated by a replaced key while it resumes re-encryption.
+A server that held that key can supply records during this window. Sync also cannot prove that
+the server returned every record or that it returned the latest copy of a record sealed under
+the active key.

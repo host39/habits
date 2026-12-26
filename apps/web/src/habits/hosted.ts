@@ -26,6 +26,7 @@ type Entry = {
   raw: Raw;
   kid: string | null;
   failed?: boolean;
+  refused?: boolean;
 };
 type Change = Pick<PushChange, "kind" | "id" | "base"> & { data: Data };
 
@@ -106,8 +107,13 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     return result;
   }
 
-  function read(kind: Kind, id: string, raw: Raw): Pick<Entry, "data" | "kid" | "failed"> {
+  function read(
+    kind: Kind,
+    id: string,
+    raw: Raw
+  ): Pick<Entry, "data" | "kid" | "failed" | "refused"> {
     if (!raw) return { data: null, kid: null };
+    if (vault.refuses(raw.kid)) return { data: null, kid: raw.kid, failed: true, refused: true };
     try {
       const value = vault.open(kind, id, raw);
       const data = kind === "habits" ? habitSchema.parse(value) : completionSchema.parse(value);
@@ -204,10 +210,15 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     const first = key === null;
     const changed = !first && next !== key;
     key = next;
-    if (first) await restore();
+    if (first && !vault.reencrypting) await restore();
     if (changed) {
       for (const [id, entry] of records) {
-        records.set(id, { ...entry, ...read(entry.kind, entry.id, entry.raw) });
+        records.set(id, {
+          ...entry,
+          failed: false,
+          refused: false,
+          ...read(entry.kind, entry.id, entry.raw),
+        });
       }
     }
     return changed;
@@ -238,7 +249,8 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
     for (let round = 0; round < 3; round++) {
       const changes: Change[] = [];
       for (const { kind, id, seq, data, kid } of records.values()) {
-        if (data && kid !== vault.kid) changes.push({ kind, id, base: seq, data });
+        if (data && kid && kid !== vault.kid && !vault.refuses(kid))
+          changes.push({ kind, id, base: seq, data });
       }
       if (!changes.length) return;
       await send(changes);
@@ -260,11 +272,30 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
   }
 
   async function exchange(changes: Change[] = []) {
+    // The incremental cursor and sealed cache alone cannot establish that all rows were resealed.
+    const full = vault.reencrypting;
+    if (full) reset();
     const rejected = await send(changes);
     await repair();
+    if (
+      full &&
+      [...records.values()].every(({ kid }) => !kid || kid === vault.kid || vault.refuses(kid))
+    ) {
+      vault.finishReencryption();
+    }
+    if (full) await saved.clear().catch(() => undefined);
     await keep();
+    // Another tab can have finished while this tab was waiting for sync or storage.
+    for (const entry of records.values()) {
+      if (entry.kid && vault.refuses(entry.kid)) {
+        entry.data = null;
+        entry.failed = true;
+        entry.refused = true;
+      }
+    }
     const unreadable = [...records.values()].filter(({ failed }) => failed).length;
-    return { habits: snapshot(), rejected, unreadable };
+    const refused = [...records.values()].filter((entry) => entry.refused).length;
+    return { habits: snapshot(), rejected, unreadable, refused };
   }
 
   /** Follows the key first, and once more when it changed in between. */
@@ -351,7 +382,7 @@ export function hosted(account: NonNullable<Account>, vault: Vault) {
         const seen = cursor;
         const switched = await follow();
         const result = await exchange();
-        return cursor === seen && !switched ? null : result.habits;
+        return cursor === seen && !switched && !result.unreadable ? null : result;
       }),
     save: (previous: Habit[], next: Habit[]) =>
       serial(async () => {

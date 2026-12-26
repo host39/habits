@@ -103,6 +103,28 @@ export function vault(account: NonNullable<Account>) {
   let retired: RetiredKey[] = [];
   const known = new Map<string, Keys>();
 
+  function checkpointPlace(kid: string) {
+    return `habits.reencrypted.v1.${account.id}.${kid}`;
+  }
+
+  function complete(kid: string) {
+    return localStorage.getItem(checkpointPlace(kid)) === "1";
+  }
+
+  function refuses(kid: string) {
+    const current = header?.kid;
+    if (!current || kid === current) return false;
+    if (complete(current)) return true;
+    if (!known.has(kid)) return false;
+    // The verified chain starts at the current key. A checkpoint also closes the
+    // keys before it, even if the server only supplied some of them at the time.
+    for (const newer of known.keys()) {
+      if (newer === kid) return false;
+      if (complete(newer)) return true;
+    }
+    return false;
+  }
+
   function lock() {
     keys = null;
     pending = undefined;
@@ -408,12 +430,29 @@ export function vault(account: NonNullable<Account>) {
     get kid(): string | null {
       return status === "unlocked" ? (header?.kid ?? null) : null;
     },
+    get reencrypting(): boolean {
+      const current = header;
+      return (
+        status === "unlocked" &&
+        current !== null &&
+        access(current) === "only_my_devices" &&
+        !complete(current.kid)
+      );
+    },
+    refuses,
+    /** Call after a complete sync has verified that no records still need resealing. */
+    finishReencryption() {
+      const current = unlocked().header;
+      if (access(current) !== "only_my_devices") return;
+      localStorage.setItem(checkpointPlace(current.kid), "1");
+    },
     seal(kind: Kind, id: string, data: unknown): Envelope {
       const { crypto, keys } = unlocked();
       return crypto.sealValue(keys, recordDomain, kind, id, data);
     },
     /** Throws for a record that was changed, moved, or sealed with a key this device lacks. */
     open(kind: Kind, id: string, envelope: Envelope): unknown {
+      if (refuses(envelope.kid)) throw new VaultError("This record uses a replaced key.");
       const key = known.get(envelope.kid);
       if (!crypto || !key) throw new VaultError("This record has an unknown key.");
       return crypto.openValue(key, recordDomain, kind, id, envelope);
