@@ -162,6 +162,13 @@ try {
   assert.equal(link.search + link.hash, "");
   await leave();
 
+  await page.goto(`${address}/auth/recover`);
+  await page.getByRole("heading", { name: "Recovery Unavailable", exact: true }).waitFor();
+  assert.equal(await button("Send Recovery Email").count(), 0);
+  await page.getByRole("link", { name: "Back to Sign In", exact: true }).press("Enter");
+  await page.waitForURL(new URL("/", address).href);
+  await button("Sign In").waitFor();
+
   // Opening a saved link while signed out should resume on that habit after sign-in.
   await page.goto(link.href);
   await credentials();
