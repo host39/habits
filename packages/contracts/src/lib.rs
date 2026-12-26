@@ -15,7 +15,9 @@ pub mod sync;
 
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
-pub use crate::habits::{Cadence, Completion, Group, Habit, HabitSummary, Link, LinkApp, Schedule};
+pub use crate::habits::{
+    Cadence, Completion, Group, Habit, HabitChoice, HabitSummary, Link, LinkApp, Schedule,
+};
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
 pub use crate::sync::{
     AcceptedChange, PushChange, RecordData, RecordKind, RecordVersion, RejectedChange,

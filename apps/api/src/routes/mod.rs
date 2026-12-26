@@ -3,6 +3,7 @@
 #[cfg(feature = "docs")]
 pub mod docs;
 pub mod health;
+mod milestones;
 mod oauth;
 pub mod records;
 mod tools;
@@ -29,7 +30,10 @@ pub struct ApiDoc;
 
 /// Every documented route, collected into one router plus the OpenAPI document.
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
-    let protected = records::router().fallback(not_found).layer(auth.guard());
+    let protected = records::router()
+        .merge(milestones::router())
+        .fallback(not_found)
+        .layer(auth.guard());
     let router = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
         .nest("/api", auth.router())
@@ -236,6 +240,8 @@ mod tests {
         for required in [
             "/api/auth/me",
             "/api/auth/vault/open",
+            "/api/v1/habits",
+            "/api/v1/habits/00000000-0000-4000-8000-000000000001/summary",
             "/api/v1/sync",
             "/api/admin/users",
             "/api/auth/tokens",

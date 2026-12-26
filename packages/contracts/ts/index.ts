@@ -8,6 +8,7 @@ import type { Completion } from "@contracts/generated/Completion";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { Group } from "@contracts/generated/Group";
 import type { Habit } from "@contracts/generated/Habit";
+import type { HabitChoice } from "@contracts/generated/HabitChoice";
 import type { HabitSummary } from "@contracts/generated/HabitSummary";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
 import type { Link } from "@contracts/generated/Link";
@@ -38,6 +39,7 @@ export type {
   Completion,
   Group,
   Habit,
+  HabitChoice,
   HabitSummary,
   Link,
   LinkApp,
@@ -204,6 +206,12 @@ export const habitSchema = z.strictObject({
     )
     .optional(),
 }) satisfies z.ZodType<Habit>;
+
+export const habitChoiceSchema = habitSchema.pick({
+  id: true,
+  name: true,
+  archived: true,
+}) satisfies z.ZodType<HabitChoice>;
 
 export const habitSummarySchema = z.strictObject({
   totalCompletions: z.int().nonnegative(),

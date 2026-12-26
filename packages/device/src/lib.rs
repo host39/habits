@@ -92,9 +92,9 @@ impl ProfileSync {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
-    total_completions: usize,
-    last_completion: Option<String>,
-    next_occurrence: Option<String>,
+    pub total_completions: usize,
+    pub last_completion: Option<String>,
+    pub next_occurrence: Option<String>,
 }
 
 impl Profile {
@@ -120,8 +120,12 @@ impl Profile {
         }
     }
 
+    pub fn habits(&self) -> impl ExactSizeIterator<Item = &Value> {
+        self.habits.values()
+    }
+
     pub fn search(&self, query: &str) -> impl Iterator<Item = &Value> {
-        self.habits.values().filter(move |habit| {
+        self.habits().filter(move |habit| {
             let name = habit["name"].as_str().unwrap_or_default();
             let archived = habit["archived"].as_bool().unwrap_or(false);
             matches_name(name, archived, query)

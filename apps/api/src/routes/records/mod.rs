@@ -69,7 +69,7 @@ mod tests {
     use crate::helpers::testing::{app, get};
 
     #[tokio::test]
-    async fn documents_only_protected_encrypted_record_sync() {
+    async fn documents_protected_encrypted_sync_and_read_only_summaries() {
         let doc = get(app().await, "/doc").await.body;
         let paths = &doc["paths"];
         let sync = &paths["/api/v1/sync"]["post"];
@@ -78,12 +78,16 @@ mod tests {
             sync["responses"]["401"]["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ErrorResponse",
         );
-        for removed in [
-            "/habits",
-            "/habits/{id}/summary",
-            "/sync/decrypt",
-            "/links/taskies",
-        ] {
+        assert_eq!(
+            paths["/api/v1/habits"]["get"]["security"],
+            json!([{"bearerAuth":[]}])
+        );
+        assert_eq!(
+            paths["/api/v1/habits/{id}/summary"]["get"]["security"],
+            json!([{"bearerAuth":[]}])
+        );
+        assert!(paths["/api/v1/habits"]["post"].is_null());
+        for removed in ["/sync/decrypt", "/links/taskies"] {
             assert!(paths[format!("/api/v1{removed}")].is_null());
         }
     }
