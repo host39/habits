@@ -2,26 +2,27 @@
    Text tokens are 4.5:1 or more (WCAG AA) on canvas and surface in their theme. */
 :root {
   color-scheme: light dark;
-  --hb-accent: light-dark(#47735c, #8fc3a2); /* Buttons, links, selection */
-  --hb-accent-hover: light-dark(#3b604c, #a9cdb8); /* Hover and pressed */
-  --hb-on-accent: light-dark(#f7f5f0, #171e24); /* Text and icons on an accent fill */
+  --hb-accent: light-dark(#1d6f4c, #6cc096); /* Buttons, links, selection */
+  --hb-accent-hover: light-dark(#175a3e, #93d4b1); /* Hover and pressed */
+  --hb-on-accent: light-dark(#fbf9f4, #171e24); /* Text and icons on an accent fill */
   --hb-canvas: light-dark(#f7f5f0, #171e24); /* Page background */
   --hb-surface: light-dark(#ffffff, #23303a); /* Cards, dialogs */
   --hb-line: light-dark(#dce3e8, #34424d); /* Borders, dividers */
   --hb-fg: light-dark(#23303a, #ece9e2); /* Body text */
   --hb-muted: light-dark(#56636e, #a3abb3); /* Secondary text */
-  --hb-day-done: light-dark(#6fa287, #6fa287); /* Done days (artwork, never text) */
-  --hb-day-partial: light-dark(#a9cdb8, #a9cdb8); /* Partly done days */
+  --hb-day-done: light-dark(#23855c, #23855c); /* Done days (artwork, never text) */
+  --hb-day-partial: light-dark(#6cc096, #6cc096); /* Partly done days */
   --hb-day-empty: light-dark(#dce3e8, #3a4a55); /* Empty or missed days */
-  --hb-today: light-dark(#e07a5f, #e07a5f); /* Today (artwork, never text) */
-  --hb-today-text: light-dark(#a84f33, #e07a5f); /* Today and missed as text */
+  --hb-day-skip: light-dark(#c5e6d3, #c5e6d3); /* Skipped day in the logo (artwork, never text) */
+  --hb-today: light-dark(#f2734a, #f2734a); /* Today (artwork, never text) */
+  --hb-today-text: light-dark(#a8431f, #f2734a); /* Today and missed as text */
   --hb-brand-ink: #23303a; /* logo and artwork only */
-  --hb-brand-paper: #f7f5f0; /* logo and artwork only */
-  --hb-brand-sage: #6fa287; /* logo and artwork only */
-  --hb-brand-sage-light: #a9cdb8; /* logo and artwork only */
-  --hb-brand-ember: #e07a5f; /* logo and artwork only */
-  --hb-brand-mist: #dce3e8; /* logo and artwork only */
-  --hb-brand-dim: #3a4a55; /* logo and artwork only */
+  --hb-brand-paper: #fbf9f4; /* logo and artwork only */
+  --hb-brand-edge: #e3dfd4; /* logo and artwork only */
+  --hb-brand-green: #23855c; /* logo and artwork only */
+  --hb-brand-green-light: #6cc096; /* logo and artwork only */
+  --hb-brand-coral: #f2734a; /* logo and artwork only */
+  --hb-brand-pale-green: #c5e6d3; /* logo and artwork only */
   --hb-font-heading: "Outfit", "Inter", system-ui, sans-serif;
   --hb-font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
