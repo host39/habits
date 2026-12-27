@@ -1,26 +1,25 @@
 # Habits Brand Guide
 
-Habits is a self-hosted habit tracker. Its look is calm and warm: an Ink tile, a Paper page, Sage for days that are done, and one warm colour, **Ember**, for today. Headings use Outfit and body text uses Inter.
+Habits is a self-hosted habit tracker. Its look is calm and clear: a Paper tile and page, two greens for days that are done, a pale green day for a skipped one, and one warm colour, **Coral**, for today. Headings use Outfit and body text uses Inter.
 
 In the repo, this guide and its folders live in `docs/brand/`.
 
 ## Logo
 
-The mark is Streak Grid: nine days of a success calendar, read left to right and top to bottom. Done days are Sage, partly done days are Sage Light, the one missed day is empty, and the last day, today, is Ember. It sits on an Ink tile.
+The mark is Streak Grid: twelve days of a success calendar in three rows of four, read left to right and top to bottom. Done days are Green, partly done days are Light Green, the one skipped day is Pale Green, and the last day, today, is Coral. Every day is a square. The main logo sits on a Paper tile.
 
 ## What's Inside
 
 Files ending in `-white` are for dark backgrounds.
 
 - `logo/svg` and `logo/png`: the logo in every form. PNGs are at 2x.
-  - `habits-icon`: the main logo, on the Ink tile. Default everywhere, on light and dark backgrounds.
-  - `habits-icon-light`: Paper tile with a Mist edge, for light pages that need a light icon.
+  - `habits-icon`: the main logo, on the Paper tile with a soft edge. Default everywhere, on light and dark backgrounds.
+  - `habits-mark`: the grid without the tile, where a tile would not fit.
   - `habits-wordmark` / `-white`: "Habits" in Outfit SemiBold, outlined.
   - `habits-lockup` / `-white`: icon plus wordmark, for headers and store pages.
-  - `habits-lockup-light-icon`: the light tile with the Ink wordmark.
-  - `habits-monochrome` / `-white`: one colour on transparent, the missed day as an outline, for print and stamps.
+  - `habits-monochrome` / `-white`: one colour on transparent, the skipped day as an outline, for print and stamps.
   - `habits-favicon`: bigger cells and narrower gaps, so the grid reads from 16 to 48 px.
-  - `habits-maskable`: full-bleed Ink with the grid inside the 80% safe zone.
+  - `habits-maskable`: full-bleed Paper with the grid inside the 80% safe zone.
 - `icons`: `icon-16` to `icon-1024` PNGs (16 to 48 use the favicon drawing), `favicon.ico` (16, 32, 48), `favicon.svg`, `apple-touch-icon-180.png` (full bleed, iOS rounds it), `android-chrome-192/512.png`, `maskable-512.png`.
 - `social`: `github-avatar-500` and `banner-1280x640` (repo social preview), SVG and PNG.
 - `colors`: `tokens.css` (CSS `light-dark()` variables), `tokens.json`, `palette.svg` and `palette.png`.
@@ -67,24 +66,23 @@ README header:
 - Smallest sizes: icon 16 px (use `icons/favicon.svg` at 48 px and below), lockup 120 px wide.
 - The name is "Habits", capital H, in the wordmark and in running text. "homelab" is one word.
 - Use the files as they are. Don't stretch, rotate, add shadows or gradients, or recolour outside the palette.
-- Keep the days in order. Only the last day, today, is Ember, and only one day is missed.
+- Keep the days in order and square. Only the last day, today, is Coral, and only one day is skipped.
 
 ## Colour
 
 | Name | Hex | Use |
 | --- | --- | --- |
-| Ink | #23303A | Tile, headings, text |
-| Paper | #F7F5F0 | Page background |
-| Sage | #6FA287 | Done days, shapes (artwork only, never text) |
-| Sage Light | #A9CDB8 | Partly done days |
-| Sage Text | #47735C | Buttons and links on light |
-| Sage Night | #8FC3A2 | Buttons and links on dark |
-| Ember | #E07A5F | Today (artwork only on light) |
-| Rust Text | #A84F33 | Today and missed as text on light |
-| Mist | #DCE3E8 | Empty days and borders on light |
-| Dim | #3A4A55 | Empty days on Ink |
+| Paper | #FBF9F4 | Logo tile |
+| Edge | #E3DFD4 | Tile edge |
+| Green | #23855C | Done days (artwork only) |
+| Light Green | #6CC096 | Partly done days; buttons and links on dark |
+| Coral | #F2734A | Today (artwork only on light) |
+| Pale Green | #C5E6D3 | The skipped day |
+| Ink | #23303A | Headings, text |
+| Green Text | #1D6F4C | Buttons and links on light |
+| Coral Text | #A8431F | Today and missed as text on light |
 
-Every text token in `colors/tokens.css` is 4.5:1 or more on its canvas and surface. Sage and Ember stay in artwork on light backgrounds.
+Every text token in `colors/tokens.css` is 4.5:1 or more on its canvas and surface.
 
 ## Type
 
