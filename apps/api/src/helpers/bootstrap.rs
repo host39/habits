@@ -1,6 +1,7 @@
 //! Composition root: parse configuration, install the logger, create the database pool, prepare the
 //! schema, and build the app. Every entrypoint starts here.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -8,7 +9,9 @@ use habits_core::BoxError;
 use habits_database::operations::migrate;
 use habits_database::{DbPool, Env};
 use habits_logger::LoggerOptions;
+use habits_middleware::auth::smtp_config;
 use habits_middleware::{RsAuth, auth_config};
+use rsauth::smtp::SmtpMailer;
 
 use crate::config::AppConfig;
 use crate::{AppDependencies, create_app};
@@ -30,13 +33,15 @@ impl ApiContext {
             level: config.log_level,
         })?;
 
+        let provider = auth_config(env.as_ref())?;
+        let smtp = smtp_config(env.as_ref(), &provider, config.environment.is_local())?;
         let db = habits_database::create_pool(&config.db);
         migrate::prepare(&db, config.auto_migrate).await?;
-        let auth = RsAuth::builder()
-            .config(auth_config(env.as_ref())?)
-            .pool(db.clone())
-            .build()
-            .await?;
+        let mut builder = RsAuth::builder().config(provider).pool(db.clone());
+        if let Some(smtp) = smtp {
+            builder = builder.mailer(Arc::new(SmtpMailer::start(&smtp).await?));
+        }
+        let auth = builder.build().await?;
         let app = create_app(AppDependencies {
             config: config.clone(),
             db: db.clone(),

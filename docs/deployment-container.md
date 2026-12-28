@@ -52,6 +52,30 @@ With the default registration policy, first setup ends when an administrator exi
 
 To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_SETUP_PREVIOUS` and put the newly generated value in `AUTH_OPAQUE_SETUP` in the same private environment file. Recreate `app` with `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`. Follow the [RSAuth rotation guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#rotate-the-setup) to check when you can remove the previous setup, then recreate `app` again.
 
+## Email and Password Recovery
+
+By default, hosted accounts use passwords. A verified administrator can issue a password enrollment after confirming the owner's identity. See the [RSAuth recovery contract](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/account-recovery.md) for its effects on sign-in, other sessions and access tokens.
+
+When setup advertises `administratorPasswordEnrollment`, the administrator can call `POST /api/admin/users/{id}/enroll` with the required authorization. This removes the old password immediately. Share the returned enrollment once over a trusted private channel as `https://habits.example.org/auth/enroll#<enrollment>`, replacing the example origin with `AUTH_PUBLIC_URL` and the entire placeholder with the token. Keep it out of logs, storage and query strings. The owner opens the link, sets a new password and signs in again.
+
+To enable email for existing accounts, add these settings to the private environment file. Replace the example origin with the exact `AUTH_PUBLIC_URL` and use your own sender and SMTP server. Store a separate `AUTH_EMAIL_SECRET` generated with `openssl rand -base64 32` alongside these values.
+
+```dotenv
+AUTH_METHODS=password,email
+AUTH_PRODUCT_NAME=Habits
+AUTH_EMAIL_LINK_URL=https://habits.example.org/auth/email
+AUTH_PASSWORD_RECOVERY_URL=https://habits.example.org/auth/recover
+AUTH_SMTP_URL=smtps://mail.example.org
+AUTH_SMTP_FROM=no-reply@example.org
+AUTH_SMTP_CHECK=true
+```
+
+Recreate the app with the install command. Forward the two web paths and `/auth/enroll` to Habits. Keep the `Habits-Account-Origin` response header on `GET /api/auth/setup` intact. The app uses this configured origin to check links before submitting them. Keep link fragments out of logs and analytics.
+
+Confirm that setup reports `passwordRecovery: true`. Sign in with a test account and verify its email address in Settings before testing **Forgot password?**. A verified address also permits email sign-in. Omit `AUTH_PASSWORD_RECOVERY_URL` to offer email sign-in without password recovery. An accepted request alone does not confirm delivery.
+
+For optional authenticator challenges, set `AUTH_MFA=true` and generate an independent `AUTH_MFA_KEY` using the same command as for `AUTH_ENCRYPTION_KEY`. Back it up separately. Enrolled accounts still have to complete their authenticator challenge after a password reset. Habits does not support mandatory enrollment by role, so leave `AUTH_MFA_REQUIRED_ROLES` unset. Standalone profiles run locally without RSAuth. Single-use MFA codes cannot unlock encrypted records. See the [settings reference](env.md#hosted-account-recovery) for supported options.
+
 ## End-to-End Encryption
 
 Every hosted account encrypts its records. By default the server can open the account with
@@ -104,7 +128,7 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T pos
   pg_dump -U postgres -d habits -Fc > habits.dump
 ```
 
-A database restore can bring back signed-out sessions, spent tokens, old passwords, and accounts or privileges that were removed. Keep the reverse proxy route closed to users until the access checks below pass. Restore into a fresh volume, such as on a recovery host, using the matching image and Compose file. Recover the backup's `AUTH_ENCRYPTION_KEY` and `AUTH_OPAQUE_SETUP` from the secret store. If the restored records still require `AUTH_OPAQUE_SETUP_PREVIOUS`, recover it too and set it in the private environment file. Start PostgreSQL alone so it creates the database and role before the restore.
+A database restore can bring back signed-out sessions, spent tokens, old passwords, and accounts or privileges that were removed. Keep the reverse proxy route closed to users until the access checks below pass. Restore into a fresh volume, such as on a recovery host, using the matching image and Compose file. Recover the backup's `AUTH_ENCRYPTION_KEY` and `AUTH_OPAQUE_SETUP` from the secret store. Restore the matching email and MFA keys when those features are enabled, including any previous keys still in use. If the restored records still require `AUTH_OPAQUE_SETUP_PREVIOUS`, recover it too and set it in the private environment file. Start PostgreSQL alone so it creates the database and role before the restore.
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait postgres
@@ -112,7 +136,7 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T pos
   pg_restore -U postgres -d habits --exit-on-error --single-transaction < habits.dump
 ```
 
-With Habits still stopped, run the following against the restored database. It revokes all sessions and any personal access tokens, and clears unfinished password exchanges and enrollment tokens. Issue fresh enrollments for any restored accounts that still need them.
+With Habits still stopped, run the following against the restored database. It revokes all sessions and any personal access tokens, and clears unfinished password exchanges, enrollment tokens, email proofs and second-factor challenges. Issue fresh enrollments for any restored accounts that still need them.
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
@@ -121,6 +145,8 @@ DELETE FROM auth.sessions;
 DELETE FROM auth.access_tokens;
 DELETE FROM auth.opaque_states;
 DELETE FROM auth.opaque_enrollments;
+DELETE FROM auth.email_challenges;
+DELETE FROM auth.mfa_challenges;
 SQL
 ```
 
@@ -128,6 +154,7 @@ After the transaction succeeds, start Habits with the install command and restri
 
 1. Compare restored accounts by ID and username against a known-good account list from before the outage. Reapply role changes, restore the correct disabled and approval status, and disable accounts that were removed or whose access cannot be verified. Keep at least one verified administrator. Deleting an account also deletes its Habits data.
 2. Compare restored credentials against known-good password change and reset records. Use the RSAuth administrator enrollment flow (`POST /api/admin/users/{id}/enroll`) to reset passwords that changed after the backup or whose status cannot be verified. Give fresh enrollment tokens privately to verified owners. Confirm an encrypted account has another working way to unlock before resetting its password. See [End-to-End Encryption](#end-to-end-encryption).
-3. Check `/health/ready`, confirm a test session token present in the dump receives `401` from `GET /api/auth/me` if you have one, and sign in with a reconciled account to verify restored completion history. Reopen the reverse proxy route only after verifying account access.
+3. Reconcile verified addresses and second factors with their known-good state. A backup can restore a spent MFA recovery code. Have verified owners regenerate their codes through RSAuth before reopening access. Keep accounts disabled when ownership or factor state is uncertain.
+4. Check `/health/ready`, confirm a test session token present in the dump receives `401` from `GET /api/auth/me` if you have one, and sign in with a reconciled account to verify restored completion history. Reopen the reverse proxy route only after verifying account access.
 
 See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.

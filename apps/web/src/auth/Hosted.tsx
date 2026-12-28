@@ -1,19 +1,26 @@
 import { errorResponseSchema, type UserResponse } from "@rsauth/contracts";
-import logo from "@web/assets/images/habits-icon.svg";
 import type { Account, AccountProps } from "@web/auth/AccountGate";
 import { Authorize } from "@web/auth/Authorize";
 import {
   AccountError,
   confirm,
+  confirmAddress,
   current,
-  needsSetup,
   request,
   type Session,
   signIn,
   signOut,
+  type Verify,
+  verifyAddress,
 } from "@web/auth/client";
+import { AccountCard, AccountLoading, useAccountSetup } from "@web/auth/controls";
+import { EmailSignIn } from "@web/auth/Email";
+import { accountPath, forgetLanding, readLanding, useLandingRevision } from "@web/auth/paths";
+import { RecoveryHelp, RecoveryPage } from "@web/auth/Recovery";
+import { useSecondFactor } from "@web/auth/Verify";
 import { PageTitle } from "@web/components/Layout/PageTitle";
-import { type SubmitEvent, useEffect, useState } from "react";
+import { type SubmitEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import "@web/assets/styles/auth.css";
 import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 
@@ -71,7 +78,7 @@ async function prepareSession(accountId: string, lifetime: AbortSignal, restored
 type Screen =
   | { page: "loading" | "insecure" | "unavailable" | "leaving" }
   | { page: "retry"; retry: () => void; message: string }
-  | { page: "form"; setup: boolean; message?: string }
+  | { page: "form"; message?: string }
   | {
       page: "active";
       account: NonNullable<Account>;
@@ -79,17 +86,27 @@ type Screen =
       dispose: () => void;
     };
 
+function signInError(failure: unknown) {
+  return failure instanceof AccountError
+    ? failure
+    : new AccountError("Could not sign in. Check your connection and try again.");
+}
+
 function Credentials({
   setup,
+  verify,
   message,
   open,
   refresh,
 }: {
   setup: boolean;
+  verify: Verify;
   message?: string;
-  open: (session: Session, username: string) => Promise<void>;
+  open: (session: Session, username: string, signal: AbortSignal) => Promise<void>;
   refresh: () => void;
 }) {
+  const attempt = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => attempt.current?.abort(), []);
   const [error, setError] = useState(message);
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
@@ -102,25 +119,27 @@ function Credentials({
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || wait) return;
+    if (attempt.current || wait) return;
+    const controller = new AbortController();
+    attempt.current = controller;
+    const { signal } = controller;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError(undefined);
     setShow(false);
     try {
-      const session = await signIn(fields, setup);
+      const session = await signIn(fields, setup, (challenge) => verify(challenge, signal), signal);
       try {
-        await open(session, String(fields.get("username")));
+        await open(session, String(fields.get("username")), signal);
       } catch {
         wipe(session.exportKeys);
         await signOut(session.token).catch(() => undefined);
         throw new AccountError("Could not prepare this browser. Check site storage and try again.");
       }
     } catch (failure) {
-      const issue =
-        failure instanceof AccountError
-          ? failure
-          : new AccountError("Could not sign in. Check your connection and try again.");
+      attempt.current = null;
+      if (signal.aborted) return;
+      const issue = signInError(failure);
       if (issue.code === "REGISTRATION_CLOSED") return refresh();
       setWait(issue.wait ?? 0);
       setError(issue.message);
@@ -202,18 +221,47 @@ async function onlyOld(response: Response) {
       .json()
       .catch(() => null)
   );
-  return error.data?.code === "REAUTH_REQUIRED";
+  return error.data?.code === "REAUTH_REQUIRED" || error.data?.code === "STEP_UP_REQUIRED";
 }
 
 function activePage(account: NonNullable<Account>, children: AccountProps["children"]) {
   return location.pathname === "/authorize" ? <Authorize account={account} /> : children(account);
 }
 
-export default function Hosted({ children }: AccountProps) {
+async function revoked(id: string) {
+  const raw = sessionStorage.getItem(sessionKey);
+  if (raw && JSON.parse(raw).accountId === id) sessionStorage.removeItem(sessionKey);
+  await forget(id);
+}
+
+export default function Hosted(props: AccountProps) {
+  const { pathname } = useLocation();
+  const revision = useLandingRevision();
+  useLayoutEffect(() => {
+    if (!readLanding(pathname) || !window.isSecureContext) forgetLanding();
+  }, [pathname]);
+  if (
+    window.isSecureContext &&
+    (pathname === accountPath.recover || pathname === accountPath.enroll)
+  ) {
+    return (
+      <RecoveryPage
+        key={pathname + revision}
+        administrator={pathname === accountPath.enroll}
+        revoked={revoked}
+      />
+    );
+  }
+  return <SessionGate key={revision} {...props} />;
+}
+
+function SessionGate({ children }: AccountProps) {
+  const { verify, dialog } = useSecondFactor();
+  const [knownAccount, setKnownAccount] = useState(false);
   const [screen, setScreen] = useState<Screen>({
     page: window.isSecureContext ? "loading" : "insecure",
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: open only closes over the state setter.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open captures stable setters for this session.
   useEffect(() => {
     if (screen.page !== "loading") return;
     const controller = new AbortController();
@@ -221,13 +269,13 @@ export default function Hosted({ children }: AccountProps) {
     async function resume() {
       const restored = await restoreSession(signal);
       if (signal.aborted) return;
-      if (restored) {
-        const { session, user } = restored;
-        await open({ user, token: session.token, exportKeys: [] }, session.username, signal);
+      if (!restored) {
+        setScreen({ page: "form" });
         return;
       }
-      const setup = await needsSetup(signal);
-      if (!signal.aborted) setScreen({ page: "form", setup });
+      forgetLanding();
+      const { session, user } = restored;
+      await open({ user, token: session.token, exportKeys: [] }, session.username, signal, true);
     }
     void resume().catch(() => {
       if (!signal.aborted) setScreen({ page: "unavailable" });
@@ -235,7 +283,7 @@ export default function Hosted({ children }: AccountProps) {
     return () => controller.abort();
   }, [screen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (screen.page !== "active") return;
     const { verify } = screen;
     let check: AbortController | undefined;
@@ -261,7 +309,8 @@ export default function Hosted({ children }: AccountProps) {
       token: initial,
     }: { user: UserResponse; token: string; exportKeys: Uint8Array[] },
     typedUsername: string,
-    restoring?: AbortSignal
+    signal: AbortSignal,
+    restoring = false
   ) {
     let token = initial;
     const storeSession = () =>
@@ -272,8 +321,9 @@ export default function Hosted({ children }: AccountProps) {
     const lifetime = new AbortController();
     // The last signed-in tab might have closed while this form was open.
     try {
-      await prepareSession(user.id, lifetime.signal, Boolean(restoring));
-      if (restoring?.aborted) return lifetime.abort();
+      signal.throwIfAborted();
+      await prepareSession(user.id, lifetime.signal, restoring);
+      signal.throwIfAborted();
       storeSession();
     } catch (error) {
       lifetime.abort();
@@ -294,13 +344,12 @@ export default function Hosted({ children }: AccountProps) {
       void forget(user.id).catch(() => undefined);
       setScreen({
         page: "form",
-        setup: false,
         message: "Could not verify your session. Please sign in again.",
       });
     }
     function end() {
       if (!stop()) return;
-      setScreen({ page: "form", setup: false, message: "This browser was signed out." });
+      setScreen({ page: "form", message: "This browser was signed out." });
       void signOut(token).catch(() => undefined);
     }
     async function finishLeaving(clearLocal: boolean, revoke: boolean) {
@@ -320,12 +369,13 @@ export default function Hosted({ children }: AccountProps) {
                 ? "This browser may still hold your encryption key. Retry to remove it."
                 : "Could not confirm sign-out. Check your connection and try again.",
             }
-          : { page: "form", setup: false }
+          : { page: "form" }
       );
     }
     async function leave() {
       if (stop()) await finishLeaving(true, true);
     }
+    setKnownAccount(true);
     setScreen({
       page: "active",
       dispose,
@@ -347,8 +397,20 @@ export default function Hosted({ children }: AccountProps) {
         signOut: leave,
         end,
         exportKeys,
+        get email() {
+          return user.email;
+        },
+        verifyAddress: (email, confirmation, signal) =>
+          verifyAddress(token, user.username, email, confirmation, signal),
+        confirmAddress: async (code, signal) => {
+          const updated = await confirmAddress(token, code, signal);
+          user.email = updated.email;
+          return updated.email;
+        },
         async confirm(password) {
-          const next = await confirm(user.username, user.id, password);
+          const next = await confirm(user.username, user.id, password, (challenge) =>
+            verify(challenge, lifetime.signal)
+          );
           if (lifetime.signal.aborted) {
             wipe(next.exportKeys);
             return signOut(next.token);
@@ -375,10 +437,28 @@ export default function Hosted({ children }: AccountProps) {
     });
   }
 
-  if (screen.page === "active") return activePage(screen.account, children);
-  const setup = screen.page === "form" && screen.setup;
+  if (screen.page === "active")
+    return (
+      <>
+        {activePage(screen.account, children)}
+        {dialog}
+      </>
+    );
+  if (screen.page === "form")
+    return (
+      <>
+        <SignIn
+          knownAccount={knownAccount}
+          verify={verify}
+          message={screen.message}
+          open={open}
+          refresh={refresh}
+        />
+        {dialog}
+      </>
+    );
   const leaving = screen.page === "leaving" || screen.page === "retry";
-  const title = leaving ? "Sign Out" : setup ? "Set Up Habits" : "Sign In";
+  const title = leaving ? "Sign Out" : "Sign In";
   function refresh() {
     setScreen({ page: "loading" });
   }
@@ -391,37 +471,102 @@ export default function Hosted({ children }: AccountProps) {
     );
   }
   return (
-    <main className="app account-page" data-theme="Match System">
-      <PageTitle page={title} />
-      <div>
-        <div className="brand">
-          <img src={logo} alt="" />
-          Habits
-        </div>
-        <h1>{title}</h1>
-        {screen.page === "form" && (
-          <Credentials setup={setup} message={screen.message} open={open} refresh={refresh} />
-        )}
-        {screen.page === "insecure" && (
-          <p role="alert">Open Habits over HTTPS or on localhost to sign in securely.</p>
-        )}
-        {screen.page === "unavailable" && (
-          <>
-            <p role="alert">Could not check account setup. Please try again.</p>
-            <button type="button" className="primary" onClick={refresh}>
-              Try Again
-            </button>
-          </>
-        )}
-        {screen.page === "retry" && (
-          <>
-            <p role="alert">{screen.message}</p>
-            <button type="button" className="primary" onClick={screen.retry}>
-              Retry Sign Out
-            </button>
-          </>
-        )}
-      </div>
-    </main>
+    <AccountCard title={title}>
+      {screen.page === "insecure" && (
+        <p role="alert">Open Habits over HTTPS or on localhost to sign in securely.</p>
+      )}
+      {screen.page === "unavailable" && (
+        <>
+          <p role="alert">Could not check account setup. Please try again.</p>
+          <button type="button" className="primary" onClick={refresh}>
+            Try Again
+          </button>
+        </>
+      )}
+      {screen.page === "retry" && (
+        <>
+          <p role="alert">{screen.message}</p>
+          <button type="button" className="primary" onClick={screen.retry}>
+            Retry Sign Out
+          </button>
+        </>
+      )}
+    </AccountCard>
+  );
+}
+
+function SignIn({
+  knownAccount,
+  verify,
+  message,
+  open,
+  refresh,
+}: Omit<Parameters<typeof Credentials>[0], "setup"> & { knownAccount: boolean }) {
+  const navigate = useNavigate();
+  const { setup, error, retry } = useAccountSetup();
+  useLayoutEffect(() => {
+    if (setup?.needsSetup) forgetLanding();
+  }, [setup]);
+  if (!setup) {
+    // A signed-out tab can return to password sign-in while it cannot reach the server.
+    if (error && knownAccount && location.pathname !== accountPath.email) {
+      return (
+        <AccountCard title="Sign In">
+          <Credentials
+            setup={false}
+            verify={verify}
+            message={message}
+            open={open}
+            refresh={retry}
+          />
+        </AccountCard>
+      );
+    }
+    return <AccountLoading error={error} retry={retry} />;
+  }
+  if (location.pathname === accountPath.email && !setup.needsSetup) {
+    return (
+      <EmailSignIn
+        enabled={setup.methods.includes("email")}
+        trusted={setup.trusted}
+        verify={verify}
+        open={async (session, signal) => {
+          await open(session, session.user.username, signal);
+          forgetLanding();
+          await navigate(accountPath.signIn, { replace: true });
+        }}
+      />
+    );
+  }
+  return (
+    <AccountCard title={setup.needsSetup ? "Set Up Habits" : "Sign In"}>
+      {setup.methods.includes("password") && (
+        <Credentials
+          setup={setup.needsSetup}
+          verify={verify}
+          message={message}
+          open={open}
+          refresh={refresh}
+        />
+      )}
+      {!setup.needsSetup && (
+        <>
+          {setup.passwordRecovery && (
+            <Link className="text-link" to={accountPath.recover}>
+              Forgot password?
+            </Link>
+          )}
+          {setup.methods.includes("email") && (
+            <Link className="preview-button" to={accountPath.email}>
+              Sign In by Email
+            </Link>
+          )}
+          <details>
+            <summary>Having Trouble Signing In?</summary>
+            <RecoveryHelp setup={setup} />
+          </details>
+        </>
+      )}
+    </AccountCard>
   );
 }

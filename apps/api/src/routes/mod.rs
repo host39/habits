@@ -101,6 +101,16 @@ mod tests {
         assert_eq!(response.body["data"]["needsSetup"], true);
         assert_eq!(response.body["data"]["methods"], json!(["password"]));
         assert_eq!(response.body["data"]["registration"], "off");
+        assert_eq!(response.body["data"]["passwordRecovery"], false);
+        assert_eq!(
+            response.body["data"]["administratorPasswordEnrollment"],
+            true
+        );
+        assert_eq!(response.body["data"]["administratorMfaReset"], false);
+        assert_eq!(
+            response.headers["habits-account-origin"],
+            "https://habits.example"
+        );
     }
 
     #[tokio::test]

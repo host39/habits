@@ -5,6 +5,13 @@ import { lazy, type ReactNode, Suspense } from "react";
 export type Account =
   | (Pick<UserResponse, "id" | "username" | "displayName"> & {
       typedUsername: string;
+      email?: string;
+      verifyAddress: (
+        email: string,
+        confirmation: { password: string } | { code: string },
+        signal: AbortSignal
+      ) => Promise<void>;
+      confirmAddress: (code: string, signal: AbortSignal) => Promise<string | undefined>;
       signOut: () => void;
       /** Ends this tab's session after RSAuth reports the kept sign-in ended. */
       end: () => void;

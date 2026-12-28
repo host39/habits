@@ -25,6 +25,9 @@ pub fn router(root: &Path) -> Router<AppState> {
     for path in [
         "/",
         "/authorize",
+        "/auth/email",
+        "/auth/recover",
+        "/auth/enroll",
         "/tracker",
         "/calendar",
         "/search",
@@ -80,6 +83,9 @@ mod tests {
         for path in [
             "/",
             "/authorize",
+            "/auth/email",
+            "/auth/recover",
+            "/auth/enroll",
             "/tracker",
             "/calendar",
             "/search",

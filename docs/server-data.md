@@ -7,7 +7,11 @@ profile keeps its data on the device. It does not create an account or send sync
 | --- | --- | --- |
 | `habits` | Owner, opaque record id, revision, update time, key id, ciphertext size and deletions | Name, group, archived state, schedule, goal, reminders and links |
 | `completions` | Owner, opaque record id, revision, update time, key id, ciphertext size and deletions | Parent habit, local day and recorded time |
-| RSAuth | Account and session metadata, key ids, slots and vault revisions | Display names, server key copies and other sensitive values that RSAuth seals |
+| RSAuth | Username, verified email address, session metadata, key ids, slots and vault revisions | Display names, server key copies and other sensitive values that RSAuth seals |
+
+RSAuth stores hashes of email codes, link tokens and single-use second-factor recovery codes.
+It seals authenticator secrets with `AUTH_MFA_KEY`. The mail service receives the recipient
+address and the message, including its code and link.
 
 The default **The server can open my data** lets RSAuth hold a sealed copy of the account key. A
 server that has its deployment key can open the account. A database dump by itself does not contain
@@ -31,4 +35,4 @@ Browsers keep sealed record caches. While signed in, RSAuth keeps the device key
 under a nonexportable WebCrypto key and names the account in its device memory. This memory holds
 no key and catches incompatible responses from a server for an account seen in device-only mode.
 Signing out or ending the session clears the kept key. See the [design](adr/006-end-to-end-encryption.md)
-and [RSAuth's storage reference](https://github.com/atb00ker/rsauth/blob/869c17a/docs/server-data.md).
+and [RSAuth's storage reference](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/server-data.md).

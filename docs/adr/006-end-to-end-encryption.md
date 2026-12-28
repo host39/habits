@@ -34,7 +34,7 @@ and never includes a Habits key or session credential in tool output.
 
 The server can observe ids, sizes, sequence numbers and update times. With a server slot, it can also
 open account content. See [server data](../server-data.md) for the field inventory and
-[RSAuth ADR-029](https://github.com/atb00ker/rsauth/blob/869c17a/docs/adr/029-server-vault-slot.md)
+[RSAuth ADR-029](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/adr/029-server-vault-slot.md)
 for access and key trust details.
 
 The re-encryption checkpoint belongs to each browser. A browser that has yet to reach the

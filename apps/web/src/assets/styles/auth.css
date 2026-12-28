@@ -19,3 +19,11 @@
 .account-page small { display: block; margin-top: 6px; color: var(--slate); }
 .account-page .error-banner { margin: 0; }
 .app.account-page .primary { min-height: 44px; }
+.account-stack { display: grid; gap: 14px; overflow-wrap: anywhere; }
+.account-page .preview-button { min-height: 44px; margin: 0; }
+.account-page :is(button, summary, .text-link), .account-stack button { min-height: 44px; white-space: normal; }
+.account-page summary { padding-block: 10px; }
+.account-page h1:focus { outline: none; }
+.app.verification { min-height: 0; --accent: light-dark(#47735c, #8fc3a2); }
+.address-form { max-width: 380px; padding-block: 16px; }
+:is(.verification, .address-form) input { display: block; width: 100%; min-height: 44px; margin-top: 6px; font-size: 16px; }
