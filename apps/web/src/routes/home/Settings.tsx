@@ -28,6 +28,8 @@ const EncryptionSettings = import.meta.env.HABITS_SERVER
   ? lazy(() => import("@web/routes/home/Encryption"))
   : null;
 
+const AccountEmail = import.meta.env.HABITS_SERVER ? lazy(() => import("@web/auth/Email")) : null;
+
 const Connections = import.meta.env.HABITS_SERVER
   ? lazy(() => import("@web/routes/home/Connections"))
   : null;
@@ -511,6 +513,11 @@ export function Settings(props: SettingsProps) {
             </Row>
           </Section>
           <Section id="account" title="Account">
+            {AccountEmail && account && (
+              <Suspense>
+                <AccountEmail account={account} />
+              </Suspense>
+            )}
             {account ? (
               <Row label={`Signed In As ${account.displayName}`} note={account.username}>
                 <button type="button" className="warning" onClick={account.signOut}>

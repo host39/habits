@@ -3,11 +3,15 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
+use axum::http::{HeaderName, HeaderValue};
+use axum::middleware::Next;
+use axum::response::Response;
 use habits_core::records::{VaultVersion, Vaults};
 use habits_core::{DomainError, DomainResult};
 pub use rsauth::opaque::generate_setup;
+use rsauth::smtp::SmtpConfig;
 use rsauth::{AuthConfig, AuthError, AuthMethod, AuthUser, ConfigError, UserId, admit};
 pub use rsauth::{HttpError as AuthRejection, RsAuth};
 use uuid::Uuid;
@@ -25,17 +29,84 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     if config.encryption().is_none() {
         fields.push("AUTH_ENCRYPTION_KEY");
     }
-    if config.methods() != [AuthMethod::Password] {
+    if !config.enabled(AuthMethod::Password)
+        || config
+            .methods()
+            .iter()
+            .any(|method| !matches!(method, AuthMethod::Password | AuthMethod::Email))
+    {
         fields.push("AUTH_METHODS");
     }
-    if config.mfa().is_some() {
-        fields.push("AUTH_MFA");
+    if let Some(email) = config.email() {
+        // The hosted app only redeems links on its own trusted origin.
+        let origin = config.public_url();
+        if email.link_url() != format!("{origin}/auth/email") {
+            fields.push("AUTH_EMAIL_LINK_URL");
+        }
+        if email
+            .recovery_url()
+            .is_some_and(|url| url != format!("{origin}/auth/recover"))
+        {
+            fields.push("AUTH_PASSWORD_RECOVERY_URL");
+        }
+        if email.new_accounts().allowed() {
+            fields.push("AUTH_EMAIL_NEW_ACCOUNTS");
+        }
+    }
+    if config
+        .mfa()
+        .is_some_and(|mfa| !mfa.required_roles().is_empty())
+    {
+        fields.push("AUTH_MFA_REQUIRED_ROLES");
     }
     if fields.is_empty() {
         Ok(config)
     } else {
         Err(ConfigError::new(fields))
     }
+}
+
+/// Mail must reach a mailbox. Only local development may opt into a plain SMTP connection.
+pub fn smtp_config(
+    env: &HashMap<String, String>,
+    config: &AuthConfig,
+    local: bool,
+) -> Result<Option<SmtpConfig>, ConfigError> {
+    let smtp = SmtpConfig::parse(env)?;
+    if smtp.as_ref().is_some_and(SmtpConfig::logs) {
+        return Err(ConfigError::new(vec!["AUTH_SMTP_LOG"]));
+    }
+    if !local
+        && env.get("AUTH_SMTP_ALLOW_PLAIN").is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "true" | "1" | "yes" | "on"
+            )
+        })
+    {
+        return Err(ConfigError::new(vec!["AUTH_SMTP_ALLOW_PLAIN"]));
+    }
+    if config.email().is_some() && smtp.is_none() {
+        return Err(ConfigError::new(vec!["AUTH_SMTP_URL", "AUTH_SMTP_FROM"]));
+    }
+    Ok(smtp)
+}
+
+pub const ACCOUNT_ORIGIN: HeaderName = HeaderName::from_static("habits-account-origin");
+
+/// The provider's setup body advertises methods. Clients also need the configured
+/// origin to check a mail landing page before sending any proof to the API.
+pub async fn account_origin(
+    State(origin): State<HeaderValue>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let setup = request.uri().path() == "/api/auth/setup";
+    let mut response = next.run(request).await;
+    if setup && response.status().is_success() {
+        response.headers_mut().insert(ACCOUNT_ORIGIN, origin);
+    }
+    response
 }
 
 impl From<AuthError> for HttpError {
@@ -128,6 +199,131 @@ mod tests {
             auth_config(&env)
                 .expect("connector configuration")
                 .access_tokens()
+        );
+    }
+
+    fn mail_env() -> HashMap<String, String> {
+        HashMap::from([
+            ("AUTH_OPAQUE_SETUP".into(), generate_setup()),
+            ("AUTH_PUBLIC_URL".into(), "https://habits.example".into()),
+            ("AUTH_SETUP_TOKEN".into(), "test-only-setup-token".into()),
+            (
+                "AUTH_ENCRYPTION_KEY".into(),
+                rsauth::base64url::encode(&[7; 32]),
+            ),
+            ("AUTH_METHODS".into(), "password,email".into()),
+            (
+                "AUTH_EMAIL_LINK_URL".into(),
+                "https://habits.example/auth/email".into(),
+            ),
+            (
+                "AUTH_PASSWORD_RECOVERY_URL".into(),
+                "https://habits.example/auth/recover".into(),
+            ),
+            (
+                "AUTH_EMAIL_SECRET".into(),
+                rsauth::base64url::encode(&(0..32).collect::<Vec<u8>>()),
+            ),
+        ])
+    }
+
+    #[test]
+    fn recovery_requires_trusted_pages_and_existing_accounts() {
+        let mut env = mail_env();
+        assert!(auth_config(&env).expect("configured recovery").recovery());
+        env.remove("AUTH_PASSWORD_RECOVERY_URL");
+        assert!(
+            !auth_config(&env)
+                .expect("email without recovery")
+                .recovery()
+        );
+        for (field, value) in [
+            ("AUTH_EMAIL_LINK_URL", "https://other.example/auth/email"),
+            (
+                "AUTH_PASSWORD_RECOVERY_URL",
+                "https://other.example/auth/recover",
+            ),
+            (
+                "AUTH_PASSWORD_RECOVERY_URL",
+                "https://habits.example/auth/email",
+            ),
+            ("AUTH_EMAIL_NEW_ACCOUNTS", "open"),
+        ] {
+            let mut env = mail_env();
+            env.insert(field.into(), value.into());
+            assert_eq!(
+                auth_config(&env)
+                    .expect_err("unsupported configuration")
+                    .fields,
+                [field]
+            );
+        }
+    }
+
+    #[test]
+    fn requires_a_real_mailer_and_limits_plain_smtp_to_local() {
+        let mut env = mail_env();
+        let provider = auth_config(&env).expect("provider");
+        assert!(smtp_config(&env, &provider, true).is_err());
+        env.insert("AUTH_SMTP_FROM".into(), "sender@example.org".into());
+        env.insert("AUTH_SMTP_LOG".into(), "true".into());
+        assert_eq!(
+            smtp_config(&env, &provider, true)
+                .expect_err("no mail logging")
+                .fields,
+            ["AUTH_SMTP_LOG"]
+        );
+        env.remove("AUTH_SMTP_LOG");
+        env.insert("AUTH_SMTP_URL".into(), "smtps://mail.example.org".into());
+        assert!(
+            smtp_config(&env, &provider, false)
+                .expect("secure SMTP")
+                .is_some()
+        );
+        env.insert("AUTH_SMTP_ALLOW_PLAIN".into(), "false".into());
+        assert!(
+            smtp_config(&env, &provider, false)
+                .expect("TLS required")
+                .is_some()
+        );
+        for value in ["true", "1", "Yes", " on ", "invalid"] {
+            env.insert("AUTH_SMTP_ALLOW_PLAIN".into(), value.into());
+            assert_eq!(
+                smtp_config(&env, &provider, false)
+                    .expect_err("invalid in production")
+                    .fields,
+                ["AUTH_SMTP_ALLOW_PLAIN"]
+            );
+        }
+        env.insert("AUTH_SMTP_URL".into(), "smtp://127.0.0.1:2525".into());
+        env.insert("AUTH_SMTP_ALLOW_PLAIN".into(), "true".into());
+        assert!(
+            smtp_config(&env, &provider, true)
+                .expect("local mailbox")
+                .is_some()
+        );
+        assert!(smtp_config(&env, &provider, false).is_err());
+    }
+
+    #[test]
+    fn accepts_optional_factors_without_mandatory_enrollment() {
+        let mut env = mail_env();
+        env.insert("AUTH_MFA".into(), "true".into());
+        env.insert("AUTH_MFA_KEY".into(), rsauth::base64url::encode(&[9; 32]));
+        env.insert("AUTH_MFA_ADMIN_RESET".into(), "true".into());
+        assert!(
+            auth_config(&env)
+                .expect("optional MFA")
+                .mfa()
+                .expect("enabled")
+                .admin_reset()
+        );
+        env.insert("AUTH_MFA_REQUIRED_ROLES".into(), "administrator".into());
+        assert_eq!(
+            auth_config(&env)
+                .expect_err("mandatory enrollment unsupported")
+                .fields,
+            ["AUTH_MFA_REQUIRED_ROLES"]
         );
     }
 
