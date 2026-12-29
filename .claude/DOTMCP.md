@@ -1,18 +1,41 @@
-# Development Guide Source
+# Local Development Skills
 
-Copied on 2026-12-29 from DotMCP commit `d7aae17738a85e35b455fc9698ccc5363b2be291a08d927bb002e62424b38262`.
+A copy of release 1 of the development guidance in DotMCP (`atb00ker/dotmcp`), from commit `3bdf54492cc77fd48c45d952d6395f9c6b3881585dafb394c44fb4c6e234ec4c`.
 
-## Scope
+Do not edit the files listed here. Change them in DotMCP, which refreshes this copy. Skills that are not listed belong to this repository.
 
-The copy includes the development guide, development skills, both model routing skills and the shared references listed below. Links and example prompts use local paths. Markdown formatting follows this repository’s checks.
+## Versions
 
-The security audit skill and references to it were omitted, along with the decoded words and their introduction in Voice Input. The copy excludes private project and service names, unrelated commit identifiers, external issue links and links to pages outside the copy that would require private access. Other projects in the performance tables use sample numbers.
-
-## Proposed Maintenance
-
-The owner has yet to confirm this proposal. Edit the shared skills only in DotMCP and refresh this copy from an approved commit. Repeat the exclusions and link checks before committing a refresh.
+| Item | Version |
+| --- | --- |
+| `development/CLAUDE.md` | 1 |
+| `development/hooks/README.md` | 1 |
+| `development/performance/BASELINE.md` | 1 |
+| `development/projects/host39/LOGOS.md` | 1 |
+| `development/skills/bootstrap-project` | 1 |
+| `development/skills/brand-kit-workflow` | 1 |
+| `development/skills/build-tickets` | 1 |
+| `development/skills/code-quality` | 1 |
+| `development/skills/create-tickets` | 1 |
+| `development/skills/dependency-updates` | 1 |
+| `development/skills/homelab-deploy` | 1 |
+| `development/skills/product-ui` | 1 |
+| `development/skills/review-accessibility` | 1 |
+| `development/skills/review-project` | 1 |
+| `development/skills/run-checks` | 1 |
+| `development/skills/security-check` | 1 |
+| `development/skills/shape-idea` | 1 |
+| `development/skills/ship-change` | 1 |
+| `development/skills/test-desktop-web` | 1 |
+| `development/skills/test-mobile-screens` | 1 |
+| `shared/MODELS.md` | 1 |
+| `shared/WRITING.md` | 1 |
+| `shared/skills/claude-model-routing` | 1 |
+| `shared/skills/codex-model-routing` | 1 |
 
 ## Copied Files
+
+Paths are relative to this directory.
 
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)
 - [`shared/BASELINE.md`](shared/BASELINE.md)
