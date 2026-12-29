@@ -39,14 +39,6 @@ pub const SCHEMA_TABLES: &[TableDoc] = &[
     TableDoc {
         name: "completions",
         summary: "Dated completion events",
-        omitted_columns: &[
-            OWNER,
-            ID,
-            DATA,
-            OmittedColumn {
-                name: "habit_id",
-                reason: "Private habit identifier",
-            },
-        ],
+        omitted_columns: &[OWNER, ID, DATA],
     },
 ];

@@ -223,7 +223,9 @@ jobs:
 
       - name: Run database tests
         # The large-account deadline applies to the optimized production build.
-        run: bash scripts/with-env.sh apps/api/.env.local cargo test --release --workspace --locked -- --ignored
+        run: >-
+          bash scripts/with-readonly-fixture.sh
+          bash scripts/with-env.sh apps/api/.env.local cargo test --release --workspace --locked -- --ignored
 
       - name: Check contract bindings are current
         run: |

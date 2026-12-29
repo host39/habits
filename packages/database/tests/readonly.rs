@@ -19,10 +19,9 @@ const BAD_PASSWORD: &str = "28P01";
 #[tokio::test]
 #[ignore = "requires an isolated cluster; set HABITS_READONLY_TEST_DATABASE_URL and HABITS_READONLY_TEST_SECOND_DATABASE"]
 async fn readonly_databases_are_isolated() -> Result<(), BoxError> {
-    let (Some(url), Some(second)) = (env::var_os(FIXTURE_URL), env::var_os(SECOND_DATABASE)) else {
-        assert!(env::var_os(FIXTURE_URL).is_none() && env::var_os(SECOND_DATABASE).is_none());
-        return Ok(());
-    };
+    let url = env::var_os(FIXTURE_URL).ok_or("HABITS_READONLY_TEST_DATABASE_URL is required")?;
+    let second =
+        env::var_os(SECOND_DATABASE).ok_or("HABITS_READONLY_TEST_SECOND_DATABASE is required")?;
     let options: PgConnectOptions = url
         .into_string()
         .map_err(|_| "invalid fixture URL encoding")?
@@ -154,11 +153,20 @@ async fn assert_readonly(
     role: &ReadonlyConfig,
 ) -> Result<(), sqlx::Error> {
     let mut connection = login(options, database, role).await?;
-    sqlx::query("SELECT seq, updated_at FROM public.habits")
-        .execute(&mut connection)
-        .await?;
+    sqlx::query(
+        "SELECT seq, updated_at FROM public.habits
+         UNION ALL SELECT seq, updated_at FROM public.completions",
+    )
+    .execute(&mut connection)
+    .await?;
     assert_state(
         sqlx::query("SELECT data FROM public.habits")
+            .execute(&mut connection)
+            .await,
+        DENIED,
+    );
+    assert_state(
+        sqlx::query("SELECT data FROM public.completions")
             .execute(&mut connection)
             .await,
         DENIED,
