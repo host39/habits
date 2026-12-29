@@ -1,12 +1,12 @@
 @import "tailwindcss";
-@font-face { font-family: Inter; src: url("../fonts/Inter-400.ttf"); font-weight: 400; font-display: swap; }
-@font-face { font-family: Inter; src: url("../fonts/Inter-500.ttf"); font-weight: 500; font-display: swap; }
-@font-face { font-family: Inter; src: url("../fonts/Inter-600.ttf"); font-weight: 600; font-display: swap; }
-@font-face { font-family: Outfit; src: url("../fonts/Outfit-600.ttf"); font-weight: 600; font-display: swap; }
-@font-face { font-family: Outfit; src: url("../fonts/Outfit-700.ttf"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-400.ttf"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-500.ttf"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-600.ttf"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-400.woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-500.woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-600.woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Outfit; src: url("../fonts/Outfit-600.woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Outfit; src: url("../fonts/Outfit-700.woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-400.woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-500.woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../fonts/JetBrainsMono-600.woff2"); font-weight: 600; font-display: swap; }
 
 :root {
   font: 14px/1.4 Inter, sans-serif;

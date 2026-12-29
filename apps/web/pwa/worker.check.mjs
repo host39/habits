@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
+import { precache } from "#pwa";
 
 const build = {
   version: "1",
@@ -46,6 +47,7 @@ test("answers pages and the files of the build", () => {
   assert.equal(answers(`${app}/lists/1`, { destination: "document" }), true);
   assert.equal(answers(`${app}/static/js/index.1.js`), true);
   assert.equal(answers(`${app}/theme.js`), true);
+  assert.equal(answers(`${app}/static/font/inter.1.woff2`, { destination: "font" }), true);
 });
 
 test("never touches the server's own paths, so no private answer is saved", () => {
@@ -61,4 +63,20 @@ test("leaves writes, other servers, partial requests and unknown files to the br
   assert.equal(answers(`${app}/static/a.mp3`, { headers: { Range: "bytes=0-1" } }), false);
   assert.equal(answers(`${app}/photo.jpg`), false);
   assert.equal(answers(`${app}/editor.html`, { destination: "iframe" }), false);
+});
+
+test("the install budget includes the page and rules, excluding fonts, the vault, and encodings", () => {
+  const assets = [
+    { name: "static/index.js", size: 1_000_000 },
+    { name: "static/index.js.br", size: 100 },
+    { name: "static/font/inter.1.woff2", size: 100_000 },
+    { name: "static/index.js.gz", size: 100 },
+    { name: "static/rules.wasm", size: 999_000 },
+    { name: "static/vault.wasm", size: 1_200_000, source: "pkg/rsauth_vault_wasm_bg.wasm" },
+  ];
+  assert.deepEqual(precache(assets, 1_000), {
+    files: ["/static/index.js", "/static/rules.wasm"],
+    total: 2_000_000,
+  });
+  assert.throws(() => precache(assets, 1_001), /2000001/);
 });
