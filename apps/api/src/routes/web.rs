@@ -12,7 +12,12 @@ use crate::AppState;
 
 pub fn router(root: &Path) -> Router<AppState> {
     let assets = Router::new()
-        .nest_service("/static", ServeDir::new(root.join("static")))
+        .nest_service(
+            "/static",
+            ServeDir::new(root.join("static"))
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .layer(map_response(immutable));
     let mut pages = Router::new().nest_service("/icons", ServeDir::new(root.join("icons")));
     for file in [
@@ -61,10 +66,11 @@ async fn revalidate(mut response: Response) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
-    use axum::http::header::CACHE_CONTROL;
+    use axum::body::Body;
+    use axum::http::header::{ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, VARY};
+    use axum::http::{Request, StatusCode};
 
-    use crate::helpers::testing::{app_with, config, get};
+    use crate::helpers::testing::{app_with, config, get, send};
 
     #[tokio::test]
     async fn serves_every_page_and_keeps_only_hashed_files_cached() {
@@ -106,6 +112,24 @@ mod tests {
             asset.headers[CACHE_CONTROL],
             "public, max-age=31536000, immutable"
         );
+        assert!(asset.headers.get(CONTENT_ENCODING).is_none());
+        assert_eq!(asset.headers[VARY], "accept-encoding");
+        for (encoding, suffix) in [("br", "br"), ("gzip", "gz")] {
+            std::fs::write(
+                root.join(format!("static/app.0a1b2c.js.{suffix}")),
+                "compressed",
+            )
+            .expect("compressed script");
+            let request = Request::get("/static/app.0a1b2c.js")
+                .header(ACCEPT_ENCODING, encoding)
+                .body(Body::empty())
+                .expect("request");
+            let encoded = send(app.clone(), request).await;
+            assert_eq!(encoded.status, StatusCode::OK);
+            assert_eq!(encoded.headers[CONTENT_ENCODING], encoding);
+            assert_eq!(encoded.headers[VARY], "accept-encoding");
+            assert_eq!(encoded.headers[CACHE_CONTROL], asset.headers[CACHE_CONTROL]);
+        }
         let missing = get(app.clone(), "/static/gone.js").await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
         assert!(missing.headers.get(CACHE_CONTROL).is_none());
