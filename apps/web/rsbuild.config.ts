@@ -1,7 +1,29 @@
 import path from "node:path";
-import { defineConfig } from "@rsbuild/core";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { defineConfig, type RsbuildPlugin } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
 import { pluginPwa } from "#pwa";
+
+const precompress: RsbuildPlugin = {
+  name: "precompress",
+  apply: "build",
+  setup(api) {
+    // Tauri bundles the output directly and cannot negotiate HTTP encodings.
+    if (process.env.HABITS_NATIVE) return;
+    api.processAssets(
+      { stage: "optimize-transfer", targets: ["web"] },
+      ({ assets, compilation, sources }) => {
+        for (const [name, asset] of Object.entries(assets)) {
+          if (!/^static\/.*\.(js|css|wasm)$/.test(name)) continue;
+          const bytes = asset.buffer();
+          const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } });
+          compilation.emitAsset(`${name}.br`, new sources.RawSource(br));
+          compilation.emitAsset(`${name}.gz`, new sources.RawSource(gzipSync(bytes)));
+        }
+      }
+    );
+  },
+};
 
 export default defineConfig({
   source: {
@@ -13,6 +35,7 @@ export default defineConfig({
   },
   plugins: [
     pluginReact(),
+    precompress,
     pluginPwa({ serverPaths: ["/api", "/health", "/.well-known", "/authorize", "/auth", "/mcp"] }),
   ],
   html: {
