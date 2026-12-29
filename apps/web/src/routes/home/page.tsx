@@ -74,7 +74,7 @@ function Help({ close }: { close: () => void }) {
         <p>
           {import.meta.env.HABITS_SERVER
             ? "Your habits are saved to your account. You can export a copy from Settings."
-            : "Habits are saved on this device. You can export a copy from Settings. Clearing browser or app data removes local habits."}
+            : "Clearing browser or app data removes local habits. In Settings, choose Download JSON first. Use Import JSON to restore habits and completions from that file."}
         </p>
       </div>
     </Dialog>
@@ -361,6 +361,7 @@ function Home({ account }: { account: Account }) {
           <Settings
             account={account}
             encryption={encryption}
+            restore={account ? undefined : update}
             habits={habits}
             options={options}
             setOptions={setOptions}

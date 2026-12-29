@@ -11,6 +11,7 @@ import {
 } from "@web/habits/preferences";
 import { format, hourName, linkedApps, linkedServer, quantity } from "@web/routes/home/display";
 import { Icon } from "@web/routes/home/Icon";
+import { RestoreProfile } from "@web/routes/home/RestoreProfile";
 import type { Encryption } from "@web/routes/home/useHabits";
 import {
   lazy,
@@ -60,6 +61,7 @@ type SettingsProps = {
   /** The section to open on. */
   section?: string;
   archived: () => void;
+  restore?: (habits: Habit[]) => Promise<boolean>;
 };
 type OptionProps = Pick<SettingsProps, "options" | "setOptions" | "phone">;
 
@@ -506,6 +508,7 @@ export function Settings(props: SettingsProps) {
                 Download JSON
               </button>
             </Row>
+            {!account && props.restore && <RestoreProfile restore={props.restore} />}
             <Row label="Archived Habits">
               <button type="button" onClick={archived}>
                 Open Archived
