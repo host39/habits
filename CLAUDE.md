@@ -1,5 +1,7 @@
 # Habits Development
 
+The product is described in [docs/IDEA.md](./docs/IDEA.md) and the design in [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md); keep both true.
+
 Before starting a substantial task, read the [development working agreement](.claude/DEVELOPMENT.md) and follow its guidance for the task. This file maps those steps to the workspace.
 
 Habits runs locally or with a hosted account. The Rust (axum) API serves RSAuth, account-owned habits, completions and device sync. The React web app also runs inside the Tauri clients.
