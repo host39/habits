@@ -6,8 +6,8 @@ App and tool releases use GitHub Actions and GitHub releases only; app signing, 
 
 ## Get Oriented
 
-1. Verify the repository, default branch, permissions, local changes and active PRs. Read the target's instructions, relevant hooks and decisions. Resolve consequential conflicts against the owner's explicit decisions before changing affected components.
-2. For backlog delivery, [build the tickets](skills/build-tickets/SKILL.md) through one roadmap issue. For a narrower request, stay within that scope.
+1. Verify the repository, default branch, permissions, local changes and active PRs. Read the target's instructions, relevant hooks and decisions. Check the project index for matching notes. Resolve consequential conflicts against the owner's explicit decisions before changing affected components.
+2. For backlog delivery, [build the tickets](skills/build-tickets/SKILL.md) from the existing issue queue. Reuse an open roadmap issue when available and create one only during project initialization. For a narrower request, stay within that scope.
 3. Before coding, [plan the work](skills/build-tickets/SKILL.md#plan-a-ticket) against the existing system. Preserve working components, data and in-progress edits. Resume an existing plan at the first unfinished outcome.
 4. Implement through the normal entry point. Cover behavior and failures. Run [applicable local checks](skills/run-checks/SKILL.md) before pushing. For authorized delivery, follow [ship and verify](skills/ship-change/SKILL.md) before opening or merging a PR. Continue the queue after verification. Never delete main or the default branch.
 
@@ -22,7 +22,7 @@ App and tool releases use GitHub Actions and GitHub releases only; app signing, 
 | Choosing target platforms or handling platform issues | [Platform scope](skills/ship-change/PLATFORMS.md) |
 | Writing or changing code | [Code quality](skills/code-quality/SKILL.md), which leads to the naming, architecture, engineering and language rules, and [security](skills/security-check/SKILL.md#while-writing-code) |
 | Adding a package, dependency, port, service or handler, or touching a core or domain package | [Architecture](skills/code-quality/ARCHITECTURE.md) |
-| Working on queries, memory, speed or size | [Performance checks](skills/code-quality/PERFORMANCE.md), measured against a baseline |
+| Working on queries, memory, speed or size | [Performance checks](skills/code-quality/PERFORMANCE.md), measured with the baseline |
 | Changing contracts, schemas or supported versions | [Compatibility](skills/code-quality/COMPATIBILITY.md) |
 | Updating dependencies or reviewing dependency PRs | [Dependency updates](skills/dependency-updates/SKILL.md) |
 | Working on a hosted service, database or container | [Homelab deployment](skills/homelab-deploy/SKILL.md) |
