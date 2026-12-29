@@ -19,6 +19,9 @@ flowchart TB
   subgraph apps [Apps - adapters]
     Web["apps/web (Rsbuild SPA)"]
     API["apps/api (axum)"]
+    Copilot["apps/copilot (on-device tools)"]
+    Desktop["apps/dca (desktop)"]
+    Android["apps/apk (Android)"]
   end
 
   subgraph packages [Packages]
@@ -27,6 +30,11 @@ flowchart TB
     DB["packages/database - sqlx repositories"]
     MW["packages/middleware"]
     Log["packages/logger"]
+    Device["packages/device - shared queries"]
+    Domain["packages/domain - habit rules"]
+    Wasm["packages/wasm - browser bindings"]
+    Vault["packages/vault - RSAuth browser vault"]
+    Native["packages/native - shared Tauri code"]
   end
 
   Web -->|HTTP + @habits/contracts| Contracts
@@ -35,6 +43,18 @@ flowchart TB
   API --> DB
   API --> MW
   API --> Log
+  API --> Device
+  Copilot --> Device
+  Web --> Wasm
+  Web --> Vault
+  Desktop --> Native
+  Android --> Native
+  Desktop -. wraps .-> Web
+  Android -. wraps .-> Web
+  Wasm --> Device
+  Device --> Domain
+  Core --> Domain
+  DB --> Domain
   MW --> Core
   MW --> Contracts
   DB --> Core
@@ -48,6 +68,11 @@ flowchart TB
 - **`packages/middleware`, `packages/logger`**: cross-cutting adapters that depend on core's ports and types.
 - **`apps/api`**: HTTP adapter. The composition root wires dependencies; routes map requests to services; middleware translates domain errors to HTTP responses.
 - **`apps/web`**: UI adapter. Talks to the API over HTTP and reuses the contract schemas.
+- **`apps/copilot`**: read-only tools that query encrypted Habits data on the Copilot device.
+- **`apps/dca`, `apps/apk`**: desktop and Android shells around the web app. They share Tauri code in **`packages/native`**.
+- **`packages/device`**: shared queries for browsers, Copilot, and authorized server jobs.
+- **`packages/domain`**: framework-free validation, schedules, streaks and statistics.
+- **`packages/wasm`, `packages/vault`**: browser bindings for the shared habit engine and RSAuth vault.
 
 The rules are enforced by Cargo (a crate only sees what its `Cargo.toml` lists) and by `pnpm boundaries`, which checks that those lists never cross a forbidden edge.
 
