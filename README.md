@@ -131,6 +131,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates 
 
 ## Documentation
 
+- **Product**: [idea](./docs/IDEA.md) and [architecture](./docs/ARCHITECTURE.md)
 - **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
 - **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)
