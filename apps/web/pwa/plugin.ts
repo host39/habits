@@ -3,8 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RsbuildPlugin } from "@rsbuild/core";
 
-/** Files above this size are saved for offline use when the app first asks for them. */
-const PRECACHE_LIMIT = 4 * 1024 * 1024;
+const PRECACHE_LIMIT = 2_000_000;
 
 type Options = {
   /** Paths the server answers itself. The worker never touches a request below them. */
@@ -12,6 +11,27 @@ type Options = {
   /** Files of `public/` that the page needs to start offline, such as a theme script. */
   publicFiles?: string[];
 };
+
+type Asset = { name: string; size: number; source?: string };
+
+/** Count uncompressed files alongside the HTML and any public files saved at install. */
+export function precache(assets: Asset[], pageAndPublicBytes: number) {
+  let total = pageAndPublicBytes;
+  const files: string[] = [];
+  for (const { name, size, source } of assets) {
+    if (!name.startsWith("static/") || /\.(?:map|txt|gz|br)$/.test(name)) continue;
+    // Fonts have system fallbacks. Cache them when first requested.
+    if (name.endsWith(".woff2")) continue;
+    // Hosted accounts need the vault only after connecting. Habit rules run at startup.
+    if (source?.endsWith("rsauth_vault_wasm_bg.wasm")) continue;
+    files.push(`/${name}`);
+    total += size;
+  }
+  if (total > PRECACHE_LIMIT) {
+    throw new Error(`Offline precache: ${total} bytes exceeds the limit of ${PRECACHE_LIMIT}.`);
+  }
+  return { files: files.sort(), total };
+}
 
 function digest(data: string | Uint8Array) {
   return createHash("sha256").update(data).digest("hex");
@@ -36,11 +56,18 @@ export function pluginPwa({ serverPaths, publicFiles = [] }: Options): RsbuildPl
           if (!entries.length)
             throw new Error("index.html names no script or style of this build.");
 
-          const files = Object.entries(assets)
-            .filter(([name]) => name.startsWith("static/") && !/\.(?:map|txt|gz|br)$/.test(name))
-            .filter(([, asset]) => asset.size() <= PRECACHE_LIMIT)
-            .map(([name]) => `/${name}`)
-            .sort();
+          const publicBytes = publicFiles.map((name) =>
+            readFileSync(path.join(api.context.rootPath, "public", name))
+          );
+          const { files, total } = precache(
+            Object.entries(assets).map(([name, asset]) => ({
+              name,
+              size: asset.size(),
+              source: compilation.getAsset(name)?.info.sourceFilename,
+            })),
+            publicBytes.reduce((sum, data) => sum + data.length, Buffer.byteLength(page))
+          );
+          api.logger.info(`Offline precache: ${total} bytes (limit ${PRECACHE_LIMIT})`);
           const worker = readFileSync(path.join(import.meta.dirname, "worker.js"), "utf8");
           const version = digest(
             JSON.stringify([
@@ -48,9 +75,7 @@ export function pluginPwa({ serverPaths, publicFiles = [] }: Options): RsbuildPl
               digest(page),
               files,
               serverPaths,
-              publicFiles.map((name) =>
-                digest(readFileSync(path.join(api.context.rootPath, "public", name)))
-              ),
+              publicBytes.map(digest),
             ])
           );
           const build = { version, entries, files, publicFiles, serverPaths };
