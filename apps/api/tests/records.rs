@@ -8,7 +8,10 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 use habits_api::{AppConfig, AppDependencies, create_app};
+use habits_core::DomainError;
+use habits_core::records::{Push, RecordRepository, VaultVersion};
 use habits_database::operations::migrate;
+use habits_database::repositories::records::PostgresRecords;
 use habits_database::{DbPool, Env};
 use habits_middleware::{REQUEST_ID_HEADER, RsAuth, auth_config};
 use rsauth::opaque::{Login, Registration};
@@ -363,6 +366,55 @@ fn seal(keys: &Keys, kind: &str, id: &str, data: &Value) -> Value {
         .seal_value(&mut OsRandom, LABEL, kind, id, data)
         .expect("envelope");
     json!({"kind":kind,"id":id,"data":envelope,"updatedAt":10})
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn repository_refuses_a_stale_vault_epoch_without_writing() {
+    let (owner, _) = clients().await;
+    let keys = owner.create_vault(true).await;
+    let account = owner
+        .account()
+        .await
+        .parse::<uuid::Uuid>()
+        .expect("account id");
+    let (kid, epoch): (String, i64) =
+        sqlx::query_as("SELECT kid, epoch FROM auth.vaults WHERE user_id = $1")
+            .bind(account)
+            .fetch_one(&owner.db)
+            .await
+            .expect("stored vault");
+    let push = Push {
+        kind: "habits".into(),
+        id: "walk".into(),
+        data: seal(&keys, "habits", "walk", &habit("Walk"))["data"].take(),
+        updated_at: 10,
+        base: None,
+    };
+
+    // Call the repository directly so the admission check cannot reject the request first.
+    let records = PostgresRecords::new(owner.db.clone());
+    let stale = VaultVersion {
+        kid: kid.clone(),
+        epoch: epoch - 1,
+    };
+    let result = records.sync(account, 0, vec![push.clone()], stale).await;
+    assert!(
+        matches!(result, Err(DomainError::Conflict { code, .. }) if code == "ENCRYPTION_KEY_REPLACED")
+    );
+    let stored: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM habits WHERE owner_id = $1)")
+            .bind(account)
+            .fetch_one(&owner.db)
+            .await
+            .expect("stored habits");
+    assert!(!stored);
+
+    let current = records
+        .sync(account, 0, vec![push], VaultVersion { kid, epoch })
+        .await
+        .expect("same push with current epoch");
+    assert_eq!(current.accepted.len(), 1);
 }
 
 #[tokio::test]
