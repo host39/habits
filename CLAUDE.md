@@ -35,7 +35,7 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace`, `pnpm boundaries` |
 | Web | `make wasm`, `pnpm check:all`, `pnpm type-check`, `pnpm test`, `pnpm --filter @habits/web build` |
 | Contracts | `make contracts` regenerates `packages/contracts/ts/generated/`. Review new files, update the Zod validators and check API and web consumers. |
-| Database or API behavior | `bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored` runs PostgreSQL tests. `bash scripts/test-bruno.sh` runs API tests and can start the server. Verify that both use isolated fixtures first. |
+| Database or API behavior | `bash scripts/with-readonly-fixture.sh bash scripts/with-env.sh apps/api/.env.local cargo test --release --workspace --locked -- --ignored` runs PostgreSQL tests. The release build matches the hosted deadline for the large-account test. `bash scripts/test-bruno.sh` runs API tests and can start the server. Verify that both use isolated fixtures first. |
 | Desktop and mobile apps | `make native-check` (needs WebKitGTK); `scripts/mobile` holds the browser and emulator tests that `native.yml` runs |
 | Integrated workspace or dependency changes | `make check` formats files, runs lint, type checks, tests and boundaries. CI regenerates TypeScript bindings to check for drift. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
 
