@@ -24,6 +24,7 @@ const {
   recurrence,
   shiftDay,
 } = await import("@web/habits/model");
+const { validHabit, validCompletion } = await import("@habits/wasm");
 const { load, save } = await import("@web/habits/storage");
 const event = (day, id) => ({ day, id, recordedAt: `${day}T12:00:00.000Z` });
 const habit = {
@@ -406,6 +407,42 @@ test("local storage validates dates and preserves unreadable data", () => {
   assert.match(stored, /2026-02-31/);
 });
 
+test("local profiles and the domain agree without rewriting older records", async () => {
+  const { completions, ...record } = habit;
+  let stored;
+  globalThis.localStorage = {
+    getItem: () => stored,
+    setItem: () => assert.fail("older data must remain available for download"),
+  };
+  for (const [changes, eventChanges, expected] of [
+    [{}, {}, true],
+    [{ id: "one.~_2", name: "🌱".repeat(60) }, { recordedAt: "2026-12-07T10:00:00-02:00" }, true],
+    [{ name: "" }, {}, false],
+    [{ name: "   " }, {}, false],
+    [{ name: "Read\nMore" }, {}, false],
+    [{ name: "🌱".repeat(61) }, {}, false],
+    [{ id: "../one" }, {}, false],
+    [{ links: [{}] }, {}, false],
+    [{}, { id: "a b" }, false],
+    [{}, { recordedAt: "2026-12-07" }, false],
+    [{}, { day: "2026-11-31" }, false],
+  ]) {
+    const data = { ...record, ...changes };
+    const completion = { ...completions[0], ...eventChanges };
+    const accepted =
+      validHabit(JSON.stringify(data)) &&
+      validCompletion(JSON.stringify({ ...completion, habitId: data.id }));
+    assert.equal(accepted, expected);
+    const profile = [{ ...data, completions: [completion] }];
+    stored = JSON.stringify(profile);
+    if (accepted) assert.deepEqual(load().habits, profile);
+    else {
+      assert.throws(load, /Invalid habit data/);
+      assert.equal(await save(profile, stored), "error");
+    }
+  }
+});
+
 test("IDs are nonempty and unique within each profile or habit", async () => {
   const separate = { ...habit, id: "two" };
   let stored = JSON.stringify([habit, separate]);
@@ -416,6 +453,7 @@ test("IDs are nonempty and unique within each profile or habit", async () => {
   assert.deepEqual(load().habits, [habit, separate]);
   for (const invalid of [
     [habit, habit],
+    [{ ...habit, completions: [{ ...habit.completions[0], habitId: "other" }] }],
     [{ ...habit, id: "" }],
     [{ ...habit, id: "  " }],
     [{ ...habit, completions: [event("2026-12-07", "")] }],
