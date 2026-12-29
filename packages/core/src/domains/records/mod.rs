@@ -25,27 +25,88 @@ pub struct Push {
     pub base: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Kind {
+    Habit,
+    Completion,
+}
+
+#[derive(Debug)]
+pub struct Accepted {
+    pub kind: Kind,
+    pub id: String,
+    pub seq: i64,
+}
+
+#[derive(Debug)]
+pub struct Envelope {
+    pub kid: String,
+    pub sealed: String,
+}
+
+#[derive(Debug)]
+pub struct Record {
+    pub kind: Kind,
+    pub id: String,
+    pub seq: i64,
+    pub updated_at: i64,
+    /// None denotes a tombstone.
+    pub data: Option<Envelope>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvalidField {
+    Kind,
+    Id,
+    Data,
+    UpdatedAt,
+    Base,
+}
+
+#[derive(Debug)]
+pub enum Rejection {
+    Invalid {
+        kind: String,
+        id: String,
+        field: InvalidField,
+    },
+    Limit {
+        kind: String,
+        id: String,
+    },
+    Conflict(Record),
+}
+
+#[derive(Debug)]
+pub struct SyncResult {
+    pub cursor: i64,
+    pub accepted: Vec<Accepted>,
+    pub rejected: Vec<Rejection>,
+    pub pull: Vec<Record>,
+    pub more: bool,
+}
+
 impl Push {
-    pub fn check(&self) -> Result<(), &'static str> {
+    pub fn check(&self) -> Result<Kind, InvalidField> {
         if !(0..=MAX_TIME).contains(&self.updated_at) {
-            return Err("updatedAt");
+            return Err(InvalidField::UpdatedAt);
         }
         if self.base.is_some_and(|s| !(0..=MAX_SEQ).contains(&s)) {
-            return Err("base");
+            return Err(InvalidField::Base);
         }
         if !validation::valid_id(&self.id) {
-            return Err("id");
+            return Err(InvalidField::Id);
         }
-        match self.kind.as_str() {
-            "habits" => {}
-            "completions" if !self.id.starts_with(DERIVED_ID) => {}
-            "completions" => return Err("id"),
-            _ => return Err("kind"),
+        let kind = match self.kind.as_str() {
+            "habits" => Kind::Habit,
+            "completions" if !self.id.starts_with(DERIVED_ID) => Kind::Completion,
+            "completions" => return Err(InvalidField::Id),
+            _ => return Err(InvalidField::Kind),
+        };
+        if !self.data.is_null() {
+            check_envelope(&self.data)?;
         }
-        if self.data.is_null() {
-            return Ok(());
-        }
-        check_envelope(&self.data)
+        Ok(kind)
     }
 
     pub fn can_create(&self) -> bool {
@@ -57,7 +118,7 @@ impl Push {
     }
 }
 
-fn check_envelope(data: &Value) -> Result<(), &'static str> {
+fn check_envelope(data: &Value) -> Result<(), InvalidField> {
     let shaped = data.as_object().is_some_and(|fields| fields.len() == 2)
         && data["kid"].as_str().is_some()
         && data["sealed"].as_str().is_some_and(|sealed| {
@@ -66,7 +127,11 @@ fn check_envelope(data: &Value) -> Result<(), &'static str> {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         });
-    if shaped { Ok(()) } else { Err("data") }
+    if shaped {
+        Ok(())
+    } else {
+        Err(InvalidField::Data)
+    }
 }
 
 fn invalid(field: &str) -> DomainError {
@@ -79,6 +144,18 @@ pub struct VaultVersion {
     pub epoch: i64,
 }
 
+impl VaultVersion {
+    pub fn ensure_current(self, current: Option<(String, i64)>) -> DomainResult<()> {
+        if current != Some((self.kid, self.epoch)) {
+            return Err(DomainError::conflict(
+                "The encryption key was replaced. Reload the account and try again.",
+                "ENCRYPTION_KEY_REPLACED",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 pub trait RecordRepository: Send + Sync {
     async fn sync(
@@ -87,7 +164,7 @@ pub trait RecordRepository: Send + Sync {
         cursor: i64,
         push: Vec<Push>,
         vault: VaultVersion,
-    ) -> DomainResult<Value>;
+    ) -> DomainResult<SyncResult>;
 }
 
 #[async_trait]
@@ -105,7 +182,12 @@ impl Records {
         Self { store, vaults }
     }
 
-    pub async fn sync(&self, owner: Uuid, cursor: i64, push: Vec<Push>) -> DomainResult<Value> {
+    pub async fn sync(
+        &self,
+        owner: Uuid,
+        cursor: i64,
+        push: Vec<Push>,
+    ) -> DomainResult<SyncResult> {
         check_exchange(cursor, &push)?;
         let keys: Vec<_> = push
             .iter()
@@ -162,18 +244,21 @@ mod tests {
             updated_at: 1,
             base: None,
         };
-        assert_eq!(push("habits", "walk", sealed.clone()).check(), Ok(()));
+        assert_eq!(
+            push("habits", "walk", sealed.clone()).check(),
+            Ok(Kind::Habit)
+        );
         assert_eq!(
             push("completions", "event-a", sealed.clone()).check(),
-            Ok(())
+            Ok(Kind::Completion)
         );
         assert_eq!(
             push("completions", "occurrence-a", sealed).check(),
-            Err("id")
+            Err(InvalidField::Id)
         );
         assert_eq!(
             push("completions", "occurrence-a", Value::Null).check(),
-            Err("id")
+            Err(InvalidField::Id)
         );
         for data in [
             json!({"name":"Walk"}),
@@ -183,7 +268,10 @@ mod tests {
             json!({"kid":"k","sealed":"a","name":"Walk"}),
             json!({"kid":"k","sealed":"a".repeat(MAX_ENVELOPE + 1)}),
         ] {
-            assert_eq!(push("habits", "walk", data).check(), Err("data"));
+            assert_eq!(
+                push("habits", "walk", data).check(),
+                Err(InvalidField::Data)
+            );
         }
     }
 }
