@@ -283,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn readonly_rejects_the_legacy_shared_role() {
+    fn readonly_requires_a_database_specific_role() {
         let error = ReadonlyConfig::parse(
             &Env::from([
                 ("DB_READONLY_USER", "readonly"),

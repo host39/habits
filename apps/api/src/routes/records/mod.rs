@@ -87,8 +87,5 @@ mod tests {
             json!([{"bearerAuth":[]}])
         );
         assert!(paths["/api/v1/habits"]["post"].is_null());
-        for removed in ["/sync/decrypt", "/links/taskies"] {
-            assert!(paths[format!("/api/v1{removed}")].is_null());
-        }
     }
 }

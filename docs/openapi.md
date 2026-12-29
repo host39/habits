@@ -26,10 +26,9 @@ to overwrite changes. The response is `{cursor, accepted, rejected, pull, more}`
 keep pulling with an empty push while `more` is true.
 
 RSAuth serves the vault under `/api/auth/vault`. Sync refuses plaintext, a missing vault and
-changes under any key other than the current one. The readable habits, completion and summary
-routes, and the decrypt sync route, were removed. The previous Taskies and Milestones connections
-are tracked in [#99](https://github.com/host39/habits/issues/99) and
-[#98](https://github.com/host39/habits/issues/98).
+changes under any key other than the current one. An authorized Milestones client can read habit
+summaries for accounts that permit server access. The Taskies connection is tracked in
+[#99](https://github.com/host39/habits/issues/99).
 
 ## Connecting an AI App
 
