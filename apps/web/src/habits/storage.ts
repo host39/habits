@@ -1,73 +1,34 @@
-import { type Habit, recurrence, type Schedule } from "@web/habits/model";
+import { validCompletion, validHabit } from "@habits/wasm";
+import type { Habit } from "@web/habits/model";
 
 const storageKey = "habits.local";
-function validDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^(?:19\d{2}|20\d{2}|2100)-\d{2}-\d{2}$/.test(value))
-    return false;
-  const date = new Date(`${value}T12:00:00Z`);
-  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
-}
-function integer(value: unknown, min: number, max: number): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
-}
-function isSchedule(value: unknown): value is Schedule {
-  if (!value || typeof value !== "object") return false;
-  const schedule = value as Schedule;
-  return (
-    validDate(schedule.starts) &&
-    ["daily", "alternate", "days", "weekly", "custom"].includes(schedule.cadence) &&
-    integer(schedule.target, 1, 7) &&
-    integer(schedule.perDay, 1, 20) &&
-    (schedule.cadence !== "custom" || integer(schedule.interval, 1, 365)) &&
-    Array.isArray(schedule.days) &&
-    schedule.days.length <= 7 &&
-    (schedule.cadence !== "days" || schedule.days.length > 0) &&
-    new Set(schedule.days).size === schedule.days.length &&
-    schedule.days.every((day) => integer(day, 0, 6)) &&
-    schedule.rule === recurrence(schedule)
-  );
-}
-function addId(ids: Set<string>, value: unknown): boolean {
-  if (typeof value !== "string" || !value.trim() || ids.has(value)) return false;
-  ids.add(value);
-  return true;
-}
+
+// Local profiles nest completions. Validate each record in its domain form, leaving
+// only collection sizes and uniqueness within the profile to the storage layer.
 function isHabit(value: unknown, ids: Set<string>): value is Habit {
   if (!value || typeof value !== "object") return false;
-  const habit = value as Record<string, unknown>;
+  const { completions, ...habit } = value as Habit;
   if (
-    !addId(ids, habit.id) ||
-    typeof habit.name !== "string" ||
-    habit.name.length > 120 ||
-    typeof habit.group !== "string" ||
-    !["Health", "Mind", "Home"].includes(habit.group) ||
-    (habit.reminder !== undefined &&
-      (typeof habit.reminder !== "string" ||
-        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(habit.reminder))) ||
-    typeof habit.archived !== "boolean" ||
-    !Array.isArray(habit.schedules) ||
-    !habit.schedules.length ||
-    habit.schedules.length > 3660 ||
-    !Array.isArray(habit.completions) ||
-    habit.completions.length > 36600
+    !Array.isArray(completions) ||
+    completions.length > 36600 ||
+    !validHabit(JSON.stringify(habit)) ||
+    ids.has(habit.id)
   )
     return false;
-  let previous = "";
-  for (const schedule of habit.schedules) {
-    if (!isSchedule(schedule) || schedule.starts <= previous) return false;
-    previous = schedule.starts;
-  }
+  ids.add(habit.id);
   const events = new Set<string>();
-  return habit.completions.every((value) => {
-    if (!value || typeof value !== "object") return false;
-    const completion = value as Record<string, unknown>;
-    return (
-      addId(events, completion.id) &&
-      validDate(completion.day) &&
-      typeof completion.recordedAt === "string" &&
-      !Number.isNaN(Date.parse(completion.recordedAt))
-    );
-  });
+  for (const event of completions) {
+    if (
+      !event ||
+      typeof event !== "object" ||
+      "habitId" in event ||
+      !validCompletion(JSON.stringify({ ...event, habitId: habit.id })) ||
+      events.has(event.id)
+    )
+      return false;
+    events.add(event.id);
+  }
+  return true;
 }
 function isProfile(value: unknown): value is Habit[] {
   if (!Array.isArray(value) || value.length > 1000) return false;
@@ -78,7 +39,7 @@ export const key = storageKey;
 export type Snapshot = { habits: Habit[]; revision: string | null };
 export function load(): Snapshot {
   const raw = localStorage.getItem(storageKey);
-  if (!raw) return { habits: [], revision: raw };
+  if (raw === null) return { habits: [], revision: raw };
   const value: unknown = JSON.parse(raw);
   if (!isProfile(value)) throw new Error("Invalid habit data");
   return { habits: value, revision: raw };

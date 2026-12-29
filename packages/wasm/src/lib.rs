@@ -22,6 +22,18 @@ fn totals(period: Period) -> Vec<i32> {
     .to_vec()
 }
 
+/// Check a complete habit record using the same rules as sync.
+#[wasm_bindgen(js_name = validHabit)]
+pub fn valid_habit(record: &str) -> bool {
+    serde_json::from_str(record).is_ok_and(|data| validation::habit(&data).is_ok())
+}
+
+/// Check a completion, including the ID of its parent habit.
+#[wasm_bindgen(js_name = validCompletion)]
+pub fn valid_completion(record: &str) -> bool {
+    serde_json::from_str(record).is_ok_and(|data| validation::completion(&data).is_ok())
+}
+
 /// The RRULE of a schedule given as JSON.
 #[wasm_bindgen]
 pub fn recurrence(schedule: &str) -> Result<String, JsError> {

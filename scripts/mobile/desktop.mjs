@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 const habit = {
   id: "read",
@@ -100,6 +101,18 @@ async function checkRecovery(page, address) {
   assert.equal(page.url(), address);
 }
 
+async function checkOlderProfile(page) {
+  const original = JSON.stringify([habit, { ...habit, id: "older id" }]);
+  await page.evaluate((raw) => localStorage.setItem("habits.local", raw), original);
+  await page.reload();
+  await page.getByRole("alert").filter({ hasText: "Changes are disabled" }).waitFor();
+  const download = page.waitForEvent("download");
+  await button(page, "Download Saved Data").click();
+  const file = await download;
+  assert.equal(await readFile(await file.path(), "utf8"), original);
+  assert.equal(await page.evaluate(() => localStorage.getItem("habits.local")), original);
+}
+
 export async function checkDesktop(page, address) {
   await page.clock.setFixedTime(new Date(2026, 6, 15, 12));
   await page.goto(address);
@@ -112,4 +125,5 @@ export async function checkDesktop(page, address) {
   await checkRename(page);
   await checkDrag(page);
   await checkRecovery(page, address);
+  await checkOlderProfile(page);
 }
