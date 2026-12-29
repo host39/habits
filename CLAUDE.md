@@ -1,8 +1,6 @@
 # Habits Development
 
-Before starting a substantial task, check the current [DotMCP development working agreement](https://github.com/atb00ker/dotmcp/blob/main/development/CLAUDE.md) and its linked rules and skills on the default branch. Follow the guidance relevant to the task alongside the user’s latest instructions and this repository’s instructions. If DotMCP is unavailable, use the owner’s reviewed brief and local guidance, and report the access limitation.
-
-Start with the [DotMCP development working agreement](https://github.com/atb00ker/dotmcp/blob/main/development/CLAUDE.md). Follow its links for the current task, including planning, review and shipping. This file maps those steps to the workspace. When private DotMCP access is unavailable, use the owner's reviewed brief and the repository's own instructions.
+Before starting a substantial task, read the [development working agreement](.claude/DEVELOPMENT.md) and follow its guidance for the task. This file maps those steps to the workspace.
 
 Habits runs locally or with a hosted account. The Rust (axum) API serves RSAuth, account-owned habits, completions and device sync. The React web app also runs inside the Tauri clients.
 
@@ -27,7 +25,7 @@ The [package map](README.md#package-map) describes the checkout. Read applicable
 
 ## Local Checks
 
-Select checks using [DotMCP's verification guidance](https://github.com/atb00ker/dotmcp/blob/main/development/skills/run-checks/SKILL.md) and the repository's [CI path selection](scripts/ci-scope.sh). Run commands from the workspace root.
+Select checks using [the verification guidance](.claude/skills/run-checks/SKILL.md) and the repository's [CI path selection](scripts/ci-scope.sh). Run commands from the workspace root.
 
 | Change | Commands |
 | --- | --- |
@@ -39,14 +37,14 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | Desktop and mobile apps | `make native-check` (needs WebKitGTK); `scripts/mobile` holds the browser and emulator tests that `native.yml` runs |
 | Integrated workspace or dependency changes | `make check` formats files, runs lint, type checks, tests and boundaries. CI regenerates TypeScript bindings to check for drift. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
 
-Use `make help` to discover optional targets. The Tauri shells use a separate Cargo workspace with platform-specific prerequisites. Consult [platform scope](https://github.com/atb00ker/dotmcp/blob/main/development/rules/PLATFORMS.md) before starting platform work.
+Use `make help` to discover optional targets. The Tauri shells use a separate Cargo workspace with platform-specific prerequisites. Consult [platform scope](.claude/skills/ship-change/PLATFORMS.md) before starting platform work.
 
 After a Biome upgrade, run `pnpm biome migrate --write` if fields are deprecated. Keep the local schema path in `biome.json`.
 
 ## Local Safeguards
 
 - [Claude permissions](.claude/settings.json) govern local commands. `make setup`, `make dev` and `make dev-api` start infrastructure. Setup also migrates and seeds. Starting the server can apply migrations. Keep configured database changes and resets under developer control. `make clean` deletes the database volume.
-- Husky runs [staged checks](.husky/pre-commit) and the [push guard](.husky/pre-push). Refresh the cached default after a branch change with `git remote set-head origin --auto`. The [local deletion helper](scripts/delete-merged-branch) requires verified ancestry. Follow [DotMCP shipping](https://github.com/atb00ker/dotmcp/blob/main/development/skills/ship-change/SKILL.md) for rebased changes.
+- Husky runs [staged checks](.husky/pre-commit) and the [push guard](.husky/pre-push). Refresh the cached default after a branch change with `git remote set-head origin --auto`. The [local deletion helper](scripts/delete-merged-branch) requires verified ancestry. Follow the [shipping instructions](.claude/skills/ship-change/SKILL.md) for rebased changes.
 
 ## Repository Rules
 
@@ -62,4 +60,4 @@ After a Biome upgrade, run `pnpm biome migrate --write` if fields are deprecated
 - Request logs carry the matched route, never the raw path, and error logs carry no request reasons.
 - Log with `tracing` macros and dotted keys; no `println!` / `eprintln!` / `dbg!` (Clippy denies them) and no `console.*` outside `apps/web/src/logging.ts` (Biome denies it).
 - TypeScript uses alias imports only (no `./` or `../`); Rust uses `crate::` paths (no `super::` outside test modules).
-- Follow [DotMCP compatibility](https://github.com/atb00ker/dotmcp/blob/main/development/rules/COMPATIBILITY.md) and the [local migration rule](.claude/rules/migrations.md).
+- Follow the [compatibility rules](.claude/skills/code-quality/COMPATIBILITY.md) and the [local migration rule](.claude/rules/migrations.md).

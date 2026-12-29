@@ -143,7 +143,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` generates 
 - **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
 - **Claude Code**: [CLAUDE.md](./CLAUDE.md)
   - **Rules** (auto-applied by path): `.claude/rules/*.md`
-  - **Skills**: [Project skills](.claude/skills/) and the [shared development guide](https://github.com/atb00ker/dotmcp/blob/main/development/CLAUDE.md)
+  - **Skills**: [Project skills](.claude/skills/) and the [shared development guide](.claude/DEVELOPMENT.md)
   - **Hooks**: `.claude/hooks/`, wired in `.claude/settings.json`
 
 ---
