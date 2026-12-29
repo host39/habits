@@ -94,7 +94,12 @@ jobs:
 
       - name: Build the .deb and the AppImage
         if: github.event_name != 'pull_request'
-        run: make desktop
+        run: |
+          make desktop
+          expected=$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/native/Cargo.toml)
+          for package in packages/native/target/release/bundle/deb/*.deb; do
+            test "$(dpkg-deb --field "$package" Version)" = "$expected"
+          done
 
       - name: Keep the packages
         if: github.event_name != 'pull_request'
@@ -191,6 +196,9 @@ jobs:
           disable-spellchecker: true
           script: |
             adb install -t apps/apk/gen/android/app/build/outputs/apk/universal/debug/*.apk
+            expected=$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/native/Cargo.toml)
+            installed=$(adb shell dumpsys package app.habits | sed -n 's/^ *versionName=//p' | head -n 1 | tr -d '\r')
+            test "$installed" = "$expected"
             timeout 180s node scripts/mobile/android.mjs
 
       - name: Keep the APK
