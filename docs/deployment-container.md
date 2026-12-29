@@ -31,7 +31,7 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_IP_FAILURE_LIMIT` | Optional. Failed sign-ins per client IP per 15 minutes. Defaults to `30` |
 | `CORS_ALLOWED_ORIGINS` | Optional. Exact origins for browser integrations, for example `https://tasks.example.org` |
 
-The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database.
+The example uses the `habits` database and application role, a persistent `postgres_data` volume and a loopback listener on port `3000`. It uses `DB_SSL=false` for PostgreSQL on the private Compose network. Keep TLS enabled when connecting to an external database. For an existing PostgreSQL 18 volume, follow [Upgrade PostgreSQL 18 to 19](#upgrade-postgresql-18-to-19) before starting the current Compose file.
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait
@@ -151,3 +151,12 @@ After the transaction succeeds, start Habits with the install command and restri
 4. Check `/health/ready`, confirm a test session token present in the dump receives `401` from `GET /api/auth/me` if you have one, and sign in with a reconciled account to verify restored completion history. Reopen the reverse proxy route only after verifying account access.
 
 See the [environment reference](./env.md) for configuration and the [API guide](./openapi.md) for endpoints.
+
+## Upgrade PostgreSQL 18 to 19
+
+Use a freshly taken dump for a planned upgrade. Keep the PostgreSQL 18 Compose file and its project name, the Habits image and the deployment secrets together. Use the corresponding current Compose file with a new project name for PostgreSQL 19. This creates a fresh `postgres_data` volume while retaining the PostgreSQL 18 volume for rollback. Keep the Habits schema and deployment keys the same during the database upgrade.
+
+1. Stop every app or process that writes to the PostgreSQL 18 database. For hosted Habits, close the reverse proxy route and stop the `app` service. With the old Compose project and file, take a full custom-format dump using the `pg_dump` command in [Backup and Restore](#backup-and-restore). Stop the old `postgres` service after the dump succeeds. This also frees port `5432` when using the local Compose file.
+2. Start only `postgres` in the new project with `up -d --wait postgres`. Use `deploy/compose.yml` with the same private environment file for hosted Habits, or `docker-compose.yml` for local development. Run the `pg_restore` and `scripts/revoke-restored-access.sql` commands above against the new project. Use the selected Compose file and pass `-p` with the new project name for every command. Sign in again after the cleanup.
+3. With normal client access still closed, start Habits against the PostgreSQL 19 database. Check `/health/ready` and verify that an existing account can sign in and see its habits and completion history before reopening access. If you used an older dump instead of one taken with writes stopped, follow the account and credential reconciliation steps in [Backup and Restore](#backup-and-restore).
+4. To roll back before reopening writes, stop the new app and PostgreSQL 19. Start the old project with its saved Compose file, Habits image and environment. The old volume still contains the state at the time of the dump. Once clients write to PostgreSQL 19, a switch back to that volume would lose those new writes.
