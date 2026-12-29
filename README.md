@@ -100,10 +100,12 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | Path | Package | Responsibility |
 | --- | --- | --- |
 | `apps/api` | `habits-api` | axum HTTP adapter; composition root, OpenAPI routes, `server` entrypoint |
+| `apps/copilot` | `habits-copilot` | Read-only habit tools for the Copilot device plugin |
 | `apps/web` | `@habits/web` | Responsive React frontend shared by the browser and Tauri apps |
 | `apps/dca` | `habits-dca` + `@habits/dca` | Tauri 2 shell for Linux, Windows, macOS ([README](./apps/dca/README.md)) |
 | `apps/apk` | `habits-apk` + `@habits/apk` | Tauri 2 shell for Android ([README](./apps/apk/README.md)) |
 | `packages/native` | `habits-native` | Shared Rust for the Tauri shells; root of their own Cargo workspace ([README](./packages/native/README.md)) |
+| `packages/device` | `habits-device` | Shared habit queries for devices and authorized server jobs |
 | `packages/domain` | `habits-domain` | Habit rules shared by the server and every device: validation, schedules, streaks, statistics |
 | `packages/wasm` | `habits-wasm` + `@habits/wasm` | The habit rules as WebAssembly for the web app; also builds the key vault module |
 | `packages/vault` | `habits-vault` | RSAuth's key vault as a WebAssembly module, loaded only for encrypted accounts |

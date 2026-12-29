@@ -26,6 +26,36 @@ export default {
       only: ["jiff", "serde_json", "url"],
     },
     {
+      name: "device-approved-only",
+      severity: "error",
+      comment: "Device queries run on WebAssembly and may use the shared habit rules and vault.",
+      from: "habits-device",
+      only: ["habits-domain", "rsauth", "serde", "serde_json"],
+    },
+    {
+      name: "vault-binding-only",
+      severity: "error",
+      comment: "The browser vault crate binds RSAuth without depending on application code.",
+      from: "habits-vault",
+      only: ["rsauth-vault-wasm"],
+    },
+    {
+      name: "copilot-approved-only",
+      severity: "error",
+      comment: "The Copilot plugin runs on-device and cannot depend on server infrastructure.",
+      from: "habits-copilot",
+      only: [
+        "copilot-plugin",
+        "getrandom",
+        "habits-device",
+        "rsauth",
+        "serde",
+        "serde_json",
+        "url",
+        "zeroize",
+      ],
+    },
+    {
       name: "native-no-apps",
       severity: "error",
       comment:
