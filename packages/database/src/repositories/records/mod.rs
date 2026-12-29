@@ -3,7 +3,7 @@
 mod sync;
 
 use async_trait::async_trait;
-use habits_core::records::{Push, RecordRepository, VaultVersion};
+use habits_core::records::{Push, RecordRepository, SyncResult, VaultVersion};
 use habits_core::{DomainError, DomainResult};
 use rsauth_core::VaultRepository;
 use rsauth_postgres::SqlxVaultRepository;
@@ -50,16 +50,7 @@ impl PostgresRecords {
     }
 }
 
-#[derive(sqlx::FromRow)]
-struct Stored {
-    id: String,
-    seq: i64,
-    updated_at: i64,
-    data: Option<Value>,
-}
-
 const RECORD_LIMIT: i64 = 50_000;
-const LIMIT_MESSAGE: &str = "This account has reached its record limit.";
 
 async fn room(db: &mut PgConnection, owner: Uuid) -> DomainResult<usize> {
     // At the limit we need no exact count. Both tables include their tombstones.
@@ -87,7 +78,7 @@ impl RecordRepository for PostgresRecords {
         cursor: i64,
         push: Vec<Push>,
         vault: VaultVersion,
-    ) -> DomainResult<Value> {
+    ) -> DomainResult<SyncResult> {
         let mut tx = self.begin(owner).await?;
         // Keep the admitted generation stable through the write. Rotation and start-over
         // change this row, so neither can commit in the middle of an exchange.
@@ -97,12 +88,7 @@ impl RecordRepository for PostgresRecords {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(failure)?;
-        if current != Some((vault.kid, vault.epoch)) {
-            return Err(DomainError::conflict(
-                "The encryption key was replaced. Reload the account and try again.",
-                "ENCRYPTION_KEY_REPLACED",
-            ));
-        }
+        vault.ensure_current(current)?;
         let result = sync::exchange(&mut tx, owner, cursor, push).await?;
         tx.commit().await.map_err(failure)?;
         Ok(result)
