@@ -16,4 +16,4 @@ Exercise requires two completions each Monday, Wednesday and Friday starting Dec
 
 ## Open Decisions
 
-Cross-device time zones await sync design. Preserve the event’s assigned day when travelling and exchange its recording instant separately. Keep weekly accounting Monday–Sunday when changing the display order of the calendar.
+Sync preserves each event’s assigned calendar day and recording instant independently. Travelling or changing a device’s time zone does not move earlier completions to another day. Keep weekly accounting Monday–Sunday when changing the display order of the calendar.
