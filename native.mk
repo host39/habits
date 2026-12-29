@@ -1,6 +1,6 @@
 # The Tauri apps (`apps/dca`, `apps/apk`) and `packages/native` are their own
 # Cargo workspace (`packages/native/README.md`): the root targets never build them, since they need
-# WebKitGTK or the Android NDK. `scripts/create-project.mjs --no-native` removes this file.
+# WebKitGTK or the Android NDK.
 
 .PHONY: desktop apk native-check dev-desktop desktop-window
 

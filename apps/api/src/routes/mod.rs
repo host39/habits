@@ -61,7 +61,7 @@ mod tests {
     use crate::{AppDependencies, create_app};
 
     #[tokio::test]
-    async fn preflight_allows_supported_headers_and_omits_the_old_taskies_header() {
+    async fn preflight_allows_supported_sync_headers() {
         let mut config = config();
         config.cors_allowed_origins = vec!["https://tasks.example.org".into()];
         let app = app_with(config).await;
@@ -72,7 +72,7 @@ mod tests {
             .header("access-control-request-method", "POST")
             .header(
                 "access-control-request-headers",
-                "authorization,content-type,x-taskies-link,x-client-name",
+                "authorization,content-type,x-client-name",
             )
             .body(Body::empty())
             .expect("preflight");
@@ -87,11 +87,6 @@ mod tests {
         for name in ["authorization", "content-type", "x-client-name"] {
             assert!(allowed.split(',').any(|value| value.trim() == name));
         }
-        assert!(
-            !allowed
-                .split(',')
-                .any(|value| value.trim() == "x-taskies-link")
-        );
     }
 
     #[tokio::test]

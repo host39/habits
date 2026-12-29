@@ -3,7 +3,7 @@ name: Desktop and mobile apps
 # The Tauri apps (`apps/dca`, `apps/apk`, sharing `packages/native`) need
 # WebKitGTK and a longer build, so they run only when an app, the web UI it wraps, or this
 # workflow changes. Packages are built on the default branch and on demand and kept as workflow
-# artifacts. `scripts/create-project.mjs --no-native` removes this workflow.
+# artifacts.
 on:
   pull_request:
     paths:
