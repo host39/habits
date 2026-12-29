@@ -63,6 +63,10 @@ pub enum DomainError {
         context: Context,
     },
 
+    /// A required resource is temporarily at capacity. Maps to 503.
+    #[error("The service is busy. Please try again.")]
+    Unavailable,
+
     /// Infrastructure failure. Maps to 500. `key` is a dotted log key, never shown to clients.
     #[error("{key}")]
     Internal {
@@ -148,7 +152,7 @@ impl DomainError {
             | Self::Conflict { context, .. } => {
                 context.insert(key.into(), value.into());
             }
-            Self::EntityNotFound { .. } | Self::Internal { .. } => {}
+            Self::EntityNotFound { .. } | Self::Internal { .. } | Self::Unavailable => {}
         }
         self
     }
@@ -161,6 +165,7 @@ impl DomainError {
             Self::Validation { .. } => "VALIDATION_ERROR",
             Self::Forbidden { .. } => "FORBIDDEN",
             Self::BusinessRule { rule_code, .. } => rule_code,
+            Self::Unavailable => "SERVICE_UNAVAILABLE",
             Self::Internal { .. } => "INTERNAL_ERROR",
         }
     }
@@ -180,7 +185,7 @@ impl DomainError {
                 ("entityName".to_owned(), Value::from(entity_name.as_str())),
                 ("entityId".to_owned(), Value::from(entity_id.as_str())),
             ]),
-            Self::Internal { .. } => Context::new(),
+            Self::Internal { .. } | Self::Unavailable => Context::new(),
         }
     }
 }

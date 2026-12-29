@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -104,6 +105,37 @@ async fn clients() -> (Client, Client) {
         markers: Vec::new(),
     };
     (client(one), client(two))
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn saturated_pool_answers_before_the_request_deadline() {
+    let (client, _) = clients().await;
+    let mut held = Vec::new();
+    for _ in 0..client.db.options().get_max_connections() {
+        held.push(client.db.acquire().await.expect("hold pool connection"));
+    }
+    tokio::time::timeout(Duration::from_secs(6), async {
+        let (account, records, _) = tokio::join!(
+            client.get("/api/auth/setup", 503),
+            client.get("/api/v1/habits", 503),
+            client.get("/health", 200),
+        );
+        assert_eq!(account["code"], "SERVICE_UNAVAILABLE");
+        assert_eq!(records["code"], "SERVICE_UNAVAILABLE");
+    })
+    .await
+    .expect("saturated pool must respond within six seconds");
+    assert!(client.db.options().get_acquire_timeout() <= Duration::from_secs(5));
+    for connection in &mut held {
+        let timeout: String = sqlx::query_scalar("SHOW statement_timeout")
+            .fetch_one(&mut **connection)
+            .await
+            .expect("application statement timeout");
+        assert_eq!(timeout, "20s");
+    }
+    drop(held);
+    client.get("/api/auth/setup", 200).await;
 }
 
 #[tokio::test]

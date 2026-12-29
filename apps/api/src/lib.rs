@@ -10,15 +10,17 @@ pub mod routes;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::{Request, State};
 use axum::http::HeaderValue;
-use axum::middleware::{from_fn, from_fn_with_state};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
+use axum::response::Response;
 use habits_core::records::Records;
 use habits_database::DbPool;
 use habits_database::repositories::records::PostgresRecords;
 use habits_middleware::auth::account_origin;
 use habits_middleware::{
-    AccountVaults, CorsOptions, RsAuth, catch_panics, cors, deadline, method_not_allowed,
-    not_found, request_id, request_logger, security_headers,
+    AccountVaults, CorsOptions, HttpError, RsAuth, catch_panics, cors, deadline,
+    method_not_allowed, not_found, request_id, request_logger, security_headers,
 };
 
 pub use crate::config::{AppConfig, AppState};
@@ -50,6 +52,7 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
     };
 
     let (router, openapi) = routes::router(&auth).split_for_parts();
+    let router = router.route_layer(from_fn_with_state(state.db.clone(), database_capacity));
 
     let router = if let Some(root) = &state.config.web_root {
         router.merge(routes::web::router(std::path::Path::new(root)))
@@ -77,4 +80,16 @@ pub fn create_app(dependencies: AppDependencies) -> Router {
         .layer(from_fn(security_headers))
         .layer(cors(cors_options))
         .with_state(state)
+}
+
+async fn database_capacity(
+    State(pool): State<DbPool>,
+    request: Request,
+    next: Next,
+) -> Result<Response, HttpError> {
+    let path = request.uri().path();
+    if path.starts_with("/api/") && path != "/api/oauth/register" {
+        habits_database::client::wait_for_capacity(&pool).await?;
+    }
+    Ok(next.run(request).await)
 }

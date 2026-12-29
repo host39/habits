@@ -18,7 +18,7 @@ Rust binaries read the process environment. `scripts/with-env.sh <file> <command
 
 ## PostgreSQL
 
-The API, migrate and seed binaries use the same connection settings.
+The API, migrate and seed binaries use the same connection settings. The API waits up to 5 seconds for a pooled connection and answers `503` when the pool stays full. PostgreSQL stops individual application statements after 20 seconds, within the 30-second HTTP deadline. Automatic and manual migrations run on a separate connection without this statement timeout.
 
 | Variable | Default | Description |
 | --- | --- | --- |

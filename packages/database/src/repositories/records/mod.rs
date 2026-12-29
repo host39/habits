@@ -19,7 +19,7 @@ pub struct PostgresRecords {
 }
 
 fn failure(error: sqlx::Error) -> DomainError {
-    DomainError::internal("database.records.query.failed", error)
+    crate::client::failure("database.records.query.failed", error)
 }
 
 impl PostgresRecords {

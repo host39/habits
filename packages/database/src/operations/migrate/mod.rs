@@ -14,11 +14,28 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 /// RSAuth owns the `auth` schema and its history; in manual mode it checks them when it is built.
 pub async fn prepare(pool: &DbPool, auto_migrate: bool) -> Result<(), BoxError> {
     if auto_migrate {
-        rsauth::migrate(pool).await?;
+        let migrations = migration_pool(pool);
+        rsauth::migrate(&migrations).await?;
+        reconcile(&migrations, &MIGRATOR, true).await?;
+        migrations.close().await;
+    } else {
+        reconcile(pool, &MIGRATOR, false).await?;
     }
-    reconcile(pool, &MIGRATOR, auto_migrate).await?;
     tracing::info!(auto_migrate, "database.migrations.ready");
     Ok(())
+}
+
+/// Schema changes may outlast a request. Never return an unlimited session to the app.
+fn migration_pool(pool: &DbPool) -> DbPool {
+    let options = pool
+        .connect_options()
+        .as_ref()
+        .clone()
+        .options([("statement_timeout", "0")]);
+    pool.options()
+        .clone()
+        .max_connections(1)
+        .connect_lazy_with(options)
 }
 
 async fn reconcile(pool: &DbPool, migrator: &Migrator, auto_migrate: bool) -> Result<(), BoxError> {
@@ -57,6 +74,20 @@ mod tests {
 
     use crate::config::{connect_options, pool_options};
     use crate::{DbConfig, Env};
+
+    #[tokio::test]
+    #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+    async fn migrations_have_no_statement_deadline() -> Result<(), BoxError> {
+        let config = DbConfig::parse(&Env::load())?;
+        let pool = crate::create_pool(&config);
+        let migrations = migration_pool(&pool);
+        let timeout: String = sqlx::query_scalar("SHOW statement_timeout")
+            .fetch_one(&migrations)
+            .await?;
+        assert_eq!(timeout, "0");
+        migrations.close().await;
+        Ok(())
+    }
 
     #[tokio::test]
     #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]

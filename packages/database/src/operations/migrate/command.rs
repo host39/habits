@@ -34,8 +34,7 @@ async fn run(env: &Env) -> Result<(), BoxError> {
     let readonly_config = ReadonlyConfig::parse(env, &config.database)?;
     let pool = pool_options(&config)
         .max_connections(1)
-        .connect_with(connect_options(&config))
-        .await?;
+        .connect_lazy_with(connect_options(&config));
 
     let result = async {
         migrate::prepare(&pool, true).await?;
