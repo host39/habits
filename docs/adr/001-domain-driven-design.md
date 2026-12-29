@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-This repository is a starter template used to bootstrap new full-stack projects. Even though it ships with only health-check endpoints, every project that grows out of it should share the same architecture so engineers can move between codebases without re-learning where logic lives.
+Habits runs as a standalone tracker or as a hosted application with accounts, record sync, and a read-only connector. The browser, native shells, Copilot plugin, and authorized server jobs share the habit engine.
 
 We follow a clean / domain-driven layering where business logic is independent of frameworks (axum, Rsbuild) and infrastructure (sqlx, Postgres). Dependencies point inward: adapters depend on the domain, never the reverse.
 
@@ -94,7 +94,7 @@ Suppose you are adding a `Widget` domain (the `/add-domain` skill has the detail
 
 ### Positive
 
-- Consistent structure across every project bootstrapped from this template.
+- A consistent structure across the hosted app and its device clients.
 - Business logic is unit-testable without a database or HTTP server.
 - Swapping infrastructure (a different database driver or auth provider) is localized to adapter crates.
 
@@ -105,7 +105,6 @@ Suppose you are adding a `Widget` domain (the `/add-domain` skill has the detail
 
 ### Neutral
 
-- The template ships health-only apps; the structure exists before the first real domain, by design.
 - API shapes are defined separately from domain entities and mapped at the boundary.
 
 ## References

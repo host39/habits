@@ -2,11 +2,7 @@
 
 ## The product
 
-Habits helps the user repeatedly do something they care about and understand the pattern over time. The main audience is someone tracking a personal habit such as exercising, not a team assigning tasks. It should be useful on the web and on Android without setting up either Taskies or Milestones. A desktop app is not needed for the initial scope.
-
-### Additional project details
-
-- Build a simple web app plus Android; no desktop app initially. The current name is Habits. Request reference screenshots from the owner at implementation if needed.
+Habits helps the user repeatedly do something they care about and understand the pattern over time. The main audience is someone tracking a personal habit such as exercising, not a team assigning tasks. Habits runs on the web, desktop, and Android without requiring Taskies or Milestones.
 
 ## Track and understand a habit
 
@@ -26,6 +22,11 @@ Habits helps the user repeatedly do something they care about and understand the
 ### Additional project details
 
 - Optionally mirror scheduled habits into Taskies; completing today records the event, updates Taskies and rolls the due date to the next occurrence. Allow a Milestones task or subtask to link to a habit and display its total count with a link to dates and frequency in Habits. Do not require shared use of all three apps.
+
+## Review Habits in an assistant
+
+- The hosted read-only MCP connector exposes authorized habit summaries for accounts that permit server access. Device-only accounts keep their data on their devices.
+- The Copilot plugin runs on the device and reads habits from an authorized account with its vault unlocked.
 
 ## What to validate
 
