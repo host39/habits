@@ -15,7 +15,7 @@ use crate::operations::readonly::role_name;
 use crate::types::{DbConfig, DbSsl, ReadonlyConfig};
 
 pub const DB_POOL_MAX: u32 = 4;
-pub const DB_CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DB_CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A snapshot of environment variables. Blank values count as unset.
 #[derive(Clone, Default)]

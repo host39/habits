@@ -11,6 +11,7 @@
 //! | `EntityNotFound` | 404 |
 //! | `Conflict` | 409 |
 //! | `BusinessRule` | 422 |
+//! | `Unavailable` | 503 |
 //! | `Internal` | 500 (generic message; details only in logs) |
 
 use axum::Json;
@@ -82,6 +83,7 @@ fn status_code(error: &DomainError) -> StatusCode {
         DomainError::Validation { .. } | DomainError::Domain { .. } => StatusCode::BAD_REQUEST,
         DomainError::Conflict { .. } => StatusCode::CONFLICT,
         DomainError::BusinessRule { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        DomainError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         DomainError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
