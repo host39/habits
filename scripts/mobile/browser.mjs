@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { checkDesktop } from "#mobile/desktop";
 import { checkRegressions } from "#mobile/regressions";
+import { checkRestore } from "#mobile/restore";
 import { recordHabit, verifyHabit } from "#mobile/scenario";
 
 const executablePath = process.env.CHROME_EXECUTABLE;
@@ -23,6 +24,7 @@ try {
   console.log(
     "The browser retained today's completion, history, success and streaks after reopening."
   );
+  await checkRestore(reopened, recorded);
   await context.close();
   const fresh = await browser.newPage(phone);
   await fresh.goto(address);

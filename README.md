@@ -16,7 +16,13 @@ Habits tracks daily routines, selected weekdays, repeating intervals and flexibl
 
 ## Status
 
-The standalone web and native apps store habits and settings on the device. Use Settings to download completion events as CSV or a profile as JSON before clearing site data. Reminders appear while Habits is open. The hosted web app uses RSAuth sign-in and stores account records in PostgreSQL. See the [roadmap](docs/roadmap.md) for Taskies and Milestones integrations.
+The standalone web and native apps store habits and settings on the device. Reminders appear while Habits is open.
+
+Before clearing site data, open Settings → Data And Export → Download JSON. Keep `habits.json` private. To restore it, choose Import JSON in the same section and confirm. This replaces all local habits, including archived habits, schedules and completions. Settings stay unchanged. Download CSV exports completion events only.
+
+If an older profile fails validation, Habits disables changes and keeps the original data. Use Download Saved Data to save a copy before clearing storage. Correct invalid records in a copy before importing it.
+
+The hosted web app uses RSAuth sign-in and stores account records in PostgreSQL. See the [roadmap](docs/roadmap.md) for Taskies and Milestones integrations.
 
 ---
 

@@ -40,9 +40,12 @@ export type Snapshot = { habits: Habit[]; revision: string | null };
 export function load(): Snapshot {
   const raw = localStorage.getItem(storageKey);
   if (raw === null) return { habits: [], revision: raw };
+  return { habits: parseProfile(raw), revision: raw };
+}
+export function parseProfile(raw: string): Habit[] {
   const value: unknown = JSON.parse(raw);
   if (!isProfile(value)) throw new Error("Invalid habit data");
-  return { habits: value, revision: raw };
+  return value;
 }
 export type SaveResult = "saved" | "conflict" | "unavailable" | "error" | "uncertain";
 /** IndexedDB read-write transactions serialize all writers, including WebViews without Web Locks. */
