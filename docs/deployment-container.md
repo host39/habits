@@ -140,14 +140,7 @@ With Habits still stopped, run the following against the restored database. It r
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
-  psql -X -U postgres -d habits -v ON_ERROR_STOP=1 --single-transaction -f - <<'SQL'
-DELETE FROM auth.sessions;
-DELETE FROM auth.access_tokens;
-DELETE FROM auth.opaque_states;
-DELETE FROM auth.opaque_enrollments;
-DELETE FROM auth.email_challenges;
-DELETE FROM auth.mfa_challenges;
-SQL
+  psql -X -U postgres -d habits -v ON_ERROR_STOP=1 --single-transaction -f - < scripts/revoke-restored-access.sql
 ```
 
 After the transaction succeeds, start Habits with the install command and restrict access to trusted operators and verified account owners for recovery.

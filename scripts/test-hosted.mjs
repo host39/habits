@@ -1,7 +1,9 @@
 // Run only on the fresh, disposable database provisioned by CI.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { get } from "node:http";
 import { chromium } from "playwright-core";
 import { connect } from "#connector";
 
@@ -13,6 +15,21 @@ const executablePath = process.env.CHROME_EXECUTABLE;
 
 function bearer(page) {
   return page.evaluate(() => JSON.parse(sessionStorage.getItem("habits.session")).token);
+}
+
+// Restore replaces the server at the same address. Neither probe can reuse the old socket.
+function sessionStatus(session) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      agent: false,
+      headers: { Authorization: `Bearer ${session}` },
+      signal: AbortSignal.timeout(10_000),
+    };
+    get(`${address}/api/auth/me`, options, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    }).on("error", reject);
+  });
 }
 
 async function enrollAccount(browser, enrollment, newPassword) {
@@ -97,13 +114,30 @@ async function administratorEnrollment(browser) {
 
   const recovered = await enrollAccount(browser, issued.enrollment, replacement);
   await signIn(recovered, username, replacement, habitUrl.href);
-  assert.equal(recovered.url(), habitUrl.href);
-  await recovered.getByRole("heading", { level: 1, name: habit, exact: true }).waitFor();
-  await recovered
-    .getByRole("group", { name: /^\d{4}, Walk after lunch$/ })
-    .getByRole("button", { name: /, Done$/ })
-    .waitFor();
+  async function checkHistory(page) {
+    assert.equal(page.url(), habitUrl.href);
+    await page.getByRole("heading", { level: 1, name: habit, exact: true }).waitFor();
+    await page
+      .getByRole("group", { name: /^\d{4}, Walk after lunch$/ })
+      .getByRole("button", { name: /, Done$/ })
+      .waitFor();
+  }
+  await checkHistory(recovered);
+  const session = await bearer(recovered);
   await Promise.all([admin.close(), owner.close(), recovered.close()]);
+
+  if (process.argv.includes("--restore")) {
+    assert.equal(await sessionStatus(session), 200);
+    execFileSync("bash", ["scripts/test-restore.sh"], { stdio: "inherit" });
+    assert.equal(await sessionStatus(session), 401);
+
+    // A new context has neither a device key nor a local copy of the synced records.
+    const restored = await browser.newPage();
+    await signIn(restored, username, replacement, habitUrl.href);
+    await checkHistory(restored);
+    await restored.close();
+    console.log("Restored habit and completion history verified after session cleanup.");
+  }
 }
 
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
