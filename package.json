@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
-    "@copilotkit/aimock": "1.59.2",
+    "@copilotkit/aimock": "1.62.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@tsconfig/node22": "catalog:",
     "@types/node": "catalog:",
