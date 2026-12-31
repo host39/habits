@@ -1,6 +1,8 @@
 import type { Account } from "@web/auth/AccountGate";
 import {
+  type AccountConfirmation,
   AccountError,
+  hasSecurityKey,
   requestSignInEmail,
   type Session,
   signInEmail,
@@ -135,9 +137,6 @@ export function EmailSignIn({
 
 export default function AccountEmail({ account }: { account: NonNullable<Account> }) {
   const { setup, error, retry } = useAccountSetup();
-  const action = useAccountAction();
-  const [step, setStep] = useState<"address" | "factor" | "code">("address");
-  const [address, setAddress] = useState("");
   if (error)
     return (
       <div>
@@ -148,20 +147,35 @@ export default function AccountEmail({ account }: { account: NonNullable<Account
       </div>
     );
   if (!setup?.methods.includes("email")) return null;
-  async function send(fields: FormData, signal: AbortSignal) {
-    const email = step === "factor" ? address : String(fields.get("email"));
-    const proof =
-      step === "factor"
-        ? { code: String(fields.get("code")) }
-        : { password: String(fields.get("currentPassword")) };
+  return <VerifiedAddressForm account={account} passwordRecovery={setup.passwordRecovery} />;
+}
+
+function VerifiedAddressForm({
+  account,
+  passwordRecovery,
+}: {
+  account: NonNullable<Account>;
+  passwordRecovery: boolean;
+}) {
+  const action = useAccountAction();
+  const [step, setStep] = useState<"address" | "factor" | "code">("address");
+  const [address, setAddress] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [canUseKey, setCanUseKey] = useState(false);
+  async function send(email: string, proof: AccountConfirmation, signal: AbortSignal) {
     try {
-      await account.verifyAddress(email, proof, signal);
-      if (!signal.aborted) setStep("code");
+      await (removing
+        ? account.removeAddress(proof, signal)
+        : account.verifyAddress(email, proof, signal));
+      if (signal.aborted) return;
+      setStep(removing ? "address" : "code");
+      setRemoving(false);
     } catch (error) {
       if (signal.aborted) return;
       if (!(error instanceof AccountError && error.code === "STEP_UP_REQUIRED")) throw error;
       setAddress(email);
       setStep("factor");
+      setCanUseKey(await hasSecurityKey(account.request, signal).catch(() => false));
     }
   }
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -169,7 +183,14 @@ export default function AccountEmail({ account }: { account: NonNullable<Account
     const fields = new FormData(event.currentTarget);
     event.currentTarget.reset();
     void action.run(async (signal) => {
-      if (step !== "code") return send(fields, signal);
+      if (step === "address") {
+        return send(
+          String(fields.get("email") ?? ""),
+          { password: String(fields.get("currentPassword")) },
+          signal
+        );
+      }
+      if (step === "factor") return send(address, { code: String(fields.get("code")) }, signal);
       await account.confirmAddress(String(fields.get("code")), signal);
       if (!signal.aborted) setStep("address");
     });
@@ -202,18 +223,7 @@ export default function AccountEmail({ account }: { account: NonNullable<Account
         </>
       ) : (
         <>
-          <p>
-            Verify an email address to sign in by email
-            {setup.passwordRecovery && " and recover your password"}.
-          </p>
-
-          <AccountField
-            label="Email Address"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-          />
+          <AddressFields removing={removing} passwordRecovery={passwordRecovery} />
           <AccountField
             label="Current Password"
             name="currentPassword"
@@ -226,21 +236,82 @@ export default function AccountEmail({ account }: { account: NonNullable<Account
       <AccountProblem message={action.error} />
       <div className="actions">
         <button type="submit" disabled={action.busy}>
-          {step === "code" ? "Verify Email" : "Send Verification Code"}
+          {removing
+            ? "Confirm Removal"
+            : step === "code"
+              ? "Verify Email"
+              : "Send Verification Code"}
         </button>
-        {step !== "address" && (
+        {step === "factor" && canUseKey && (
+          <button
+            type="button"
+            disabled={action.busy}
+            onClick={() =>
+              void action.run((signal) => send(address, { securityKey: true }, signal))
+            }
+          >
+            Use a Security Key
+          </button>
+        )}
+        {account.email && step === "address" && !removing && (
+          <button
+            type="button"
+            disabled={action.busy}
+            onClick={() => {
+              action.clear();
+              setRemoving(true);
+            }}
+          >
+            Remove Verified Email
+          </button>
+        )}
+        {(step !== "address" || removing) && (
           <button
             type="button"
             disabled={action.pending}
             onClick={() => {
               action.clear();
               setStep("address");
+              setRemoving(false);
             }}
           >
-            Use Another Address
+            {removing ? "Cancel Removal" : "Use Another Address"}
           </button>
         )}
       </div>
     </form>
+  );
+}
+
+function AddressFields({
+  removing,
+  passwordRecovery,
+}: {
+  removing: boolean;
+  passwordRecovery: boolean;
+}) {
+  return (
+    <>
+      {removing ? (
+        <p>
+          Removing this address ends other sessions and access tokens. The address can no longer
+          sign in or recover this account.
+        </p>
+      ) : (
+        <>
+          <p>
+            Verify an email address to sign in by email
+            {passwordRecovery && " and recover your password"}.
+          </p>
+          <AccountField
+            label="Email Address"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+          />
+        </>
+      )}
+    </>
   );
 }

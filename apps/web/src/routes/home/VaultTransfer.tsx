@@ -1,5 +1,5 @@
 import type { Account } from "@web/auth/AccountGate";
-import { AccountError } from "@web/auth/client";
+import { AccountError, hasSecurityKey, securityKeyStepUp } from "@web/auth/client";
 import { AccountProblem, useAccountAction, useClock } from "@web/auth/controls";
 import { inspectScan, type Progress, type Scan } from "@web/habits/transfer";
 import { loadCrypto } from "@web/habits/vault";
@@ -199,6 +199,7 @@ export function ApproveTransfer({
   const video = useRef<HTMLVideoElement>(null);
   const [scan, setScan] = useState<Scan>();
   const [stepUp, setStepUp] = useState(false);
+  const [canUseKey, setCanUseKey] = useState(false);
   const [approved, setApproved] = useState(false);
   const action = useAccountAction();
 
@@ -230,8 +231,10 @@ export function ApproveTransfer({
         })
       );
       if (signal.aborted) return;
-      if (needsCode) setStepUp(true);
-      else if (problem) throw new AccountError(problem);
+      if (needsCode) {
+        setStepUp(true);
+        setCanUseKey(await hasSecurityKey(account.request, signal).catch(() => false));
+      } else if (problem) throw new AccountError(problem);
     });
   }
 
@@ -247,10 +250,26 @@ export function ApproveTransfer({
           </p>
           <p>Only approve a device you control. Signing it out later cannot take back the key.</p>
           {stepUp && (
-            <label>
-              Authenticator Code
-              <input name="code" inputMode="numeric" autoComplete="one-time-code" required />
-            </label>
+            <>
+              <label>
+                Authenticator or Recovery Code
+                <input name="code" autoComplete="one-time-code" required />
+              </label>
+              {canUseKey && (
+                <button
+                  type="button"
+                  disabled={action.busy}
+                  onClick={() =>
+                    void action.run(async (signal) => {
+                      await securityKeyStepUp(account.request, signal);
+                      if (!signal.aborted) setStepUp(false);
+                    })
+                  }
+                >
+                  Verify With a Security Key
+                </button>
+              )}
+            </>
           )}
           <button type="submit" className="primary" disabled={action.busy}>
             Approve Device

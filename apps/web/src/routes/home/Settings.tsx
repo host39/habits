@@ -33,8 +33,8 @@ const AccountEmail = import.meta.env.HABITS_SERVER ? lazy(() => import("@web/aut
 const AccountPassword = import.meta.env.HABITS_SERVER
   ? lazy(() => import("@web/auth/AccountPassword"))
   : null;
-const AccountMfa = import.meta.env.HABITS_SERVER
-  ? lazy(() => import("@web/auth/AccountMfa"))
+const AccountSecurity = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/auth/AccountPasskeys"))
   : null;
 
 const AccountSessions = import.meta.env.HABITS_SERVER
@@ -536,9 +536,9 @@ export function Settings(props: SettingsProps) {
                 <AccountEmail account={account} />
               </Suspense>
             )}
-            {AccountMfa && account && (
+            {AccountSecurity && account && (
               <Suspense>
-                <AccountMfa account={account} />
+                <AccountSecurity key={account.id} account={account} />
               </Suspense>
             )}
             {AccountSessions && account && (

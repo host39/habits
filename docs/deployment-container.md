@@ -77,7 +77,9 @@ Recreate the app with the install command. Forward the two web paths and `/auth/
 
 Confirm that setup reports `passwordRecovery: true`. Sign in with a test account and verify its email address in Settings before testing **Forgot password?**. A verified address also permits email sign-in. Omit `AUTH_PASSWORD_RECOVERY_URL` to offer email sign-in without password recovery. An accepted request alone does not confirm delivery.
 
-For optional authenticator challenges, set `AUTH_MFA=true` and generate an independent `AUTH_MFA_KEY` using the same command as for `AUTH_ENCRYPTION_KEY`. Back it up separately. Enrolled accounts still have to complete their authenticator challenge after a password reset. Habits does not support mandatory enrollment by role, so leave `AUTH_MFA_REQUIRED_ROLES` unset. Standalone profiles run locally without RSAuth. Single-use MFA codes cannot unlock encrypted records. See the [settings reference](env.md#hosted-account-recovery) for supported options.
+Set `AUTH_MFA=true` to enable second factors. Generate an independent `AUTH_MFA_KEY` using the same command as for `AUTH_ENCRYPTION_KEY` and back it up separately. With `AUTH_MFA_REQUIRED_ROLES=administrator`, administrators without a factor set up an authenticator at sign-in. Enrolled accounts still complete the remaining second factor after email recovery. Standalone profiles run locally without RSAuth.
+
+Set `AUTH_MFA_WEBAUTHN=true` to let signed-in people register security keys in Settings. Set `AUTH_WEBAUTHN_RP_ID` to the domain you intend to keep and include `AUTH_PUBLIC_URL` in `AUTH_WEBAUTHN_ORIGINS`. Include `passkey` in `AUTH_METHODS` to also allow sign-in with a registered passkey. Keep an authenticator or single-use recovery codes available when relying on a security key. To open end-to-end encrypted records after passkey sign-in, use an existing vault unlock method. See the [settings reference](env.md#hosted-account-recovery) for supported options.
 
 ## End-to-End Encryption
 

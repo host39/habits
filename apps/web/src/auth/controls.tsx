@@ -56,6 +56,8 @@ export function AccountProblem({ message }: { message?: string }) {
 
 function explainError(error: unknown) {
   if (error instanceof AccountError) return error.message;
+  if (error instanceof DOMException && error.name === "NotAllowedError")
+    return "The security key prompt was canceled or timed out. Try again.";
   if (error instanceof ZodError)
     return error.issues[0]?.message ?? "Check your entry and try again.";
   return "Could not complete the request. Check your connection and try again.";
