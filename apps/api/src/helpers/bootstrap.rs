@@ -37,7 +37,10 @@ impl ApiContext {
         let smtp = smtp_config(env.as_ref(), &provider, config.environment.is_local())?;
         let db = habits_database::create_pool(&config.db);
         migrate::prepare(&db, config.auto_migrate).await?;
-        let mut builder = RsAuth::builder().config(provider).pool(db.clone());
+        let mut builder = RsAuth::builder()
+            .config(provider)
+            .pool(db.clone())
+            .clients_show_recovery_key();
         if let Some(smtp) = smtp {
             builder = builder.mailer(Arc::new(SmtpMailer::start(&smtp).await?));
         }
@@ -54,6 +57,12 @@ impl ApiContext {
             db,
             auth,
         })
+    }
+
+    pub async fn drain_mail(&self) {
+        if !self.auth.drain(Duration::from_secs(10)).await {
+            tracing::warn!("api.mail.drain-timeout");
+        }
     }
 
     /// One cleanup at a time, only while the long-running server is serving.

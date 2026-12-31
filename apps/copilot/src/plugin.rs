@@ -141,6 +141,7 @@ async fn session(base: &str, username: &str, place: &str) -> Result<Session> {
         Some(json!({
             "login":started["login"],"credentialFinalization":encode(&proven.finalization),
             "serverProof":rsauth::bind_to_server(base, &encode(&proven.session_key))
+                .map_err(|_| "Could not bind sign-in to the Habits server.")?
         })),
     )
     .await?;
@@ -195,6 +196,12 @@ async fn request(
     if response.status == 401 {
         return Err("AUTH_EXPIRED".into());
     }
+    if response.status == 404 && path == "/api/auth/vault" {
+        return Err(
+            "Open the Habits website first to set up your account and save any recovery key."
+                .into(),
+        );
+    }
     if !(200..300).contains(&response.status) || response.body.len() > MAX_BYTES {
         return Err("Habits did not complete the request.".into());
     }
@@ -215,16 +222,7 @@ async fn follow(
 ) -> Result<BTreeMap<String, Keys>> {
     let body = request(base, "GET", "/api/auth/vault", Some(&session.token), None).await?;
     let header: Header = serde_json::from_value(body).map_err(|_| "Invalid Habits key header.")?;
-    let retired = request(
-        base,
-        "GET",
-        "/api/auth/vault/retired",
-        Some(&session.token),
-        None,
-    )
-    .await?;
-    let retired: Vec<RetiredKey> = serde_json::from_value(retired["items"].clone())
-        .map_err(|_| "Invalid Habits key history.")?;
+    let retired = retired_keys(base, &session.token).await?;
     let held = read_secret("habits-key")
         .await?
         .map(Zeroizing::new)
@@ -263,6 +261,28 @@ async fn follow(
     write(place, Some(&checked)).await?;
     write_secret("habits-key", Some(&current.export())).await?;
     crate::records::record_keys(current, header.access(), &retired)
+}
+
+async fn retired_keys(base: &str, token: &str) -> Result<Vec<RetiredKey>> {
+    let mut retired = Vec::new();
+    let mut after = 0;
+    loop {
+        let path = format!("/api/auth/vault/retired?after={after}");
+        let mut response = request(base, "GET", &path, Some(token), None).await?;
+        let page: Vec<RetiredKey> = serde_json::from_value(response["items"].take())
+            .map_err(|_| "Invalid Habits key history.")?;
+        let last_page = page.len() < 100;
+        for entry in page {
+            if entry.epoch <= after {
+                return Err("Invalid Habits key history order.".into());
+            }
+            after = entry.epoch;
+            retired.push(entry);
+        }
+        if last_page {
+            return Ok(retired);
+        }
+    }
 }
 
 async fn unlock_device(header: &Header, memory: &Memory, session: &Session) -> Result<Keys> {

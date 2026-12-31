@@ -84,17 +84,26 @@ importers:
         specifier: workspace:*
         version: link:../../packages/wasm
       '@rsauth/contracts':
-        specifier: github:atb00ker/rsauth#81fbf250f31c6ab4639d65d7d7b960bb82270f27&path:packages/contracts
-        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/contracts(zod@4.6.7)
+        specifier: github:atb00ker/rsauth#12f1797cb9300590af40ed2509aa66a38b1f2b4a&path:packages/contracts
+        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/contracts(zod@4.6.7)
       '@rsauth/vault':
-        specifier: github:atb00ker/rsauth#81fbf250f31c6ab4639d65d7d7b960bb82270f27&path:packages/vault
-        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/vault
+        specifier: github:atb00ker/rsauth#12f1797cb9300590af40ed2509aa66a38b1f2b4a&path:packages/vault
+        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/vault
       '@serenity-kit/opaque':
         specifier: 1.1.0
         version: 1.1.0
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
+      altcha:
+        specifier: 3.9.2
+        version: 3.9.2
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
+      qrcode.react:
+        specifier: 4.2.0
+        version: 4.2.0(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -772,14 +781,14 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/contracts':
-    resolution: {path: packages/contracts, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27}
+  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/contracts':
+    resolution: {path: packages/contracts, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a}
     version: 0.1.0
     peerDependencies:
       zod: ^4.0.0
 
-  '@rsauth/vault@https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/vault':
-    resolution: {path: packages/vault, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27}
+  '@rsauth/vault@https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/vault':
+    resolution: {path: packages/vault, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a}
     version: 0.1.0
 
   '@rsbuild/core@2.3.10':
@@ -1443,6 +1452,9 @@ packages:
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
 
+  altcha@3.9.2:
+    resolution: {integrity: sha512-zF6e/qYxk4X8DvMmifFIG8ah6ZFNg/9861K9YGEqKL3/bKQCFSaU4JBwJ4JktIUmN4YUnOW1NvMiKdd8qC0MDA==}
+
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
     engines: {node: '>=8'}
@@ -2099,6 +2111,9 @@ packages:
     resolution: {integrity: sha512-NqADB8VjPFLM2V0VvHUewwwsw0ZWBaIdgo+ieHtK3hasLz4qeCRjYcqfB6AQrBggRKppKF8L52/VqdVsO47Dlw==}
     engines: {node: '>= 0.4'}
 
+  hash-wasm@4.13.0:
+    resolution: {integrity: sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ==}
+
   hasown@2.0.4:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
@@ -2306,6 +2321,9 @@ packages:
   jsonwebtoken@9.0.3:
     resolution: {integrity: sha512-MT/xP0CrubFRNLNKvxJ2BYfy53Zkm++5bX9dtuPbqAeQpTVe0MQTFhao8+Cp//EmJp244xt6Drw/GVEGCUj40g==}
     engines: {node: '>=12', npm: '>=6'}
+
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
 
   jwa@2.0.1:
     resolution: {integrity: sha512-hRF04fqJIP8Abbkq5NKGN0Bbr3JxlQ+qhZufXVr0DvujKy93ZCbXZMHDL4EOtodSbCWxOqR8MS1tXA5hwqCXDg==}
@@ -2822,6 +2840,11 @@ packages:
   punycode.js@2.3.1:
     resolution: {integrity: sha512-uxFIHU0YlHYhDQtV4R9J6a52SLx28BCjT+4ieh7IGbgwVJWO+km431c4yRlREUAsAmt/uMjQUyQHNEPf0M39CA==}
     engines: {node: '>=6'}
+
+  qrcode.react@4.2.0:
+    resolution: {integrity: sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
   qs@6.16.1:
     resolution: {integrity: sha512-5Px6J7rfHBAGUhNQ3es4YzcOdBBw0SDcVtThJml4RdnKw4tKs2epA0kPZ+K8X+WiHktT93RHVcQ/3ym5aTCgtg==}
@@ -4239,11 +4262,11 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/contracts(zod@4.6.7)':
+  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/contracts(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
-  '@rsauth/vault@https://codeload.github.com/atb00ker/rsauth/tar.gz/81fbf250f31c6ab4639d65d7d7b960bb82270f27#path:packages/vault': {}
+  '@rsauth/vault@https://codeload.github.com/atb00ker/rsauth/tar.gz/12f1797cb9300590af40ed2509aa66a38b1f2b4a#path:packages/vault': {}
 
   '@rsbuild/core@2.3.10':
     dependencies:
@@ -4923,6 +4946,10 @@ snapshots:
       fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
+
+  altcha@3.9.2:
+    dependencies:
+      hash-wasm: 4.13.0
 
   ansi-regex@5.0.1: {}
 
@@ -5631,6 +5658,8 @@ snapshots:
     dependencies:
       has-symbols: 1.1.0
 
+  hash-wasm@4.13.0: {}
+
   hasown@2.0.4:
     dependencies:
       function-bind: 1.1.2
@@ -5830,6 +5859,8 @@ snapshots:
       lodash.once: 4.1.1
       ms: 2.1.3
       semver: 7.8.6
+
+  jsqr@1.4.0: {}
 
   jwa@2.0.1:
     dependencies:
@@ -6413,6 +6444,10 @@ snapshots:
   proxy-from-env@2.1.0: {}
 
   punycode.js@2.3.1: {}
+
+  qrcode.react@4.2.0(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   qs@6.16.1:
     dependencies:

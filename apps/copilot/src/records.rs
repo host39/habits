@@ -8,7 +8,7 @@ pub fn record_keys(
     retired: &[RetiredKey],
 ) -> Result<BTreeMap<String, Keys>, String> {
     // Copilot cannot re-encrypt records or see the browser’s completion state.
-    if access == Access::OnlyMyDevices {
+    if access == Access::EndToEnd {
         return Ok(BTreeMap::from([(current.kid().to_string(), current)]));
     }
     let mut keys = BTreeMap::new();
@@ -34,7 +34,7 @@ pub fn record_keys(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsauth::vault::{Current, Identity, RecoveryKey, State, Trust, new_id};
+    use rsauth::vault::{Current, Identity, KeyRing, RecoveryKey, State, Trust, new_id};
 
     #[test]
     fn only_server_open_accounts_read_retired_keys() {
@@ -72,6 +72,7 @@ mod tests {
                     trust: &Trust::new(),
                     revision: 1,
                 },
+                &KeyRing::new(),
                 None,
             )
             .unwrap();
@@ -84,7 +85,7 @@ mod tests {
         }];
         let shared = record_keys(next.clone(), Access::Server, &retired).unwrap();
         assert!(shared.contains_key(&header.kid));
-        let private = record_keys(next, Access::OnlyMyDevices, &retired).unwrap();
+        let private = record_keys(next, Access::EndToEnd, &retired).unwrap();
         assert!(private.contains_key(&rotation.kid));
         assert!(!private.contains_key(&header.kid));
     }

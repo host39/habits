@@ -293,7 +293,7 @@ jobs:
           export AUTH_ACCESS_TOKENS=true
           export AUTH_ENCRYPTION_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
           export AUTH_SETUP_TOKEN="$(openssl rand -hex 32)"
-          export AUTH_OPAQUE_SETUP="$(docker run --rm --log-driver=none habits:local opaque-setup)"
+          export AUTH_OPAQUE_KEY="$(docker run --rm --log-driver=none habits:local opaque-setup)"
           export COMPOSE_PROJECT_NAME="habits-ci-$(openssl rand -hex 8)"
           cleanup() {
             docker compose -p "$COMPOSE_PROJECT_NAME-restore" -f deploy/compose.yml down --volumes

@@ -8,8 +8,8 @@ use habits_api::AppConfig;
 use habits_api::helpers::bootstrap::ApiContext;
 use habits_api::helpers::serve::{Limits, serve as serve_app};
 use habits_core::BoxError;
-use habits_database::Env;
 use habits_database::operations::migrate;
+use habits_database::{DbConfig, Env};
 use habits_middleware::auth_config;
 use tokio::net::TcpListener;
 
@@ -20,8 +20,30 @@ async fn main() -> Result<ExitCode, BoxError> {
         (None, None) => Ok(run().await),
         (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
         (Some(command), None) if command == "reseal" => reseal().await,
-        _ => Err("usage: server [migrate | reseal]".into()),
+        (Some(command), None) if command == "end-restored-access" => end_restored_access().await,
+        _ => Err("usage: server [migrate | reseal | end-restored-access]".into()),
     }
+}
+
+async fn end_restored_access() -> Result<ExitCode, BoxError> {
+    let db = habits_database::create_pool(&DbConfig::parse(&Env::load())?);
+    if !rsauth::schema_status(&db).await?.is_current() {
+        return Err("the restored database must match this image's RSAuth schema".into());
+    }
+    migrate::prepare(&db, false).await?;
+    let mut tx = db.begin().await?;
+    let report = rsauth::end_restored_access(&mut tx).await?;
+    tx.commit().await?;
+    db.close().await;
+    writeln!(
+        io::stdout(),
+        "sessions={} tokens={} account_links={} unfinished={}",
+        report.sessions,
+        report.access_tokens,
+        report.account_links,
+        report.unfinished
+    )?;
+    Ok(ExitCode::SUCCESS)
 }
 
 async fn reseal() -> Result<ExitCode, BoxError> {
@@ -104,6 +126,7 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
         () = context.purge() => {}
     }
 
+    context.drain_mail().await;
     context.db.close().await;
     tracing::info!("api.server.stopped");
     Ok(())

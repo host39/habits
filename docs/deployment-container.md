@@ -2,6 +2,8 @@
 
 The [Dockerfile](../apps/api/Dockerfile) packages the web app and API in one image. The [example Compose file](../deploy/compose.yml) starts PostgreSQL, runs the one-shot migration service, then starts Habits with `AUTO_MIGRATE=false`, so the server only checks the schema. A server started without that setting applies pending migrations itself before listening. You need Docker with Compose v2.
 
+The current pre-release RSAuth pin changes the baseline migration checksum and the vault format. It requires a fresh database. Keep an existing database and its matching image and secrets together. RSAuth has no supported data-preserving upgrade path between these pins. See [RSAuth upgrade notes](https://github.com/atb00ker/rsauth/blob/12f1797cb9300590af40ed2509aa66a38b1f2b4a/CHANGELOG.md#upgrade-notes).
+
 ## Install
 
 From the repository root, build the image and create a private environment file:
@@ -22,8 +24,9 @@ Populate `../habits-hosted.env` with the following settings. Run the generators 
 | `AUTH_PUBLIC_URL` | The address people open: your HTTPS URL without a path, or `http://localhost:3000` on the host. Sign-in works at this address only |
 | `AUTH_ENCRYPTION_KEY` | Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '=\n'` |
 | `AUTH_SETUP_TOKEN` | Generate with `openssl rand -hex 32` and save for first setup |
-| `AUTH_OPAQUE_SETUP` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
-| `AUTH_OPAQUE_SETUP_PREVIOUS` | Optional. The previous OPAQUE setup during a rotation. Unset by default |
+| `AUTH_OPAQUE_KEY` | Capture stdout once from `docker run --rm --log-driver=none habits:local opaque-setup` |
+| `AUTH_OPAQUE_KEY_PREVIOUS` | Optional. The previous OPAQUE setup during a rotation. Unset by default |
+| `AUTH_END_TO_END_BY_DEFAULT` | Optional. Defaults to `false`. When enabled, server-side summaries and AI connections cannot open new accounts' habits. See [RSAuth security](https://github.com/atb00ker/rsauth/blob/main/SECURITY.md#end-to-end-encryption) |
 | `AUTH_TRUSTED_PROXIES` | Optional. Proxy IP addresses or CIDRs for trusted forwarding |
 | `AUTH_LOCKOUT_THRESHOLD` | Optional. Consecutive unproven password attempts before lockout. Defaults to `5` |
 | `AUTH_LOCKOUT_MINUTES` | Optional. First lockout duration in minutes, doubling thereafter. Defaults to `15` |
@@ -38,7 +41,7 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wai
 curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health/ready
 ```
 
-For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. On `SIGTERM` it stops accepting connections, gives open requests 8 seconds to finish, drops the rest and exits. Docker kills a container after 10 seconds. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
+For remote use, terminate HTTPS at a reverse proxy and forward the full site to `127.0.0.1:3000`. The server closes a connection that takes over 10 seconds to send its request headers, serves up to 1,024 connections at once and answers `408` with `REQUEST_TIMEOUT` when a request takes longer than 30 seconds. On `SIGTERM` it stops accepting connections, gives open requests 8 seconds to finish, drops the rest and exits. Habits then gives queued auth mail up to 10 seconds to finish. The example Compose file gives the container 25 seconds in total. Set the proxy's idle timeout for upstream connections below 10 seconds if it reuses them. Clear untrusted client forwarding headers at the public edge and set `AUTH_TRUSTED_PROXIES` to the proxy addresses seen by Habits. The same-origin web app needs no CORS setting.
 
 At the public proxy, set a finite timeout for reading responses from Habits and a response write timeout for clients that stop reading. Allow more than 30 seconds for the upstream response so Habits can return its own request timeout. Limit concurrent connections per client IP at the proxy so one address cannot consume all server connections. Base the limit on the client address verified at the edge and account for clients that share an IP. In nginx, use `proxy_read_timeout`, `send_timeout` and `limit_conn` with a per-address zone.
 
@@ -50,7 +53,7 @@ At the public proxy, set a finite timeout for reading responses from Habits and 
 
 With the default registration policy, first setup ends when an administrator exists. Keep `AUTH_SETUP_TOKEN` configured, and keep the encryption key and OPAQUE setup stable.
 
-To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_SETUP_PREVIOUS` and put the newly generated value in `AUTH_OPAQUE_SETUP` in the same private environment file. Recreate `app` with `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`. Follow the [RSAuth rotation guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#rotate-the-setup) to check when you can remove the previous setup, then recreate `app` again.
+To rotate the OPAQUE setup, move the current value to `AUTH_OPAQUE_KEY_PREVIOUS` and put the newly generated value in `AUTH_OPAQUE_KEY` in the same private environment file. Recreate `app` with `docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait app`. Follow the [RSAuth rotation guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#rotate-the-setup) to check when you can remove the previous setup, then recreate `app` again.
 
 ## Email and Password Recovery
 
@@ -128,7 +131,7 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T pos
   pg_dump -U postgres -d habits -Fc > habits.dump
 ```
 
-A database restore can bring back signed-out sessions, spent tokens, old passwords, and accounts or privileges that were removed. Keep the reverse proxy route closed to users until the access checks below pass. Restore into a fresh volume, such as on a recovery host, using the matching image and Compose file. Recover the backup's `AUTH_ENCRYPTION_KEY` and `AUTH_OPAQUE_SETUP` from the secret store. Restore the matching email and MFA keys when those features are enabled, including any previous keys still in use. If the restored records still require `AUTH_OPAQUE_SETUP_PREVIOUS`, recover it too and set it in the private environment file. Start PostgreSQL alone so it creates the database and role before the restore.
+A database restore can bring back signed-out sessions, spent tokens, old passwords, and accounts or privileges that were removed. Keep the reverse proxy route closed to users until the access checks below pass. Restore into a fresh volume, such as on a recovery host, using the matching image and Compose file. Recover the backup's `AUTH_ENCRYPTION_KEY` and `AUTH_OPAQUE_KEY` from the secret store. Restore the matching email and MFA keys when those features are enabled, including any previous keys still in use. If the restored records still require `AUTH_OPAQUE_KEY_PREVIOUS`, recover it too and set it in the private environment file. Start PostgreSQL alone so it creates the database and role before the restore.
 
 ```bash
 docker compose --env-file ../habits-hosted.env -f deploy/compose.yml up -d --wait postgres
@@ -136,11 +139,11 @@ docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T pos
   pg_restore -U postgres -d habits --exit-on-error --single-transaction < habits.dump
 ```
 
-With Habits still stopped, run the following against the restored database. It revokes all sessions and any personal access tokens, and clears unfinished password exchanges, enrollment tokens, email proofs and second-factor challenges. Issue fresh enrollments for any restored accounts that still need them.
+With every Habits listener and job still stopped, run the following against the restored database using its matching Habits image. It revokes all sessions and any personal access tokens, and clears unfinished password exchanges, enrollment tokens, email proofs and second-factor challenges. Issue fresh enrollments for any restored accounts that still need them.
 
 ```bash
-docker compose --env-file ../habits-hosted.env -f deploy/compose.yml exec -T postgres \
-  psql -X -U postgres -d habits -v ON_ERROR_STOP=1 --single-transaction -f - < scripts/revoke-restored-access.sql
+docker compose --env-file ../habits-hosted.env -f deploy/compose.yml \
+  run -T --rm --no-deps migrate server end-restored-access
 ```
 
 After the transaction succeeds, start Habits with the install command and restrict access to trusted operators and verified account owners for recovery.
@@ -157,6 +160,6 @@ See the [environment reference](./env.md) for configuration and the [API guide](
 Use a freshly taken dump for a planned upgrade. Keep the PostgreSQL 18 Compose file and its project name, the Habits image and the deployment secrets together. Use the corresponding current Compose file with a new project name for PostgreSQL 19. This creates a fresh `postgres_data` volume while retaining the PostgreSQL 18 volume for rollback. Keep the Habits schema and deployment keys the same during the database upgrade.
 
 1. Stop every app or process that writes to the PostgreSQL 18 database. For hosted Habits, close the reverse proxy route and stop the `app` service. With the old Compose project and file, take a full custom-format dump using the `pg_dump` command in [Backup and Restore](#backup-and-restore). Stop the old `postgres` service after the dump succeeds. This also frees port `5432` when using the local Compose file.
-2. Start only `postgres` in the new project with `up -d --wait postgres`. Use `deploy/compose.yml` with the same private environment file for hosted Habits, or `docker-compose.yml` for local development. Run the `pg_restore` and `scripts/revoke-restored-access.sql` commands above against the new project. Use the selected Compose file and pass `-p` with the new project name for every command. Sign in again after the cleanup.
+2. Start only `postgres` in the new project with `up -d --wait postgres`. Use `deploy/compose.yml` with the same private environment file for hosted Habits, or `docker-compose.yml` for local development. Run the `pg_restore` and `server end-restored-access` commands above against the new project. Use the selected Compose file and pass `-p` with the new project name for every command. Sign in again after the cleanup.
 3. With normal client access still closed, start Habits against the PostgreSQL 19 database. Check `/health/ready` and verify that an existing account can sign in and see its habits and completion history before reopening access. If you used an older dump instead of one taken with writes stopped, follow the account and credential reconciliation steps in [Backup and Restore](#backup-and-restore).
 4. To roll back before reopening writes, stop the new app and PostgreSQL 19. Start the old project with its saved Compose file, Habits image and environment. The old volume still contains the state at the time of the dump. Once clients write to PostgreSQL 19, a switch back to that volume would lose those new writes.

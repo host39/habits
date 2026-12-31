@@ -14,6 +14,9 @@ import {
   useAccountAction,
   useAccountSetup,
 } from "@web/auth/controls";
+import { MailCaptcha, useMailCaptcha } from "@web/auth/MailCaptcha";
+import { MailCode } from "@web/auth/MailCode";
+import { type MailCodeProof, type MailCodeState, rememberMailCode } from "@web/auth/mail-code";
 import { accountPath, forgetLanding, readLanding } from "@web/auth/paths";
 import { type SubmitEvent, useLayoutEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -21,11 +24,13 @@ import { Link } from "react-router-dom";
 export function EmailSignIn({
   enabled,
   trusted,
+  captchaRequired,
   verify,
   open,
 }: {
   enabled: boolean;
   trusted: boolean;
+  captchaRequired: boolean;
   verify: Verify;
   open: (session: Session, signal: AbortSignal) => Promise<void>;
 }) {
@@ -35,8 +40,9 @@ export function EmailSignIn({
     return enabled && trusted && link.token ? link.token : null;
   });
   useLayoutEffect(forgetLanding, []);
-  const [email, setEmail] = useState("");
+  const [mail, setMail] = useState<MailCodeState>();
   const action = useAccountAction();
+  const captcha = useMailCaptcha(captchaRequired && !incoming && !mail);
   const back = (
     <Link className="text-link" to={accountPath.signIn} onClick={forgetLanding}>
       Back to Sign In
@@ -51,59 +57,77 @@ export function EmailSignIn({
     );
   }
   if (!enabled) return <AccountCard title="Sign-In Link Unavailable">{back}</AccountCard>;
-  const token = incoming;
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    event.currentTarget.reset();
-    void action.run(async (signal) => {
-      if (!token && !email) {
-        const address = String(fields.get("email"));
-        await requestSignInEmail(address, signal);
-        if (!signal.aborted) setEmail(address);
-        return;
-      }
-      const proof = token ? { token } : { email, code: String(fields.get("code")) };
-      const session = await signInEmail(proof, (challenge) => verify(challenge, signal), signal);
-      try {
-        signal.throwIfAborted();
-        await open(session, signal);
-      } catch (error) {
-        await signOut(session.token).catch(() => undefined);
-        throw error;
-      }
-    });
-  }
+  const sendCode = async (email: string, signal: AbortSignal, proof?: string) => {
+    const response = await requestSignInEmail(email, signal, proof);
+    if (!signal.aborted) setMail((previous) => rememberMailCode(email, response, previous));
+  };
+
+  const redeem = async (proof: MailCodeProof | { token: string }, signal: AbortSignal) => {
+    const session = await signInEmail(proof, (challenge) => verify(challenge, signal), signal);
+    try {
+      signal.throwIfAborted();
+      await open(session, signal);
+    } catch (error) {
+      await signOut(session.token).catch(() => undefined);
+      throw error;
+    }
+  };
+
   return (
     <AccountCard
-      title={token ? "Continue Sign-In" : email ? "Check Your Email" : "Sign In by Email"}
+      title={incoming ? "Continue Sign-In" : mail ? "Check Your Email" : "Sign In by Email"}
     >
-      <form method="post" onSubmit={submit}>
-        {!token &&
-          (email ? (
-            <>
-              <p>If email sign-in is available for this address, a sign-in code is on its way.</p>
-              <AccountField
-                label="Sign-In Code"
-                name="code"
-                autoComplete="one-time-code"
-                required
-              />
-            </>
-          ) : (
-            <AccountField
-              label="Email Address"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-            />
-          ))}
-        <AccountProblem message={action.error} />
-        <button type="submit" className="primary" disabled={action.busy}>
-          {token || email ? "Continue" : "Send Sign-In Email"}
-        </button>
-      </form>
+      {incoming ? (
+        <div className="account-stack">
+          <AccountProblem message={action.error} />
+          <button
+            type="button"
+            className="primary"
+            disabled={action.busy}
+            onClick={() => void action.run((signal) => redeem({ token: incoming }, signal))}
+          >
+            Continue
+          </button>
+        </div>
+      ) : mail ? (
+        <MailCode
+          key={mail.requests[0].request}
+          mail={mail}
+          label="Sign-In Code"
+          guidance="If email sign-in is available for this address, a sign-in code is on its way."
+          action={action}
+          captchaRequired={captchaRequired}
+          send={sendCode}
+          redeem={redeem}
+          useAnotherAddress={() => {
+            action.clear();
+            setMail(undefined);
+          }}
+        />
+      ) : (
+        <form
+          method="post"
+          className="account-stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const address = String(new FormData(event.currentTarget).get("email") ?? "");
+            void action.run((signal) => sendCode(address, signal, captcha.take()));
+          }}
+        >
+          <AccountField
+            label="Email Address"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+          />
+          <MailCaptcha captcha={captcha} />
+          <AccountProblem message={action.error} />
+          <button type="submit" className="primary" disabled={action.busy || !captcha.ready}>
+            Send Sign-In Email
+          </button>
+        </form>
+      )}
       {back}
     </AccountCard>
   );

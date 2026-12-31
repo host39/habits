@@ -17,7 +17,7 @@ The default **The server can open my data** lets RSAuth hold a sealed copy of th
 server that has its deployment key can open the account. A database dump by itself does not contain
 the deployment key. Keep `AUTH_ENCRYPTION_KEY` separately from the database backup.
 
-**Only my devices can open it** removes the server copy and replaces the account and sharing keys.
+**Enable End-to-End Encryption** removes the server copy and replaces the account and sharing keys.
 It protects future writes. It cannot revoke plaintext or keys the server already saw. Authorized
 server tools skip these accounts. An open device can still run the same habit rules locally.
 

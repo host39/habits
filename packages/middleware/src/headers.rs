@@ -23,7 +23,7 @@ const DEFAULTS: [(HeaderName, &str); 6] = [
     (REFERRER_POLICY, "no-referrer"),
     (
         HeaderName::from_static("permissions-policy"),
-        "camera=(), microphone=(), geolocation=()",
+        "camera=(self), microphone=(), geolocation=()",
     ),
     (STRICT_TRANSPORT_SECURITY, "max-age=31536000"),
 ];

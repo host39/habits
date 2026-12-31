@@ -1,4 +1,4 @@
-//! Redirect stdout to a secret store for AUTH_OPAQUE_SETUP. All instances must share it.
+//! Redirect stdout to a secret store for AUTH_OPAQUE_KEY. All instances must share it.
 
 use std::io::{self, Write};
 

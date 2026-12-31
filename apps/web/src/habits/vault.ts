@@ -4,10 +4,11 @@ import {
   errorResponseSchema,
   openVaultBodySchema,
   sharingBodySchema,
-  sharingGroupListBodySchema,
+  sharingPageBodySchema,
   vaultBodySchema,
   vaultNextBodySchema,
   vaultRetiredListBodySchema,
+  vaultRetiredPageSize,
   vaultServerBodySchema,
 } from "@rsauth/contracts";
 import type {
@@ -23,16 +24,18 @@ import type {
 } from "@rsauth/vault";
 import type { KeptKeys } from "@rsauth/vault/kept";
 import type { Account } from "@web/auth/AccountGate";
-import { AccountError } from "@web/auth/client";
+import { AccountError, readAccountSetup } from "@web/auth/client";
+import { approveScan, type Progress, requestKey, type Scan } from "@web/habits/transfer";
 
-export type Status = "loading" | "locked" | "unlocked" | "started_over" | "unproven";
+export type Status =
+  "loading" | "needs_recovery_key" | "locked" | "unlocked" | "started_over" | "unproven";
 
 export function blocksSync(status: Status): boolean {
   return status !== "unlocked" && status !== "loading";
 }
 
 const access = (header: Header): Access =>
-  header.slots.some(({ kind }) => kind === "server") ? "server" : "only_my_devices";
+  header.slots.some(({ kind }) => kind === "server") ? "server" : "end_to_end";
 
 type Kind = SyncRecord["kind"];
 type Crypto = typeof import("@rsauth/vault");
@@ -63,7 +66,7 @@ const tampered = () =>
 function vaultMismatch(from: Crypto, error: unknown) {
   return (
     from.isVaultError(error, "Rollback") ||
-    from.isVaultError(error, "OnlyMyDevices") ||
+    from.isVaultError(error, "EndToEnd") ||
     from.isVaultError(error, "Unproven") ||
     from.isVaultError(error, "Seal") ||
     (error instanceof VaultError && error.code === "TAMPERED")
@@ -87,6 +90,14 @@ export function loadCrypto(): Promise<Crypto> {
 
 /** Argon2id holds the thread for about a second, so let the page show that it is working. */
 const painted = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+/** Encode only for the RSAuth call so the retained export key stays wipeable. */
+function exportKeyText(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
 
 export type Vault = ReturnType<typeof vault>;
 
@@ -173,10 +184,17 @@ export function vault(account: NonNullable<Account>) {
     return { crypto, keys, header };
   }
 
-  async function request(path: string, method = "GET", body?: unknown, empty = false) {
+  async function request(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    empty = false,
+    signal?: AbortSignal
+  ) {
     requireActive();
     const response = await account.request(api(path), {
       method,
+      signal,
       ...(body !== undefined && {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -204,9 +222,9 @@ export function vault(account: NonNullable<Account>) {
     return { ...data, slots };
   }
 
-  async function fetchHeader(): Promise<Header | null> {
+  async function fetchHeader(signal?: AbortSignal): Promise<Header | null> {
     try {
-      return parseHeader(await request(authRoutes.vault));
+      return parseHeader(await request(authRoutes.vault, "GET", undefined, false, signal));
     } catch (error) {
       if (error instanceof VaultError && error.code === "VAULT_MISSING") return null;
       throw error;
@@ -258,7 +276,9 @@ export function vault(account: NonNullable<Account>) {
     const [exportKey] = account.exportKeys;
     const slot = from.findPasswordSlot(header);
     if (!slot || !exportKey) return;
-    await change({ replace: [from.passwordSlot(keys, slot.id, slot.label, exportKey)] });
+    await change({
+      replace: [from.passwordSlot(keys, slot.id, slot.label, exportKeyText(exportKey))],
+    });
   }
 
   async function fromPassword(from: Crypto, next: Header, previous: Memory) {
@@ -268,7 +288,12 @@ export function vault(account: NonNullable<Account>) {
       try {
         await accept(
           next,
-          from.open(next, slot.id, { kind: "password", exportKey }, previous?.epoch ?? null)
+          from.open(
+            next,
+            slot.id,
+            { kind: "password", exportKey: exportKeyText(exportKey) },
+            previous?.epoch ?? null
+          )
         );
       } catch (error) {
         if (!from.isVaultError(error, "StalePassword")) throw error;
@@ -279,14 +304,14 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
-  async function create(from: Crypto, previous: Memory) {
+  async function create(from: Crypto, previous: Memory, recovery?: string) {
     const epoch = vaultNextBodySchema.parse(await request(authRoutes.vaultNext)).data.epoch;
     const fresh = from.generateKeys();
     const body = from.createVault(
       fresh,
       from.generateIdentity(account.id),
-      [],
-      await serverKey(),
+      recovery ? [from.recoverySlot(fresh, from.newSlotId(), "Recovery Key", recovery)] : [],
+      recovery ? null : await serverKey(),
       Math.max(epoch, (previous?.epoch ?? 0) + 1)
     );
     pending = fresh;
@@ -300,10 +325,14 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
-  async function adoptCreated(from: Crypto, previous: Memory) {
-    const created = await create(from, previous);
+  async function adoptCreated(from: Crypto, previous: Memory, recovery?: string) {
+    const created = await create(from, previous, recovery);
     if (pending && from.keyId(pending) === created.kid) await accept(created, pending);
-    else await fromServer(from, created, previous);
+    else {
+      const { kept } = await loaded();
+      const result = await kept.standing(previous, created, retired);
+      await applyStanding(from, result, created, previous);
+    }
   }
 
   async function applyStanding(
@@ -314,7 +343,13 @@ export function vault(account: NonNullable<Account>) {
   ) {
     switch (result.standing) {
       case "create":
-        await adoptCreated(from, previous);
+        if (
+          (await readAccountSetup(AbortSignal.timeout(15_000), account.request)).endToEndByDefault
+        ) {
+          status = "needs_recovery_key";
+        } else {
+          await adoptCreated(from, previous);
+        }
         break;
       case "ask_server":
         if (!next) throw tampered();
@@ -332,14 +367,29 @@ export function vault(account: NonNullable<Account>) {
     }
   }
 
+  async function loadRetired() {
+    const entries: RetiredKey[] = [];
+    let after = 0;
+    for (;;) {
+      const query = after ? `?after=${after}` : "";
+      const { items } = vaultRetiredListBodySchema.parse(
+        await request(`${authRoutes.vaultRetired}${query}`)
+      );
+      if (items.some((entry, index) => entry.epoch <= (items[index - 1]?.epoch ?? after))) {
+        throw tampered();
+      }
+      entries.push(...items);
+      if (items.length < vaultRetiredPageSize) return entries;
+      after = items[items.length - 1].epoch;
+    }
+  }
+
   async function follow(): Promise<Status> {
     const { crypto: from, kept } = await loaded();
     const next = await fetchHeader();
-    if (!next || next.kid !== header?.kid) {
-      retired = vaultRetiredListBodySchema.parse(await request(authRoutes.vaultRetired)).items;
-    }
     const previous = memory(from);
     try {
+      if (!next || next.kid !== header?.kid) retired = await loadRetired();
       const offered = pending && next?.kid === from.keyId(pending) ? pending : keys;
       const result = await kept.standing(previous, next, retired, offered ?? undefined);
       await applyStanding(from, result, next, previous);
@@ -362,6 +412,22 @@ export function vault(account: NonNullable<Account>) {
     return status;
   }
 
+  /** The checked header and its retired chain must still describe the same E2E vault. */
+  async function transferContext(from: Crypto, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const next = await fetchHeader(signal);
+    signal.throwIfAborted();
+    requireActive();
+    if (
+      !next ||
+      next.kid !== header?.kid ||
+      next.epoch !== header.epoch ||
+      access(next) !== "end_to_end"
+    )
+      throw new VaultError("Encryption changed. Refresh Habits on both devices and try again.");
+    return { origin: server, account: account.id, memory: memory(from), header: next, retired };
+  }
+
   async function change(edit: Edit) {
     const { crypto: from, keys, header } = unlocked();
     const next = from.change(keys, header, edit, memory(from)?.epoch ?? null);
@@ -374,7 +440,7 @@ export function vault(account: NonNullable<Account>) {
   function passwordSlot(from: Crypto, key: Keys): Slot[] {
     const [exportKey] = account.exportKeys;
     if (!exportKey) return [];
-    return [from.passwordSlot(key, from.newSlotId(), "Sign-In Password", exportKey)];
+    return [from.passwordSlot(key, from.newSlotId(), "Sign-In Password", exportKeyText(exportKey))];
   }
 
   async function securityKey(options: PublicKeyCredentialRequestOptionsJSON) {
@@ -391,15 +457,16 @@ export function vault(account: NonNullable<Account>) {
       ...(password ? passwordSlot(from, fresh) : []),
     ];
     const sharing = sharingBodySchema.parse(await request(authRoutes.sharing)).data;
-    const groups = sharingGroupListBodySchema.parse(await request(authRoutes.sharingGroups));
-    if (groups.total || groups.items.length) throw tampered();
+    const groups = sharingPageBodySchema.parse(await request(authRoutes.sharingGroups));
+    if (groups.data.more || groups.data.groups.length) throw tampered();
     const state = from.openSharing(sharing, keys, account.id, 0, access(header));
     const seen = memory(from)?.epoch ?? null;
     const sharingState = { ...state, revision: sharing.revision };
+    const rekey = { next: fresh, current: keys, header, slots, seen, state: sharingState };
     const next =
       access(header) === "server"
-        ? from.onlyMyDevices(fresh, keys, header, slots, seen, sharingState, [])
-        : from.rotate(fresh, keys, header, slots, seen, sharingState, null);
+        ? from.enableEndToEnd(rekey)
+        : from.rotate({ ...rekey, server: null });
     pending = fresh;
     let failure: unknown;
     try {
@@ -416,6 +483,11 @@ export function vault(account: NonNullable<Account>) {
   return {
     follow,
     close,
+    async createWithRecovery(recovery: string) {
+      if (status !== "needs_recovery_key") throw tampered();
+      const { crypto: from } = await loaded();
+      await adoptCreated(from, memory(from), recovery);
+    },
     get status() {
       return status;
     },
@@ -434,7 +506,7 @@ export function vault(account: NonNullable<Account>) {
       return (
         status === "unlocked" &&
         current !== null &&
-        access(current) === "only_my_devices" &&
+        access(current) === "end_to_end" &&
         !complete(current.kid)
       );
     },
@@ -442,7 +514,7 @@ export function vault(account: NonNullable<Account>) {
     /** Call after a complete sync has verified that no records still need resealing. */
     finishReencryption() {
       const current = unlocked().header;
-      if (access(current) !== "only_my_devices") return;
+      if (access(current) !== "end_to_end") return;
       localStorage.setItem(checkpointPlace(current.kid), "1");
     },
     seal(kind: Kind, id: string, data: unknown): Envelope {
@@ -456,13 +528,37 @@ export function vault(account: NonNullable<Account>) {
       if (!crypto || !key) throw new VaultError("This record has an unknown key.");
       return crypto.openValue(key, recordDomain, kind, id, envelope);
     },
+    async receiveTransfer(show: (progress: Progress) => void, signal: AbortSignal) {
+      if (status !== "locked") throw tampered();
+      const { crypto: from } = await loaded();
+      const result = await requestKey(
+        account,
+        from,
+        () => transferContext(from, signal),
+        show,
+        signal
+      );
+      signal.throwIfAborted();
+      requireActive();
+      // The kept key can be persisted as soon as acceptance starts.
+      show("finishing");
+      signal.throwIfAborted();
+      requireActive();
+      remember(from, result.memory);
+      await accept(result.header, result.keys);
+    },
+    async approveTransfer(scan: Scan, signal: AbortSignal, code?: string) {
+      const { crypto: from, keys } = unlocked();
+      const current = await transferContext(from, signal);
+      await approveScan(account, from, current, keys, scan, signal, code);
+    },
     async unlock(way: Unlock) {
       const { crypto: from } = await loaded();
       if (!header) throw new VaultError("There is no vault to unlock.");
       const next = header;
       const seen = memory(from)?.epoch ?? 0;
       if ("securityKey" in way) {
-        const options = from.securityKeyRequestOptions(location.hostname, next.slots);
+        const options = from.prfRequestOptions(location.hostname, next.slots);
         const opened = from.openWithSecurityKey(next, await securityKey(options), seen);
         await accept(next, opened.keys);
       } else {
@@ -473,13 +569,14 @@ export function vault(account: NonNullable<Account>) {
     },
 
     rotate,
+    rewrapPassword: renewPassword,
 
     async allowServer() {
       await change({ openToServer: { server: await serverKey(), account: account.id } });
     },
 
     async startOver() {
-      if (!header || status !== "locked" || access(header) !== "only_my_devices")
+      if (!header || status !== "locked" || access(header) !== "end_to_end")
         throw new VaultError("This account cannot start over here.");
       await request(authRoutes.startOver, "POST", { kid: header.kid });
     },
@@ -515,7 +612,7 @@ export function vault(account: NonNullable<Account>) {
       const { crypto, keys, header } = unlocked();
       const rpId = location.hostname;
       const salt = crypto.newPrfSalt();
-      const options = crypto.securityKeyCreationOptions(
+      const options = crypto.prfCreationOptions(
         { rpId, rpName: "Habits", account: account.id, name: account.username },
         salt,
         header.slots
@@ -528,20 +625,17 @@ export function vault(account: NonNullable<Account>) {
         })
       );
       const evaluate = async () => {
-        const request = crypto.securityKeyEvaluationOptions(rpId, made.credentialId, salt);
+        const request = crypto.prfEvaluationOptions(rpId, made.credentialId, salt);
         return crypto.readAsserted(await securityKey(request)).output;
       };
       const output = made.output ?? (await evaluate());
       const id = crypto.newSlotId();
-      const slot = crypto.securityKeySlot(
-        keys,
-        id,
-        name.trim() || "Security Key",
-        made.credentialId,
-        salt,
+      const slot = crypto.securityKeySlot(keys, id, name.trim() || "Security Key", {
+        credentialId: made.credentialId,
+        prfSalt: salt,
         output,
-        rpId
-      );
+        rpId,
+      });
       // Some platforms give another output later than at creation. Such a key would never unlock.
       crypto.confirmSlot(keys, slot, { kind: "security_key", output: await evaluate() });
       await change({ insert: [slot] });

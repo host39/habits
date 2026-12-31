@@ -5,8 +5,6 @@ mod sync;
 use async_trait::async_trait;
 use habits_core::records::{Push, RecordRepository, SyncResult, VaultVersion};
 use habits_core::{DomainError, DomainResult};
-use rsauth_core::VaultRepository;
-use rsauth_postgres::SqlxVaultRepository;
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -14,7 +12,6 @@ use uuid::Uuid;
 use crate::DbPool;
 
 pub struct PostgresRecords {
-    vaults: SqlxVaultRepository,
     pool: DbPool,
 }
 
@@ -24,19 +21,7 @@ fn failure(error: sqlx::Error) -> DomainError {
 
 impl PostgresRecords {
     pub fn new(pool: DbPool) -> Self {
-        Self {
-            vaults: SqlxVaultRepository::new(pool.clone()),
-            pool,
-        }
-    }
-
-    /// Encrypted predecessors for the server job. The token caller has no session
-    /// and must never be passed to the session-only vault service.
-    pub async fn job_history(
-        &self,
-        owner: rsauth::UserId,
-    ) -> rsauth::AuthResult<Vec<rsauth::RetiredKey>> {
-        self.vaults.retired(owner).await
+        Self { pool }
     }
 
     async fn begin(&self, owner: Uuid) -> DomainResult<Transaction<'_, Postgres>> {

@@ -45,7 +45,7 @@ function serverKey() {
   }
 }
 
-function fixture(t, access = "only_my_devices", sharedOrigin) {
+function fixture(t, access = "end_to_end", sharedOrigin, endToEndByDefault = false) {
   const id = randomUUID();
   const origin = sharedOrigin ?? `https://${id}.example.test`;
   globalThis.location = { origin };
@@ -63,7 +63,12 @@ function fixture(t, access = "only_my_devices", sharedOrigin) {
   const password = new Uint8Array(randomBytes(64));
   const slots = [
     cryptoVault.recoverySlot(key, cryptoVault.newSlotId(), "Recovery Key", recovery),
-    cryptoVault.passwordSlot(key, cryptoVault.newSlotId(), "Password", password),
+    cryptoVault.passwordSlot(
+      key,
+      cryptoVault.newSlotId(),
+      "Password",
+      Buffer.from(password).toString("base64url")
+    ),
   ];
   const makeHeader = ({ scheme, kid, verifier, epoch, seal, slots }) => ({
     scheme,
@@ -81,6 +86,7 @@ function fixture(t, access = "only_my_devices", sharedOrigin) {
       : cryptoVault.createVault(key, identity, slots, null, 2);
   const initial = makeHeader(launched);
   let header = initial;
+  const sharingHistory = randomUUID();
   let sharing = { ...launched.sharing, revision: launched.sharing.revision + 1 };
   let retired = [];
   let seq = 0;
@@ -124,6 +130,19 @@ function fixture(t, access = "only_my_devices", sharedOrigin) {
   }
   function respond(path, { method, body }) {
     switch (path) {
+      case "/api/auth/setup":
+        return details({
+          needsSetup: false,
+          registration: "off",
+          methods: ["password"],
+          passwordMinLength: 15,
+          passwordRecovery: false,
+          emailCaptcha: false,
+          administratorPasswordEnrollment: true,
+          administratorMfaReset: false,
+          endToEndByDefault,
+          accessTokenChoice: false,
+        });
       case "/api/auth/vault/next":
         return details({ epoch: 1 });
       case "/api/auth/vault/server":
@@ -134,11 +153,19 @@ function fixture(t, access = "only_my_devices", sharedOrigin) {
         assert(header.slots.some(({ kind }) => kind === "server"));
         return details({ kid: header.kid, sealed: "server-reply" });
       case "/api/auth/vault/retired":
-        return json({ items: retired, total: retired.length });
+        return json({ items: retired });
       case "/api/auth/sharing":
         return details(sharing);
       case "/api/auth/sharing/groups":
-        return json({ items: [], total: 0 });
+        return details({
+          history: sharingHistory,
+          kid: sharing.kid,
+          position: 0,
+          revision: sharing.revision,
+          more: false,
+          groups: [],
+          gone: [],
+        });
       case "/api/auth/vault":
         if (method === "POST") {
           assert.equal(header, null);
@@ -295,7 +322,7 @@ test("ending a kept sign-in drops an active tab's keys and prevents reopening", 
 test("forgetting one hosted account leaves the other account unlocked", async (t) => {
   const first = await filled(t);
   const { origin } = globalThis.location;
-  const second = fixture(t, "only_my_devices", origin);
+  const second = fixture(t, "end_to_end", origin);
   const { store } = second.client([second.password]);
   const start = await store.load();
   await store.save(start.habits, [habit]);
@@ -314,11 +341,11 @@ function idbResult(request) {
   });
 }
 
-test("a hosted account reopens with its kept key from the version 1 database", async (t) => {
+test("a superseded kept-key database cannot unlock an account without recovery", async (t) => {
   const { backend, lock } = await filled(t);
   lock.close();
   const { origin } = globalThis.location;
-  const current = await idbResult(indexedDB.open("rsauth", 2));
+  const current = await idbResult(indexedDB.open("rsauth-kept", 1));
   const kept = await idbResult(
     current.transaction("kept").objectStore("kept").get([origin, backend.id])
   );
@@ -334,11 +361,35 @@ test("a hosted account reopens with its kept key from the version 1 database", a
     const legacy = await idbResult(open);
     legacy.close();
     const reopened = backend.client();
-    assert.deepEqual((await reopened.store.load()).habits, [habit]);
+    await assert.rejects(reopened.store.load(), Locked);
+    assert.equal(reopened.lock.status, "locked");
+    const result = await reopened.store.secure(() =>
+      reopened.lock.unlock({ recovery: backend.recovery })
+    );
+    assert.deepEqual(result.habits, [habit]);
     reopened.lock.close();
   } finally {
     globalThis.indexedDB = previous;
   }
+});
+
+test("end-to-end by default waits for recovery confirmation before writing a vault or records", async (t) => {
+  const backend = fixture(t, "end_to_end", undefined, true);
+  backend.conceal();
+  const { lock, store } = backend.client();
+  await assert.rejects(store.load(), Locked);
+  assert.equal(lock.status, "needs_recovery_key");
+  assert.equal(backend.requests.filter((path) => path === "/api/auth/vault").length, 1);
+  assert(!backend.requests.includes("/api/auth/vault/server"));
+  assert.equal(backend.sent.length, 0);
+  await store.secure(() => lock.createWithRecovery(backend.recovery));
+  assert.equal(lock.access, "end_to_end");
+  assert.deepEqual(
+    lock.slots.map(({ kind }) => kind),
+    ["recovery_key"]
+  );
+  const saved = await store.save([], [habit]);
+  assert.deepEqual(saved.habits, [habit]);
 });
 
 test("plaintext, moved envelopes and envelopes under unknown keys are never displayed", async (t) => {
@@ -378,16 +429,15 @@ test("a known start-over drops access to the previous account records", async (t
 
 test("unexpected sharing memberships prevent key rotation", async (t) => {
   const { backend, lock, store } = await filled(t);
-  const member = { id: "unexpected", kid: "group-key", epoch: 1, manager: true, accepted: true };
+  const member = { id: randomUUID(), headers: [], past: [], members: [], accepted: true };
   const before = lock.kid;
-  for (const groups of [
-    { items: [member], total: 1 },
-    { items: [], total: 1 },
-    { items: [member], total: 0 },
-  ]) {
-    backend.intercept((path, _init, send) =>
-      path === "/api/auth/sharing/groups" ? json(groups) : send()
-    );
+  for (const page of [{ groups: [member] }, { more: true }]) {
+    backend.intercept(async (path, _init, send) => {
+      const response = send();
+      if (path !== "/api/auth/sharing/groups") return response;
+      const { data } = await response.json();
+      return details({ ...data, ...page });
+    });
     await assert.rejects(
       store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false)),
       { code: "TAMPERED" }
@@ -548,7 +598,7 @@ test("rotation cannot report device-only access while the server keeps its key",
   });
   const loaded = await store.secure(() => lock.rotate(cryptoVault.newRecoveryKey(), false));
   assert.deepEqual(loaded.habits, [habit]);
-  assert.equal(lock.access, "only_my_devices");
+  assert.equal(lock.access, "end_to_end");
   assert.equal(backend.rows.get("habitswalk").data.kid, lock.kid);
 });
 

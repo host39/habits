@@ -38,7 +38,7 @@ summaries for accounts that permit server access. The Taskies connection is trac
 4. To end access, open **Settings → Linked Apps** and choose **Disconnect** beside the address. To renew expired access, connect again from the AI app.
 
 Only accounts that let the server open their data can use the hosted connector.
-**Only My Devices** blocks tool calls, including existing connections. Disconnect
+**End-to-End Encryption** blocks tool calls, including existing connections. Disconnect
 an app to keep it blocked if you later restore server access. The
 [on-device Copilot plugin](copilot.md) works with either setting.
 

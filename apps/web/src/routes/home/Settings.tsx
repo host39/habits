@@ -30,6 +30,16 @@ const EncryptionSettings = import.meta.env.HABITS_SERVER
   : null;
 
 const AccountEmail = import.meta.env.HABITS_SERVER ? lazy(() => import("@web/auth/Email")) : null;
+const AccountPassword = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/auth/AccountPassword"))
+  : null;
+const AccountMfa = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/auth/AccountMfa"))
+  : null;
+
+const AccountSessions = import.meta.env.HABITS_SERVER
+  ? lazy(() => import("@web/auth/AccountSessions"))
+  : null;
 
 const Connections = import.meta.env.HABITS_SERVER
   ? lazy(() => import("@web/routes/home/Connections"))
@@ -516,9 +526,24 @@ export function Settings(props: SettingsProps) {
             </Row>
           </Section>
           <Section id="account" title="Account">
+            {AccountPassword && account && (
+              <Suspense>
+                <AccountPassword account={account} encryption={encryption} />
+              </Suspense>
+            )}
             {AccountEmail && account && (
               <Suspense>
                 <AccountEmail account={account} />
+              </Suspense>
+            )}
+            {AccountMfa && account && (
+              <Suspense>
+                <AccountMfa account={account} />
+              </Suspense>
+            )}
+            {AccountSessions && account && (
+              <Suspense>
+                <AccountSessions key={account.id} account={account} />
               </Suspense>
             )}
             {account ? (

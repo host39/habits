@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn requires_secrets_and_rejects_unused_features() {
         let mut env = HashMap::from([
-            ("AUTH_OPAQUE_SETUP".to_owned(), generate_setup()),
+            ("AUTH_OPAQUE_KEY".to_owned(), generate_setup()),
             (
                 "AUTH_PUBLIC_URL".to_owned(),
                 "https://habits.example".to_owned(),
@@ -204,7 +204,7 @@ mod tests {
 
     fn mail_env() -> HashMap<String, String> {
         HashMap::from([
-            ("AUTH_OPAQUE_SETUP".into(), generate_setup()),
+            ("AUTH_OPAQUE_KEY".into(), generate_setup()),
             ("AUTH_PUBLIC_URL".into(), "https://habits.example".into()),
             ("AUTH_SETUP_TOKEN".into(), "test-only-setup-token".into()),
             (

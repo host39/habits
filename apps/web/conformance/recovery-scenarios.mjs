@@ -20,7 +20,8 @@ registerHooks({
 });
 
 const { authRoutes, codeForServer } = await import("@rsauth/contracts");
-const { recoveryFixture } = await import("./recovery-fixture.mjs");
+const { recoveryFixture, totp } = await import("./recovery-fixture.mjs");
+const { enrollAuthenticatorSettings } = await import("./mfa-settings.mjs");
 
 const {
   RECOVERY_TEST_API,
@@ -73,12 +74,24 @@ async function checkRevoked(token) {
   await fixture.request(authRoutes.me, { method: "GET", token, status: 401 });
 }
 
+async function sendMail(page, route, label) {
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) => new URL(candidate.url()).pathname === `/api${route}`),
+    button(page, label).click(),
+  ]);
+  assert.equal(response.status(), 202, "the browser should send the email request");
+  assert.ok(
+    response.request().postDataJSON().captcha,
+    "the browser should attach its ALTCHA answer"
+  );
+}
+
 async function requestRecovery(page) {
   await page.goto(RECOVERY_TEST_WEB);
   await page.getByText("Forgot password?", { exact: true }).click();
   await page.getByLabel("Email Address", { exact: true }).fill(email);
   const oldMail = await fixture.snapshot();
-  await page.getByRole("button", { name: "Send Recovery Email", exact: true }).click();
+  await sendMail(page, authRoutes.passwordForgot, "Send Recovery Email");
   await show(page, "Check Your Email");
   await page.waitForFunction(() => document.activeElement?.textContent === "Check Your Email");
   await page.keyboard.press("Tab");
@@ -94,6 +107,7 @@ async function requestRecovery(page) {
 const { data: setup } = await fixture.request(authRoutes.setup, { method: "GET" });
 assert.equal(setup.needsSetup, true, "the recovery suite requires a fresh database");
 assert.equal(setup.passwordRecovery, true, "the test deployment must enable password recovery");
+assert.equal(setup.emailCaptcha, true, "the test deployment must enable the email security check");
 assert.equal(setup.administratorPasswordEnrollment, true);
 assert.equal(setup.administratorMfaReset, true);
 const token = await fixture.register(username, firstPassword, RECOVERY_TEST_SETUP_TOKEN);
@@ -171,7 +185,7 @@ async function signInByEmail(browser) {
   await page.goto(`${RECOVERY_TEST_WEB}/auth/email`);
   await page.getByLabel("Email Address", { exact: true }).fill(email);
   const before = await fixture.snapshot();
-  await button(page, "Send Sign-In Email").click();
+  await sendMail(page, authRoutes.emailStart, "Send Sign-In Email");
   const code = fixture.codeFrom(await fixture.mailAfter(before, email));
   try {
     await page.getByLabel("Sign-In Code", { exact: true }).fill(code);
@@ -188,8 +202,8 @@ async function signInByEmail(browser) {
 async function prepareDeviceOnlyVault(page, password, factor) {
   await button(page, "Account Menu").click();
   await button(page, "Settings").click();
-  await button(page, "Only My Devices Can Open It").click();
-  const dialog = page.getByRole("dialog", { name: "Only My Devices Can Open It" });
+  await page.getByRole("switch", { name: "Enable End-to-End Encryption", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Enable End-to-End Encryption" });
   await dialog.locator('input[name="password"]').fill(password);
   await dialog.getByLabel("Unlock With My Sign-In Password").check();
   await button(dialog, "Continue").click();
@@ -199,7 +213,7 @@ async function prepareDeviceOnlyVault(page, password, factor) {
   const recovery = await output.textContent();
   assert.ok(recovery);
   await dialog.getByLabel("I Saved My Recovery Key").check();
-  await button(dialog, "Only My Devices Can Open It").click();
+  await button(dialog, "Enable End-to-End Encryption").click();
   await dialog.waitFor({ state: "detached" });
   return { recovery, token };
 }
@@ -226,33 +240,61 @@ try {
   await verifyEmail(page);
   await signInByEmail(browser);
   process.stdout.write("Verified the recovery address and signed in by email.\n");
-  const unknown = await fixture.request(authRoutes.passwordForgot, {
-    body: { email: "unknown@example.test" },
-    status: 202,
-  });
-  const firstMail = await fixture.snapshot();
-  const known = await fixture.request(authRoutes.passwordForgot, {
+  const beforeCaptchaChecks = await fixture.snapshot();
+  const missing = await fixture.request(authRoutes.passwordForgot, {
     body: { email },
+    status: 400,
+  });
+  assert.equal(missing.code, "INVALID_CAPTCHA");
+  const invalid = await fixture.request(authRoutes.emailStart, {
+    body: { email, captcha: "invalid" },
+    status: 400,
+  });
+  assert.equal(invalid.code, "INVALID_CAPTCHA");
+
+  const usedProof = await fixture.captcha();
+  const { data: unknown } = await fixture.request(authRoutes.passwordForgot, {
+    body: { email: "unknown@example.test", captcha: usedProof },
     status: 202,
   });
-  assert.deepEqual(unknown, known, "the public recovery start must not disclose eligibility");
-  const replacedMail = await fixture.mailAfter(firstMail, email, "Reset your password");
-  const recoveryCodes = await fixture.enrollAuthenticator(username, firstPassword, token);
+  const replayedProof = await fixture.request(authRoutes.passwordForgot, {
+    body: { email, captcha: usedProof },
+    status: 400,
+  });
+  assert.equal(replayedProof.code, "INVALID_CAPTCHA");
+  assert.deepEqual(
+    await fixture.snapshot(),
+    beforeCaptchaChecks,
+    "denied proofs should send no mail"
+  );
+
+  const firstMail = await fixture.snapshot();
+  const { data: known } = await fixture.startRecovery(email);
+  assert.deepEqual(Object.keys(unknown).sort(), Object.keys(known).sort());
+  assert.equal(unknown.expiresInSecs, known.expiresInSecs);
+  assert.equal(
+    unknown.request.length,
+    known.request.length,
+    "recovery start must not disclose eligibility"
+  );
+  const earlierMail = await fixture.mailAfter(firstMail, email, "Reset your password");
+  const recoveryCodes = await enrollAuthenticatorSettings(page, firstPassword, totp);
+  const beforeRecovery = await fixture.login(username, firstPassword, 202);
+  const { data: priorSession } = await fixture.request(authRoutes.mfaVerify, {
+    body: { challenge: beforeRecovery.challenge, code: recoveryCodes[5] },
+  });
+  await fixture.request(authRoutes.me, { method: "GET", token: priorSession.token });
   await button(page, "Account Menu").click();
   await page.getByRole("banner").getByRole("button", { name: "Sign Out" }).click();
   const mail = await requestRecovery(page);
   await screenshot(page, "check-your-email-desktop.png");
-  const replaced = await fixture.request(authRoutes.passwordReset, {
-    body: { token: new URL(fixture.linkFrom(replacedMail)).hash.slice("#token=".length) },
-    status: 401,
-  });
-  assert.equal(replaced.code, "INVALID_CODE");
-  const code = fixture.codeFrom(mail);
+  // A later request leaves the first mail usable. The browser submits its new request handle.
+  const code = fixture.codeFrom(earlierMail);
   assert.equal(await codeForServer("https://different.example.test", code), null);
   await page.getByLabel("Recovery Code", { exact: true }).fill(code);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await choosePassword(page, codePassword);
-  await checkRevoked(token);
+  await checkRevoked(priorSession.token);
   assert.equal(await fixture.passwordProof(username, firstPassword), null);
 
   const challenge = await fixture.login(username, codePassword, 202);
@@ -341,7 +383,7 @@ try {
 
   // Let the provider's public-authentication window turn over while the email expires.
   const expiryStart = await fixture.snapshot();
-  const expiry = await fixture.request(authRoutes.passwordForgot, { body: { email }, status: 202 });
+  const expiry = await fixture.startRecovery(email);
   const expiryMail = await fixture.mailAfter(expiryStart, email, "Reset your password");
   await new Promise((resolve) => setTimeout(resolve, (expiry.data.expiresInSecs + 1) * 1000));
   const expiredProof = await fixture.request(authRoutes.passwordReset, {
@@ -391,13 +433,46 @@ try {
   await checkRevoked(renewedInvite.token);
   await fixture.login("invited_user", invitedPassword);
   process.stdout.write("Verified administrator password enrollment and MFA reset.\n");
+
+  const passwordPage = await newPage(browser);
+  await passwordPage.goto(RECOVERY_TEST_WEB);
+  await passwordPage.locator('input[autocomplete="username"]').fill("invited_user");
+  await passwordPage.locator('input[autocomplete="current-password"]').fill(invitedPassword);
+  await button(passwordPage, "Sign In").click();
+  await button(passwordPage, "Account Menu").click();
+  await button(passwordPage, "Settings").click();
+  await passwordPage
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("button", { name: "Account" })
+    .click();
+  await button(passwordPage, "Change Password").click();
+  const replacement = "a new password after a lost reply";
+  await passwordPage.locator('input[name="current"]').fill(invitedPassword);
+  await passwordPage.locator('input[name="next"]').fill(replacement);
+  await passwordPage.locator('input[name="repeat"]').fill(replacement);
+  await passwordPage.route(`**/api${authRoutes.opaquePasswordFinish}`, async (route) => {
+    const committed = await route.fetch();
+    assert.equal(committed.status(), 200);
+    await route.abort();
+  });
+  await button(passwordPage, "Save New Password").click();
+  await passwordPage
+    .getByRole("alert")
+    .filter({ hasText: "Could not confirm whether your password changed" })
+    .waitFor();
+  const survivingSession = await passwordPage.evaluate(
+    () => JSON.parse(sessionStorage.getItem("habits.session")).token
+  );
+  await fixture.request(authRoutes.me, { method: "GET", token: survivingSession });
+  await fixture.login("invited_user", replacement);
+  await passwordPage.close();
 } finally {
   await browser.close();
 }
 let throttled = false;
 for (let retry = 0; retry < 15; retry += 1) {
   const result = await fixture.request(authRoutes.passwordForgot, {
-    body: { email: "unknown@example.test" },
+    body: { email: "unknown@example.test", captcha: await fixture.captcha() },
     status: [202, 429],
   });
   if (result.code === "RATE_LIMITED") {

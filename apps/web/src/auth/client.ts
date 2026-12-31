@@ -2,7 +2,10 @@ import {
   authRoutes,
   bindToServer,
   codeForServer,
+  emailChangeBodySchema,
+  emailChangeRequestSchema,
   emailConfirmRequestSchema,
+  emailDeviceBodySchema,
   emailStartBodySchema,
   emailStartRequestSchema,
   emailVerifyRequestSchema,
@@ -14,14 +17,20 @@ import {
   newPasswordSchema,
   opaqueConfirmRequestSchema,
   opaqueLoginStartBodySchema,
+  opaquePasswordFinishRequestSchema,
+  opaquePasswordStartBodySchema,
+  opaquePasswordStartRequestSchema,
   opaqueRegisterFinishRequestSchema,
   opaqueRegisterStartBodySchema,
   opaqueRegisterStartRequestSchema,
+  passwordSetBodySchema,
   redeemPasswordRecovery,
   retryAfterSecs,
   type SignInResponse,
+  sessionResponseSchema,
   setupStatusBodySchema,
   signInBodySchema,
+  startPasswordRecovery,
   userBodySchema,
 } from "@rsauth/contracts";
 
@@ -54,22 +63,47 @@ function send(path: string, init: RequestInit, token?: string) {
   });
 }
 
+const accountRoutes: Readonly<Record<string, readonly string[]>> = {
+  GET: [authRoutes.setup, authRoutes.me, authRoutes.sessions],
+  POST: [
+    authRoutes.totpBegin,
+    authRoutes.totpConfirm,
+    authRoutes.mfaStepUp,
+    authRoutes.recoveryCodes,
+    authRoutes.revokeOtherSessions,
+  ],
+  DELETE: [authRoutes.totp, authRoutes.recoveryCodes],
+};
+
+function permitsAccountRoute(path: string, method: string) {
+  if (accountRoutes[method]?.some((route) => path === `/api${route}`)) return true;
+  if (method !== "DELETE") return false;
+  const id = path.split("/").at(-1) ?? "";
+  return (
+    path === `/api${authRoutes.session(id)}` && sessionResponseSchema.shape.id.safeParse(id).success
+  );
+}
+
 export function request(path: string, init: RequestInit, token: string) {
   const url = new URL(path, location.origin);
-  const allowed = ["/api/v1/", `/api${authRoutes.vault}`];
+  const paginatedRetiredKeys =
+    url.pathname === `/api${authRoutes.vaultRetired}` &&
+    /^\?after=\d+$/.test(url.search) &&
+    path === url.pathname + url.search;
+  if (url.origin !== location.origin || (url.pathname !== path && !paginatedRetiredKeys)) {
+    throw new Error("Invalid Habits API path.");
+  }
   const tokens =
     path === `/api${authRoutes.accessTokens}` ||
     (init.method === "DELETE" &&
       path === `/api${authRoutes.accessToken(path.split("/").at(-1) ?? "")}`);
+  const records = ["/api/v1/", `/api${authRoutes.vault}`].some((prefix) => path.startsWith(prefix));
   const sharing = [authRoutes.sharing, authRoutes.sharingGroups].some(
     (route) => path === `/api${route}`
   );
-  if (
-    url.pathname !== path ||
-    (!tokens && !sharing && !allowed.some((prefix) => path.startsWith(prefix))) ||
-    url.origin !== location.origin
-  )
+  if (!tokens && !sharing && !records && !permitsAccountRoute(path, init.method ?? "GET")) {
     throw new Error("Invalid Habits API path.");
+  }
   return send(url.href, init, token);
 }
 
@@ -86,8 +120,13 @@ async function check(response: Response) {
   );
 }
 
-export async function readAccountSetup(signal: AbortSignal) {
-  const response = await send(`/api${authRoutes.setup}`, { signal });
+export { check as checkAccountResponse };
+
+export async function readAccountSetup(
+  signal: AbortSignal,
+  fetchSetup: (path: string, init: RequestInit) => Promise<Response> = send
+) {
+  const response = await fetchSetup(`/api${authRoutes.setup}`, { signal });
   await check(response);
   const { data } = setupStatusBodySchema.parse(await response.json());
   return { ...data, trusted: response.headers.get("Habits-Account-Origin") === location.origin };
@@ -124,11 +163,12 @@ export async function current(token: string, signal: AbortSignal) {
   return userBodySchema.parse(await response.json()).data;
 }
 
-const setupFields = opaqueRegisterStartRequestSchema.pick({ username: true }).extend({
-  displayName: opaqueRegisterFinishRequestSchema.shape.displayName,
-  setupToken: opaqueRegisterFinishRequestSchema.shape.setupToken.unwrap(),
-  password: newPasswordSchema,
-});
+const setupFields = (minLength: number) =>
+  opaqueRegisterStartRequestSchema.pick({ username: true }).extend({
+    displayName: opaqueRegisterFinishRequestSchema.shape.displayName,
+    setupToken: opaqueRegisterFinishRequestSchema.shape.setupToken.unwrap(),
+    password: newPasswordSchema(minLength),
+  });
 
 async function registration(
   password: string,
@@ -170,8 +210,9 @@ function decode(base64url: string) {
 /** `exportKeys` come from the password and never reach the server. The current one is first. */
 export type Session = SignInResponse & { exportKeys: Uint8Array[] };
 
-async function register(form: FormData): Promise<Session> {
-  const fields = setupFields.safeParse({
+async function register(form: FormData, signal: AbortSignal): Promise<Session> {
+  const setup = await readAccountSetup(signal);
+  const fields = setupFields(setup.passwordMinLength).safeParse({
     username: form.get("username"),
     password: form.get("password"),
     displayName: form.get("displayName"),
@@ -295,7 +336,7 @@ export async function signIn(
   signal: AbortSignal
 ): Promise<Session> {
   const session = await (setup
-    ? register(fields)
+    ? register(fields, signal)
     : login(String(fields.get("username")).trim(), String(fields.get("password")), verify, signal));
   return active(session);
 }
@@ -305,6 +346,7 @@ async function active(session: Session) {
     await signOut(session.token);
     throw new AccountError("This account is not active. Contact your administrator.");
   }
+  if (session.user.email) void rememberEmailDevice(session.token, session.user.email);
   return session;
 }
 
@@ -318,24 +360,54 @@ export async function bindMailCode(entered: string) {
   return code;
 }
 
-export async function redeemRecoveryProof(
-  proof: { email: string; code: string } | { token: string },
-  signal: AbortSignal
-) {
+export async function redeemRecoveryProof(proof: MailProof, signal: AbortSignal) {
   const request = "code" in proof ? { ...proof, code: await bindMailCode(proof.code) } : proof;
   return redeemPasswordRecovery(accountPost(signal), request);
 }
 
-export async function requestSignInEmail(email: string, signal: AbortSignal) {
-  const body = emailStartRequestSchema.parse({ email });
+type MailProof = { email: string; code: string; request: string } | { token: string };
+
+const emailDeviceKey = (email: string) => `habits.email-device.${email.trim().toLowerCase()}`;
+
+function knownEmailDevice(email: string) {
+  try {
+    const value = localStorage.getItem(emailDeviceKey(email));
+    if (!value) return;
+    const remembered = emailDeviceBodySchema.safeParse({ data: JSON.parse(value) });
+    if (remembered.success && Date.parse(remembered.data.data.expiresAt) > Date.now()) {
+      return remembered.data.data.device;
+    }
+    localStorage.removeItem(emailDeviceKey(email));
+  } catch {
+    // Private browsing and quota failures do not prevent requests for mail.
+  }
+}
+
+async function rememberEmailDevice(token: string, email: string) {
+  try {
+    const response = await send(`/api${authRoutes.emailDevice}`, { method: "POST" }, token);
+    if (!response.ok) return;
+    const { data } = emailDeviceBodySchema.parse(await response.json());
+    localStorage.setItem(emailDeviceKey(email), JSON.stringify(data));
+  } catch {
+    // This allowance is optional. A valid sign-in survives an unavailable endpoint or storage.
+  }
+}
+
+export async function requestSignInEmail(email: string, signal: AbortSignal, captcha?: string) {
+  const body = emailStartRequestSchema.parse({ email, captcha, device: knownEmailDevice(email) });
   return emailStartBodySchema.parse(await accountPost(signal)(authRoutes.emailStart, body)).data;
 }
 
-export async function signInEmail(
-  proof: { email: string; code: string } | { token: string },
-  verify: SecondStep,
-  signal: AbortSignal
-) {
+export function requestRecoveryEmail(email: string, signal: AbortSignal, captcha?: string) {
+  return startPasswordRecovery(accountPost(signal), {
+    email,
+    captcha,
+    device: knownEmailDevice(email),
+  });
+}
+
+export async function signInEmail(proof: MailProof, verify: SecondStep, signal: AbortSignal) {
   const request = "code" in proof ? { ...proof, code: await bindMailCode(proof.code) } : proof;
   signal.throwIfAborted();
   // Once a request can mint a session, read the result even after navigation so it can be revoked.
@@ -351,17 +423,89 @@ export async function verifyAddress(
   confirmation: { password: string } | { code: string },
   signal: AbortSignal
 ) {
-  const body = emailStartRequestSchema.parse({ email });
+  const body = emailChangeRequestSchema.parse({ email });
   if ("password" in confirmation) {
-    const { proof } = await passwordProof(username, confirmation.password, signal);
-    await post(authRoutes.opaqueConfirm, opaqueConfirmRequestSchema.parse(proof), token, signal);
+    await confirmCurrentPassword(token, username, confirmation.password, signal);
   } else {
     await post(authRoutes.mfaStepUp, mfaCodeRequestSchema.parse(confirmation), token, signal);
   }
-  emailStartBodySchema.parse(await post(authRoutes.emailChange, body, token, signal));
+  emailChangeBodySchema.parse(await post(authRoutes.emailChange, body, token, signal));
+}
+
+export async function confirmCurrentPassword(
+  token: string,
+  username: string,
+  password: string,
+  signal: AbortSignal
+) {
+  const { proof } = await passwordProof(username, password, signal);
+  await post(authRoutes.opaqueConfirm, opaqueConfirmRequestSchema.parse(proof), token, signal);
+}
+
+export async function changePassword(
+  token: string,
+  username: string,
+  currentPassword: string,
+  nextPassword: string,
+  factor: string | undefined,
+  signal: AbortSignal
+) {
+  const { passwordMinLength } = await readAccountSetup(signal);
+  if (!newPasswordSchema(passwordMinLength).safeParse(nextPassword).success) {
+    throw new AccountError(`Choose a password with at least ${passwordMinLength} characters.`);
+  }
+  const opaque = await import("@serenity-kit/opaque");
+  await opaque.ready;
+  const login = opaque.client.startLogin({ password: currentPassword });
+  const registration = opaque.client.startRegistration({ password: nextPassword });
+  const body = opaquePasswordStartRequestSchema.parse({
+    credentialRequest: login.startLoginRequest,
+    registrationRequest: registration.registrationRequest,
+    device: localStorage.getItem(deviceKey(username)) ?? undefined,
+  });
+  const start = () => post(authRoutes.opaquePasswordStart, body, token, signal);
+  const { data } = opaquePasswordStartBodySchema.parse(
+    await start().catch(async (error: unknown) => {
+      if (!(factor && error instanceof AccountError && error.code === "STEP_UP_REQUIRED"))
+        throw error;
+      await post(authRoutes.mfaStepUp, mfaCodeRequestSchema.parse({ code: factor }), token, signal);
+      return start();
+    })
+  );
+  const proof = opaque.client.finishLogin({
+    clientLoginState: login.clientLoginState,
+    loginResponse: data.credentialResponse,
+    password: currentPassword,
+  });
+  if (!proof) throw new AccountError("The current password is incorrect.");
+  const next = opaque.client.finishRegistration({
+    clientRegistrationState: registration.clientRegistrationState,
+    registrationResponse: data.registrationResponse,
+    password: nextPassword,
+  });
+  const finish = opaquePasswordFinishRequestSchema.parse({
+    change: data.change,
+    credentialFinalization: proof.finishLoginRequest,
+    serverProof: await bindToServer(location.origin, proof.sessionKey),
+    registrationRecord: next.registrationRecord,
+  });
+  signal.throwIfAborted();
+  // Read the result of the committed change even if the form closes.
+  try {
+    passwordSetBodySchema.parse(await post(authRoutes.opaquePasswordFinish, finish, token));
+  } catch (error) {
+    if (error instanceof AccountError && error.status && error.status < 500) throw error;
+    throw new AccountError(
+      "Could not confirm whether your password changed. Keep this tab open and try the new password in another browser. Have your recovery key ready if the other browser needs it.",
+      "PASSWORD_CHANGE_UNCONFIRMED"
+    );
+  }
+  return decode(next.exportKey);
 }
 
 export async function confirmAddress(token: string, entered: string, signal: AbortSignal) {
   const body = emailConfirmRequestSchema.parse({ code: await bindMailCode(entered) });
-  return userBodySchema.parse(await post(authRoutes.emailConfirm, body, token, signal)).data;
+  const { data } = userBodySchema.parse(await post(authRoutes.emailConfirm, body, token, signal));
+  if (data.email) void rememberEmailDevice(token, data.email);
+  return data;
 }

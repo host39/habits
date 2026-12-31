@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { authRoutes, bindToServer, codeForServer, errorResponseSchema } from "@rsauth/contracts";
 import * as opaque from "@serenity-kit/opaque";
+import { pbkdf2, solveChallenge } from "altcha/lib";
 
 export function recoveryFixture(server, mailbox) {
   async function request(route, { method = "POST", body, token, status = 200 } = {}) {
@@ -28,6 +29,25 @@ export function recoveryFixture(server, mailbox) {
       );
     }
     return payload;
+  }
+
+  async function captcha() {
+    const challenge = await request(authRoutes.emailCaptcha, { method: "GET" });
+    const solution = await solveChallenge({
+      challenge,
+      counterMode: "uint32",
+      deriveKey: pbkdf2.deriveKey,
+      timeout: 15_000,
+    });
+    assert.ok(solution, "ALTCHA did not answer the test deployment's challenge");
+    return Buffer.from(JSON.stringify({ challenge, solution })).toString("base64");
+  }
+
+  async function startRecovery(email) {
+    return request(authRoutes.passwordForgot, {
+      body: { email, captcha: await captcha() },
+      status: 202,
+    });
   }
 
   async function register(username, password, setupToken) {
@@ -173,6 +193,8 @@ export function recoveryFixture(server, mailbox) {
 
   return {
     request,
+    captcha,
+    startRecovery,
     register,
     passwordProof,
     passwordExportKey,
@@ -187,7 +209,7 @@ export function recoveryFixture(server, mailbox) {
 }
 
 // RFC 6238 test authenticator for the disposable account's enrolled secret.
-function totp(secret, slot) {
+export function totp(secret, slot) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = Array.from(secret, (character) =>
     alphabet.indexOf(character).toString(2).padStart(5, "0")

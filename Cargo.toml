@@ -22,12 +22,10 @@ habits-logger = { path = "packages/logger" }
 habits-middleware = { path = "packages/middleware" }
 
 # External crates
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "81fbf250f31c6ab4639d65d7d7b960bb82270f27", default-features = false }
-rsauth-core = { git = "https://github.com/atb00ker/rsauth", rev = "81fbf250f31c6ab4639d65d7d7b960bb82270f27", default-features = false }
-rsauth-postgres = { git = "https://github.com/atb00ker/rsauth", rev = "81fbf250f31c6ab4639d65d7d7b960bb82270f27", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "12f1797cb9300590af40ed2509aa66a38b1f2b4a", default-features = false }
 sha2 = "0.11.3"
 # The browser side of the key vault (`packages/vault`), the crate behind the npm package `@rsauth/vault`.
-rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "81fbf250f31c6ab4639d65d7d7b960bb82270f27" }
+rsauth-vault-wasm = { git = "https://github.com/atb00ker/rsauth", rev = "12f1797cb9300590af40ed2509aa66a38b1f2b4a" }
 async-trait = "0.1.89"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 url = "2.5.9"
