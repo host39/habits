@@ -30,10 +30,12 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
         fields.push("AUTH_ENCRYPTION_KEY");
     }
     if !config.enabled(AuthMethod::Password)
-        || config
-            .methods()
-            .iter()
-            .any(|method| !matches!(method, AuthMethod::Password | AuthMethod::Email))
+        || config.methods().iter().any(|method| {
+            !matches!(
+                method,
+                AuthMethod::Password | AuthMethod::Email | AuthMethod::Passkey
+            )
+        })
     {
         fields.push("AUTH_METHODS");
     }
@@ -55,9 +57,15 @@ pub fn auth_config(env: &HashMap<String, String>) -> Result<AuthConfig, ConfigEr
     }
     if config
         .mfa()
-        .is_some_and(|mfa| !mfa.required_roles().is_empty())
+        .and_then(|mfa| mfa.webauthn())
+        .is_some_and(|keys| {
+            !keys
+                .origins()
+                .iter()
+                .any(|origin| origin == config.public_url())
+        })
     {
-        fields.push("AUTH_MFA_REQUIRED_ROLES");
+        fields.push("AUTH_WEBAUTHN_ORIGINS");
     }
     if fields.is_empty() {
         Ok(config)
@@ -306,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_optional_factors_without_mandatory_enrollment() {
+    fn accepts_required_authenticator_enrollment() {
         let mut env = mail_env();
         env.insert("AUTH_MFA".into(), "true".into());
         env.insert("AUTH_MFA_KEY".into(), rsauth::base64url::encode(&[9; 32]));
@@ -319,11 +327,42 @@ mod tests {
                 .admin_reset()
         );
         env.insert("AUTH_MFA_REQUIRED_ROLES".into(), "administrator".into());
-        assert_eq!(
+        let provider = auth_config(&env).expect("required MFA");
+        assert!(
+            provider
+                .mfa()
+                .expect("enabled")
+                .required_roles()
+                .contains(&Role::Administrator)
+        );
+    }
+
+    #[test]
+    fn passkeys_require_an_origin_for_the_habits_portal() {
+        let mut env = mail_env();
+        env.extend([
+            ("AUTH_METHODS".into(), "password,email,passkey".into()),
+            ("AUTH_MFA".into(), "true".into()),
+            ("AUTH_MFA_KEY".into(), rsauth::base64url::encode(&[9; 32])),
+            ("AUTH_MFA_WEBAUTHN".into(), "true".into()),
+            ("AUTH_WEBAUTHN_RP_ID".into(), "habits.example".into()),
+            (
+                "AUTH_WEBAUTHN_ORIGINS".into(),
+                "https://habits.example".into(),
+            ),
+        ]);
+        assert!(
             auth_config(&env)
-                .expect_err("mandatory enrollment unsupported")
-                .fields,
-            ["AUTH_MFA_REQUIRED_ROLES"]
+                .expect("trusted portal")
+                .enabled(AuthMethod::Passkey)
+        );
+        env.insert(
+            "AUTH_WEBAUTHN_ORIGINS".into(),
+            "https://test.habits.example".into(),
+        );
+        assert_eq!(
+            auth_config(&env).expect_err("portal origin missing").fields,
+            ["AUTH_WEBAUTHN_ORIGINS"]
         );
     }
 

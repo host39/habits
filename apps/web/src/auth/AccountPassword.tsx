@@ -1,5 +1,5 @@
 import type { Account } from "@web/auth/AccountGate";
-import { AccountError } from "@web/auth/client";
+import { AccountError, hasSecurityKey, securityKeyStepUp } from "@web/auth/client";
 import { AccountProblem, useAccountAction } from "@web/auth/controls";
 import { Dialog } from "@web/routes/home/Dialog";
 import type { Encryption } from "@web/routes/home/useHabits";
@@ -15,6 +15,7 @@ export default function AccountPassword({
   const action = useAccountAction();
   const [open, setOpen] = useState(false);
   const [secondFactor, setSecondFactor] = useState(false);
+  const [canUseKey, setCanUseKey] = useState(false);
   const [problem, setProblem] = useState("");
   const [changed, setChanged] = useState(false);
 
@@ -35,13 +36,13 @@ export default function AccountPassword({
     setProblem("");
     const factor = String(fields.get("code") ?? "") || undefined;
     void action.run(async (signal) => {
-      try {
-        await account.changePassword(current, next, factor, signal);
-      } catch (error) {
-        if (error instanceof AccountError && error.code === "STEP_UP_REQUIRED")
+      await account.changePassword(current, next, factor, signal).catch(async (error: unknown) => {
+        if (error instanceof AccountError && error.code === "STEP_UP_REQUIRED") {
           setSecondFactor(true);
+          setCanUseKey(await hasSecurityKey(account.request, signal).catch(() => false));
+        }
         throw error;
-      }
+      });
       const hadPasswordSlot = encryption.slots.some((slot) => slot.kind === "password");
       const pending = hadPasswordSlot
         ? await encryption.run((store, vault) => store.secure(vault.rewrapPassword))
@@ -109,10 +110,26 @@ export default function AccountPassword({
               />
             </label>
             {secondFactor && (
-              <label>
-                Authenticator or Recovery Code
-                <input name="code" autoComplete="one-time-code" readOnly={action.busy} required />
-              </label>
+              <>
+                <label>
+                  Authenticator or Recovery Code
+                  <input name="code" autoComplete="one-time-code" readOnly={action.busy} required />
+                </label>
+                {canUseKey && (
+                  <button
+                    type="button"
+                    disabled={action.busy}
+                    onClick={() =>
+                      void action.run(async (signal) => {
+                        await securityKeyStepUp(account.request, signal);
+                        if (!signal.aborted) setSecondFactor(false);
+                      })
+                    }
+                  >
+                    Verify With a Security Key
+                  </button>
+                )}
+              </>
             )}
             <AccountProblem message={problem || action.error} />
             <div className="actions">

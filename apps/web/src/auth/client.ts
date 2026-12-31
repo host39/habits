@@ -1,4 +1,5 @@
 import {
+  type AccessTokenChoice,
   authRoutes,
   bindToServer,
   codeForServer,
@@ -23,6 +24,9 @@ import {
   opaqueRegisterFinishRequestSchema,
   opaqueRegisterStartBodySchema,
   opaqueRegisterStartRequestSchema,
+  passkeyBeginBodySchema,
+  passkeyFinishRequestSchema,
+  passkeyResponseSchema,
   passwordSetBodySchema,
   redeemPasswordRecovery,
   retryAfterSecs,
@@ -31,8 +35,16 @@ import {
   setupStatusBodySchema,
   signInBodySchema,
   startPasswordRecovery,
+  totpBeginRequestSchema,
+  totpConfirmRequestSchema,
+  totpSetupBodySchema,
   userBodySchema,
+  webauthnBeginRequestSchema,
+  webauthnRequestBodySchema,
+  webauthnStepUpRequestSchema,
+  webauthnVerifyRequestSchema,
 } from "@rsauth/contracts";
+import { getSecurityCredential, supportsSecurityKeys } from "@web/auth/webauthn";
 
 export class AccountError extends Error {
   readonly wait?: number;
@@ -64,23 +76,34 @@ function send(path: string, init: RequestInit, token?: string) {
 }
 
 const accountRoutes: Readonly<Record<string, readonly string[]>> = {
-  GET: [authRoutes.setup, authRoutes.me, authRoutes.sessions],
+  GET: [authRoutes.setup, authRoutes.me, authRoutes.sessions, authRoutes.passkeys],
   POST: [
     authRoutes.totpBegin,
     authRoutes.totpConfirm,
     authRoutes.mfaStepUp,
     authRoutes.recoveryCodes,
     authRoutes.revokeOtherSessions,
+    authRoutes.webauthnRegisterBegin,
+    authRoutes.webauthnRegisterFinish,
+    authRoutes.webauthnStepUpBegin,
+    authRoutes.webauthnStepUpFinish,
   ],
   DELETE: [authRoutes.totp, authRoutes.recoveryCodes],
 };
 
 function permitsAccountRoute(path: string, method: string) {
   if (accountRoutes[method]?.some((route) => path === `/api${route}`)) return true;
-  if (method !== "DELETE") return false;
   const id = path.split("/").at(-1) ?? "";
+  if (
+    (method === "DELETE" || method === "PATCH") &&
+    path === `/api${authRoutes.passkey(id)}` &&
+    passkeyResponseSchema.shape.id.safeParse(id).success
+  )
+    return true;
   return (
-    path === `/api${authRoutes.session(id)}` && sessionResponseSchema.shape.id.safeParse(id).success
+    method === "DELETE" &&
+    path === `/api${authRoutes.session(id)}` &&
+    sessionResponseSchema.shape.id.safeParse(id).success
   );
 }
 
@@ -249,9 +272,70 @@ async function completeSignIn(response: unknown, verify: SecondStep) {
   return { ...signed, rekey: rekey ?? signed.rekey, device: device ?? signed.device };
 }
 
-export async function signInSecondFactor(challenge: string, code: string) {
+export async function signInSecondFactor(challenge: string, code: string, signal: AbortSignal) {
   const body = mfaVerifyRequestSchema.parse({ challenge, code });
+  signal.throwIfAborted();
   return signInBodySchema.parse(await post(authRoutes.mfaVerify, body)).data;
+}
+
+export async function beginAuthenticatorEnrollment(challenge: string, signal: AbortSignal) {
+  const body = totpBeginRequestSchema.parse({ challenge });
+  return totpSetupBodySchema.parse(await accountPost(signal)(authRoutes.totpBegin, body)).data;
+}
+
+export async function finishAuthenticatorEnrollment(
+  challenge: string,
+  code: string,
+  accessTokens: AccessTokenChoice | undefined,
+  signal: AbortSignal
+) {
+  const body = totpConfirmRequestSchema.parse({ challenge, code, accessTokens });
+  signal.throwIfAborted();
+  return signInBodySchema.parse(await post(authRoutes.totpConfirm, body)).data;
+}
+
+export async function signInSecurityKey(challenge: string, signal: AbortSignal) {
+  const sendAccount = accountPost(signal);
+  const begin = webauthnBeginRequestSchema.parse({ challenge });
+  const { data } = webauthnRequestBodySchema.parse(
+    await sendAccount(authRoutes.webauthnBegin, begin)
+  );
+  const credential = await getSecurityCredential(data, signal);
+  const body = webauthnVerifyRequestSchema.parse({ challenge, credential });
+  signal.throwIfAborted();
+  return signInBodySchema.parse(await post(authRoutes.webauthnFinish, body)).data;
+}
+
+type AccountRequest = (path: string, init?: RequestInit) => Promise<Response>;
+
+export async function hasSecurityKey(request: AccountRequest, signal: AbortSignal) {
+  if (!supportsSecurityKeys()) return false;
+  const response = await request(`/api${authRoutes.me}`, { signal });
+  await check(response);
+  return (
+    userBodySchema.parse(await response.json()).data.mfa?.factors.includes("webauthn") === true
+  );
+}
+
+export async function securityKeyProof(request: AccountRequest, signal: AbortSignal) {
+  const response = await request(`/api${authRoutes.webauthnStepUpBegin}`, {
+    method: "POST",
+    signal,
+  });
+  await check(response);
+  const { data } = webauthnRequestBodySchema.parse(await response.json());
+  return getSecurityCredential(data, signal);
+}
+
+export async function securityKeyStepUp(request: AccountRequest, signal: AbortSignal) {
+  const credential = await securityKeyProof(request, signal);
+  const response = await request(`/api${authRoutes.webauthnStepUpFinish}`, {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(webauthnStepUpRequestSchema.parse({ credential })),
+  });
+  await check(response);
 }
 
 async function passwordProof(username: string, password: string, signal?: AbortSignal) {
@@ -335,10 +419,47 @@ export async function signIn(
   verify: SecondStep,
   signal: AbortSignal
 ): Promise<Session> {
-  const session = await (setup
-    ? register(fields, signal)
-    : login(String(fields.get("username")).trim(), String(fields.get("password")), verify, signal));
-  return active(session);
+  const username = String(fields.get("username")).trim();
+  const password = String(fields.get("password"));
+  if (!setup) return active(await login(username, password, verify, signal));
+
+  const session = await register(fields, signal);
+  const continueSignIn = () =>
+    new AccountError("Account created. Sign in to continue.", "REGISTRATION_CLOSED");
+  try {
+    const user = await current(session.token, signal);
+    if (!user) throw continueSignIn();
+    if (!needsAuthenticatorEnrollment(user)) return active({ ...session, user });
+  } catch {
+    for (const key of session.exportKeys) key.fill(0);
+    await signOut(session.token).catch(() => undefined);
+    throw continueSignIn();
+  }
+  for (const key of session.exportKeys) key.fill(0);
+  try {
+    await signOut(session.token);
+    return active(await login(username, password, verify, signal));
+  } catch {
+    throw continueSignIn();
+  }
+}
+
+export function needsAuthenticatorEnrollment(user: SignInResponse["user"]) {
+  return user.mfa?.required === true && user.mfa.factors.length === 0;
+}
+
+export async function signInPasskey(signal: AbortSignal) {
+  const sendAccount = accountPost(signal);
+  const { data } = passkeyBeginBodySchema.parse(await sendAccount(authRoutes.passkeyBegin, {}));
+  const credential = await getSecurityCredential(data.options, signal);
+  const body = passkeyFinishRequestSchema.parse({ token: data.token, credential });
+  signal.throwIfAborted();
+  const { data: signed } = signInBodySchema.parse(await post(authRoutes.passkeyFinish, body));
+  if (signal.aborted) {
+    await signOut(signed.token).catch(() => undefined);
+    signal.throwIfAborted();
+  }
+  return active({ ...signed, exportKeys: [] });
 }
 
 async function active(session: Session) {
@@ -420,16 +541,41 @@ export async function verifyAddress(
   token: string,
   username: string,
   email: string,
-  confirmation: { password: string } | { code: string },
+  confirmation: AccountConfirmation,
   signal: AbortSignal
 ) {
   const body = emailChangeRequestSchema.parse({ email });
+  await confirmAccount(token, username, confirmation, signal);
+  emailChangeBodySchema.parse(await post(authRoutes.emailChange, body, token, signal));
+}
+
+export type AccountConfirmation = { password: string } | { code: string } | { securityKey: true };
+
+async function confirmAccount(
+  token: string,
+  username: string,
+  confirmation: AccountConfirmation,
+  signal: AbortSignal
+) {
   if ("password" in confirmation) {
     await confirmCurrentPassword(token, username, confirmation.password, signal);
-  } else {
+  } else if ("code" in confirmation) {
     await post(authRoutes.mfaStepUp, mfaCodeRequestSchema.parse(confirmation), token, signal);
+  } else {
+    await securityKeyStepUp((path, init) => send(path, init ?? {}, token), signal);
   }
-  emailChangeBodySchema.parse(await post(authRoutes.emailChange, body, token, signal));
+}
+
+export async function removeAddress(
+  token: string,
+  username: string,
+  confirmation: AccountConfirmation,
+  signal: AbortSignal
+) {
+  await confirmAccount(token, username, confirmation, signal);
+  const response = await send(`/api${authRoutes.email}`, { method: "DELETE", signal }, token);
+  await check(response);
+  return userBodySchema.parse(await response.json()).data;
 }
 
 export async function confirmCurrentPassword(

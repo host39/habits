@@ -8,18 +8,28 @@ import {
   confirmAddress,
   confirmCurrentPassword,
   current,
+  needsAuthenticatorEnrollment,
+  removeAddress,
   request,
   type Session,
   signIn,
+  signInPasskey,
   signOut,
   type Verify,
   verifyAddress,
 } from "@web/auth/client";
-import { AccountCard, AccountLoading, useAccountSetup } from "@web/auth/controls";
+import {
+  AccountCard,
+  AccountLoading,
+  AccountProblem,
+  useAccountAction,
+  useAccountSetup,
+} from "@web/auth/controls";
 import { EmailSignIn } from "@web/auth/Email";
 import { accountPath, forgetLanding, readLanding, useLandingRevision } from "@web/auth/paths";
 import { RecoveryHelp, RecoveryPage } from "@web/auth/Recovery";
 import { useSecondFactor } from "@web/auth/Verify";
+import { supportsSecurityKeys } from "@web/auth/webauthn";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { type SubmitEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -45,7 +55,10 @@ async function restoreSession(signal: AbortSignal) {
   const user = await current(session.token, signal);
   if (signal.aborted) return;
   const accountId = session.accountId ?? user?.id;
-  if (user && user.id === accountId && !user.pending && !user.disabled) return { session, user };
+  if (user && user.id === accountId && !user.pending && !user.disabled) {
+    if (!needsAuthenticatorEnrollment(user)) return { session, user };
+    await signOut(session.token).catch(() => undefined);
+  }
   sessionStorage.removeItem(sessionKey);
   if (accountId) await forget(accountId);
 }
@@ -227,6 +240,7 @@ async function keepsSession(response: Response, path: string) {
   return (
     code === "REAUTH_REQUIRED" ||
     code === "STEP_UP_REQUIRED" ||
+    code === "MFA_ENROLLMENT_REQUIRED" ||
     (path.startsWith("/api/auth/mfa/") && code === "INVALID_CODE")
   );
 }
@@ -264,6 +278,7 @@ export default function Hosted(props: AccountProps) {
 
 function SessionGate({ children }: AccountProps) {
   const { verify, dialog } = useSecondFactor();
+  const opening = useRef<AbortController | null>(null);
   const [knownAccount, setKnownAccount] = useState(false);
   const [screen, setScreen] = useState<Screen>({
     page: window.isSecureContext ? "loading" : "insecure",
@@ -326,6 +341,15 @@ function SessionGate({ children }: AccountProps) {
         JSON.stringify({ token, username: typedUsername, accountId: user.id })
       );
     const lifetime = new AbortController();
+    if (opening.current) throw new AccountError("Another sign-in is already opening in this tab.");
+    opening.current = lifetime;
+    lifetime.signal.addEventListener(
+      "abort",
+      () => {
+        if (opening.current === lifetime) opening.current = null;
+      },
+      { once: true }
+    );
     // The last signed-in tab might have closed while this form was open.
     try {
       signal.throwIfAborted();
@@ -391,7 +415,13 @@ function SessionGate({ children }: AccountProps) {
         try {
           const profile = await current(requestedToken, signal);
           if (signal.aborted || requestedToken !== token) return;
-          if (profile?.id !== user.id || profile.disabled || profile.pending) expire();
+          if (
+            profile?.id !== user.id ||
+            profile.disabled ||
+            profile.pending ||
+            needsAuthenticatorEnrollment(profile)
+          )
+            expire();
         } catch {
           // A device waking up is often offline for a moment. The next request checks again.
         }
@@ -413,6 +443,15 @@ function SessionGate({ children }: AccountProps) {
           const updated = await confirmAddress(token, code, signal);
           user.email = updated.email;
           return updated.email;
+        },
+        removeAddress: async (confirmation, signal) => {
+          const updated = await removeAddress(
+            token,
+            user.username,
+            confirmation,
+            AbortSignal.any([lifetime.signal, signal])
+          );
+          user.email = updated.email;
         },
         async confirm(password) {
           const next = await confirm(user.username, user.id, password, (challenge) =>
@@ -586,6 +625,9 @@ function SignIn({
       )}
       {!setup.needsSetup && (
         <>
+          {setup.trusted && setup.methods.includes("passkey") && supportsSecurityKeys() && (
+            <PasskeySignIn open={open} />
+          )}
           {setup.passwordRecovery && (
             <Link className="text-link" to={accountPath.recover}>
               Forgot password?
@@ -603,5 +645,28 @@ function SignIn({
         </>
       )}
     </AccountCard>
+  );
+}
+
+function PasskeySignIn({ open }: Pick<Parameters<typeof Credentials>[0], "open">) {
+  const action = useAccountAction();
+  const signIn = () =>
+    void action.run(async (signal) => {
+      const session = await signInPasskey(signal);
+      try {
+        await open(session, session.user.username, signal);
+      } catch (error) {
+        await signOut(session.token).catch(() => undefined);
+        throw error;
+      }
+    });
+
+  return (
+    <>
+      <button className="preview-button" type="button" disabled={action.busy} onClick={signIn}>
+        Sign In With a Passkey
+      </button>
+      <AccountProblem message={action.error} />
+    </>
   );
 }

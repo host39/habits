@@ -47,7 +47,7 @@ Habits uses RSAuth with OPAQUE password sign-in. Keep its persistent secrets ide
 | `AUTH_OPAQUE_ENROLL_HOURS` | `72` | Lifetime of an administrator-issued enrollment token, in hours |
 | `AUTH_PASSWORD_MIN_LENGTH` | `15` | Minimum length of a new password, from 8 to 64 characters |
 | `AUTH_END_TO_END_BY_DEFAULT` | `false` | New accounts save a recovery key before creating their first vault. Server-side summaries and AI connections cannot open those accounts. See [RSAuth security](https://github.com/atb00ker/rsauth/blob/main/SECURITY.md#end-to-end-encryption) |
-| `AUTH_METHODS` | `password` | Choose `password` or `password,email` for existing accounts |
+| `AUTH_METHODS` | `password` | Keep `password` and optionally add `email`, `passkey`, or both |
 | `AUTH_REGISTRATION` | `off` | After first setup, password registration via the API can be `off`, `pending`, or `open` |
 | `AUTH_SESSION_TTL_DAYS` | `30` | Sliding session lifetime in days |
 | `AUTH_SESSION_MAX_DAYS` | `90` | Absolute session lifetime in days, at least the sliding lifetime |
@@ -58,10 +58,10 @@ Habits uses RSAuth with OPAQUE password sign-in. Keep its persistent secrets ide
 | `AUTH_LOCKOUT_MAX_MINUTES` | `60` | Maximum lockout length in minutes |
 | `AUTH_IP_FAILURE_LIMIT` | `30` | Failed sign-ins allowed per client IP per 15 minutes |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `60` | Public authentication requests allowed per client IP per minute |
-| `AUTH_MFA` | `false` | Enables RSAuth second-factor checks for enrolled accounts. Keep `AUTH_MFA_REQUIRED_ROLES` unset because Habits does not support mandatory enrollment |
+| `AUTH_MFA` | `false` | Enables RSAuth second-factor checks for enrolled accounts and enrollment for required roles |
 | `AUTH_ACCESS_TOKENS` | `false` | Enables the [hosted MCP connector](openapi.md#connecting-an-ai-app) and RSAuth token management |
 | `AUTH_ACCESS_TOKEN_MAX_DAYS` | `365` | RSAuth token lifetime limit. OAuth connections expire after the shorter of this limit and 30 days |
-| `AUTH_ACCESS_TOKENS_END_ON_FACTOR_CHANGE` | `true` | End existing access tokens when an authenticator is added or removed. Set to `false` to let the person choose each time |
+| `AUTH_ACCESS_TOKENS_END_ON_FACTOR_CHANGE` | `true` | End existing access tokens when an authenticator, security key or passkey is added or removed. Set to `false` to require an explicit choice each time |
 
 The example Compose file exposes a subset of these settings. Set other supported overrides explicitly in the app service environment when customizing the deployment.
 
@@ -87,7 +87,7 @@ Follow the [deployment steps](deployment-container.md#email-and-password-recover
 | `AUTH_SMTP_TIMEOUT_SECONDS` | `10` | Timeout for the SMTP server |
 | `AUTH_SMTP_ALLOW_PLAIN` | Unset | Only for a test mailbox with `ENVIRONMENT=local`. Leave unset elsewhere. Habits rejects `AUTH_SMTP_LOG=true` |
 
-Set the following only when `AUTH_MFA=true`. Keep MFA enabled for accounts relying on it. Use [RSAuth's factor management](https://github.com/atb00ker/rsauth/blob/81fbf25/docs/integration.md#15-two-factor-authentication) for enrollment and recovery codes.
+Set the following only when `AUTH_MFA=true`. Keep MFA enabled for accounts relying on it. Habits uses [RSAuth's factor management](https://github.com/atb00ker/rsauth/blob/12f1797/docs/integration.md#15-two-factor-authentication) for enrollment and recovery codes.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -96,6 +96,11 @@ Set the following only when `AUTH_MFA=true`. Keep MFA enabled for accounts relyi
 | `AUTH_MFA_ISSUER` | `RSAuth` | Name in authenticator apps |
 | `AUTH_MFA_TOTP_SKEW` | `1` | Time steps accepted on either side of the current step |
 | `AUTH_MFA_ADMIN_RESET` | `false` | Enables the separate RSAuth administrator reset of another account's second factors |
+| `AUTH_MFA_REQUIRED_ROLES` | Unset | Comma-separated roles that must complete the authenticator setup at sign-in, such as `administrator` |
+| `AUTH_MFA_WEBAUTHN` | `false` | Enable security keys as second factors. Also required when `AUTH_METHODS` includes `passkey` |
+| `AUTH_WEBAUTHN_RP_ID` | Unset | Stable relying party domain, such as `habits.example.org` or `localhost` for development |
+| `AUTH_WEBAUTHN_ORIGINS` | Unset | Comma-separated exact origins. Include `AUTH_PUBLIC_URL` |
+| `AUTH_WEBAUTHN_RP_NAME` | MFA issuer | Name shown by the browser when using a security key |
 
 ## Migration and Seed
 

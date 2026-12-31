@@ -1,4 +1,5 @@
 import type { UserResponse } from "@rsauth/contracts";
+import type { AccountConfirmation } from "@web/auth/client";
 import { DefaultLoading } from "@web/components/Suspense/DefaultLoading";
 import { lazy, type ReactNode, Suspense } from "react";
 
@@ -8,10 +9,11 @@ export type Account =
       email?: string;
       verifyAddress: (
         email: string,
-        confirmation: { password: string } | { code: string },
+        confirmation: AccountConfirmation,
         signal: AbortSignal
       ) => Promise<void>;
       confirmAddress: (code: string, signal: AbortSignal) => Promise<string | undefined>;
+      removeAddress: (confirmation: AccountConfirmation, signal: AbortSignal) => Promise<void>;
       signOut: () => void;
       /** Ends this tab's session after RSAuth reports the kept sign-in ended. */
       end: () => void;

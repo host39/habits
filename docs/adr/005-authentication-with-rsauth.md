@@ -14,7 +14,7 @@ Habits uses [RSAuth](https://github.com/atb00ker/rsauth) for hosted authenticati
 
 ### Why rsauth
 
-- One place for security fixes and new sign-in methods: OPAQUE passwords (the server never sees the password), Microsoft Entra ID, OpenID Connect providers (Google, Authelia, and others), and passwordless email codes. Habits enables password sign-in by default and supports opt-in email and authenticator-based MFA.
+- One place for security fixes and sign-in methods. Habits enables OPAQUE password sign-in by default and supports opt-in verified email, authenticator enrollment, security keys and passkeys. Signing in with a passkey does not provide an encrypted-data unlock key.
 - Opaque bearer session tokens stored only as hashes, so sessions are revocable at once and need no signing keys.
 - Account lockout, per-IP failure limits, and rate limits on the public routes, with trusted-proxy handling.
 - Roles (`administrator`, `manager`, `user`), account administration, first-run setup, self-signup with approval, and password recovery by email.
