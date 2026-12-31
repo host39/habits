@@ -3,10 +3,11 @@ import { exportFile } from "@web/habits/preferences";
 import { explain, loadCrypto, securityKeysWork } from "@web/habits/vault";
 import { Dialog } from "@web/routes/home/Dialog";
 import type { Encryption } from "@web/routes/home/useHabits";
+import { ApproveTransfer } from "@web/routes/home/VaultTransfer";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import "@web/assets/styles/encryption.css";
 
-type Open = "devices" | "replace" | "recovery" | "passphrase" | "security";
+type Open = "transfer" | "devices" | "replace" | "recovery" | "passphrase" | "security";
 type StepProps = { encryption: Encryption; close: () => void };
 
 function Problem({ text }: { text: string }) {
@@ -27,14 +28,16 @@ function Actions({
 }: {
   busy: boolean;
   label: string;
-  close: () => void;
+  close?: () => void;
   disabled?: boolean;
 }) {
   return (
     <div className="actions">
-      <button type="button" onClick={close}>
-        Cancel
-      </button>
+      {close && (
+        <button type="button" onClick={close}>
+          Cancel
+        </button>
+      )}
       <button type="submit" className="primary" disabled={busy || disabled}>
         {busy ? "Please Wait…" : label}
       </button>
@@ -51,7 +54,7 @@ function Step({
   children,
 }: {
   label: string;
-  close: () => void;
+  close?: () => void;
   disabled?: boolean;
   /** Returns what went wrong, or an empty text. */
   work: (fields: FormData) => Promise<string>;
@@ -78,14 +81,14 @@ function Step({
 }
 
 /** Shows a new recovery key. The key is only used once the person says that it is saved. */
-function RecoveryStep({
+export function RecoveryStep({
   label,
   close,
   use,
   children,
 }: {
   label: string;
-  close: () => void;
+  close?: () => void;
   use: (recovery: string) => Promise<string>;
   children?: ReactNode;
 }) {
@@ -177,7 +180,7 @@ function DevicesOnly({
   if (password !== null)
     return (
       <RecoveryStep
-        label={replace ? "Replace Key" : "Only My Devices Can Open It"}
+        label={replace ? "Replace Key" : "Enable End-to-End Encryption"}
         close={close}
         use={async (recovery) => {
           const problem = await encryption.run((store, vault) =>
@@ -278,7 +281,8 @@ function SecurityKey({ encryption, close }: StepProps) {
 }
 
 const titles: Record<Open, string> = {
-  devices: "Only My Devices Can Open It",
+  transfer: "Unlock Another Device",
+  devices: "Enable End-to-End Encryption",
   replace: "Replace Encryption Key",
   recovery: "Replace Recovery Key",
   passphrase: "Add Passphrase",
@@ -375,7 +379,8 @@ export default function EncryptionSettings({
 }) {
   const [dialog, setDialog] = useState<Open | null>(null);
   const [problem, setProblem] = useState("");
-  const devicesOnly = encryption.access === "only_my_devices";
+  const [switching, setSwitching] = useState(false);
+  const devicesOnly = encryption.access === "end_to_end";
   const close = () => setDialog(null);
   async function work(run: Parameters<Encryption["run"]>[0]) {
     setProblem("");
@@ -385,21 +390,32 @@ export default function EncryptionSettings({
   return (
     <>
       <Row
-        label="Who Can Open My Data"
-        note={devicesOnly ? "Only my devices can open it" : "The server can open my data"}
+        label="Enable End-to-End Encryption"
+        note={
+          devicesOnly
+            ? "Only your devices can open your data. The server cannot help you get it back."
+            : "Your data is encrypted and the server can open it, so signing in is all you need on a new device."
+        }
       >
-        {devicesOnly ? (
-          <button
-            type="button"
-            onClick={() => work((store, vault) => store.secure(() => vault.allowServer()))}
-          >
-            The Server Can Open My Data
-          </button>
-        ) : (
-          <button type="button" onClick={() => setDialog("devices")}>
-            Only My Devices Can Open It
-          </button>
-        )}
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          aria-label="Enable End-to-End Encryption"
+          aria-checked={devicesOnly}
+          checked={devicesOnly}
+          disabled={switching}
+          onChange={async (event) => {
+            event.currentTarget.checked = devicesOnly;
+            if (!devicesOnly) {
+              setDialog("devices");
+              return;
+            }
+            setSwitching(true);
+            await work((store, vault) => store.secure(() => vault.allowServer()));
+            setSwitching(false);
+          }}
+        />
       </Row>
       {encryption.reencrypting && (
         <Row label="Re-encryption In Progress" note="Keep Habits open and sync to finish.">
@@ -410,6 +426,11 @@ export default function EncryptionSettings({
       )}
       {devicesOnly && (
         <>
+          <Row label="Unlock Another Device">
+            <button type="button" onClick={() => setDialog("transfer")}>
+              Scan QR Code
+            </button>
+          </Row>
           <Ways encryption={encryption} open={setDialog} work={work} />
           <Row label="Encryption Key">
             <button type="button" onClick={() => setDialog("replace")}>
@@ -439,6 +460,7 @@ export default function EncryptionSettings({
               <p>Your old recovery key stops working.</p>
             </RecoveryStep>
           )}
+          {dialog === "transfer" && <ApproveTransfer {...step} account={account} />}
           {dialog === "passphrase" && <Passphrase {...step} />}
           {dialog === "security" && <SecurityKey {...step} />}
         </Dialog>

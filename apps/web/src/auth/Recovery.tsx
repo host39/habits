@@ -3,10 +3,9 @@ import {
   enrollPassword,
   type PasswordSetResponse,
   type SetupStatusResponse,
-  startPasswordRecovery,
 } from "@rsauth/contracts";
 
-import { accountPost, redeemRecoveryProof } from "@web/auth/client";
+import { accountPost, redeemRecoveryProof, requestRecoveryEmail } from "@web/auth/client";
 import {
   AccountCard,
   AccountField,
@@ -14,8 +13,10 @@ import {
   AccountProblem,
   useAccountAction,
   useAccountSetup,
-  useClock,
 } from "@web/auth/controls";
+import { MailCaptcha, useMailCaptcha } from "@web/auth/MailCaptcha";
+import { MailCode } from "@web/auth/MailCode";
+import { type MailCodeProof, type MailCodeState, rememberMailCode } from "@web/auth/mail-code";
 import { accountPath, forgetLanding, readLanding } from "@web/auth/paths";
 
 import { type SubmitEvent, useLayoutEffect, useState } from "react";
@@ -24,7 +25,7 @@ import { Link } from "react-router-dom";
 type RecoveryStep =
   | { kind: "invalid" | "disabled" }
   | { kind: "email" }
-  | { kind: "code"; email: string; sentAt: number; expires: number; resend: number }
+  | { kind: "code"; mail: MailCodeState }
   | { kind: "link"; token: string }
   | { kind: "password"; token: string; access?: EnrollmentResponse }
   | { kind: "done"; access: PasswordSetResponse };
@@ -155,73 +156,6 @@ function initialStep(administrator: boolean): RecoveryStep {
   return { kind: administrator ? "password" : "link", token: incoming.token };
 }
 
-function RecoveryCodeStep({
-  step,
-  action,
-  sendCode,
-  redeem,
-  reset,
-}: {
-  step: Extract<RecoveryStep, { kind: "code" }>;
-  action: ReturnType<typeof useAccountAction>;
-  sendCode: (email: string) => Promise<void>;
-  redeem: (proof: { email: string; code: string }) => Promise<void>;
-  reset: () => void;
-}) {
-  const now = useClock(true);
-  const clock = Math.max(now, step.sentAt);
-  const resend = Math.max(0, Math.ceil((step.resend - clock) / 1000));
-  const expires = Math.max(0, Math.ceil((step.expires - clock) / 60_000));
-  return (
-    <AccountCard title="Check Your Email">
-      <form
-        method="post"
-        className="account-stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const code = String(new FormData(event.currentTarget).get("code") ?? "");
-          event.currentTarget.reset();
-          void redeem({ email: step.email, code });
-        }}
-      >
-        <p>
-          If the address is eligible, you'll receive a recovery code and link. Enter the code or
-          open the link in your email.
-        </p>
-        <p>
-          {expires
-            ? `The code expires in about ${expires} min.`
-            : "The code has expired. Request a new email."}
-        </p>
-        <AccountField
-          label="Recovery Code"
-          name="code"
-          autoComplete="one-time-code"
-          maxLength={24}
-          required
-        />
-        <AccountProblem message={action.error} />
-        <div className="actions">
-          <button type="submit" className="primary" disabled={action.busy || !expires}>
-            Continue
-          </button>
-          <button
-            type="button"
-            disabled={action.busy || resend > 0}
-            onClick={() => void sendCode(step.email)}
-          >
-            {resend ? `Resend in ${resend}s` : "Resend Email"}
-          </button>
-        </div>
-        <button type="button" className="text-link" disabled={action.pending} onClick={reset}>
-          Use Another Address
-        </button>
-      </form>
-      {back}
-    </AccountCard>
-  );
-}
-
 export function RecoveryPage({
   administrator,
   revoked,
@@ -233,6 +167,7 @@ export function RecoveryPage({
   useLayoutEffect(forgetLanding, []);
   const { setup, error, retry } = useAccountSetup(step.kind !== "invalid");
   const action = useAccountAction();
+  const captcha = useMailCaptcha(Boolean(setup?.emailCaptcha) && step.kind === "email");
   const invalid = step.kind === "invalid" || ("token" in step && setup && !setup.trusted);
   const disabled =
     step.kind === "disabled" ||
@@ -267,27 +202,25 @@ export function RecoveryPage({
     );
   }
 
-  const sendCode = (email: string) =>
-    action.run(async (signal) => {
-      const { expiresInSecs } = await startPasswordRecovery(accountPost(signal), email);
-      if (!signal.aborted) {
-        const sent = Date.now();
-        setStep({
-          kind: "code",
+  const sendCode = async (email: string, signal: AbortSignal, proof?: string) => {
+    const response = await requestRecoveryEmail(email, signal, proof);
+    if (!signal.aborted) {
+      setStep((previous) => ({
+        kind: "code",
+        mail: rememberMailCode(
           email,
-          sentAt: sent,
-          expires: sent + expiresInSecs * 1000,
-          resend: sent + 30_000,
-        });
-      }
-    });
-  const redeem = (proof: { email: string; code: string } | { token: string }) =>
-    action.run(async (signal) => {
-      const response = await redeemRecoveryProof(proof, signal);
-      await revoked(response.user.id).catch(() => undefined);
-      if (signal.aborted) return;
-      setStep({ kind: "password", token: response.enrollment, access: response });
-    });
+          response,
+          previous.kind === "code" ? previous.mail : undefined
+        ),
+      }));
+    }
+  };
+  const redeem = async (proof: MailCodeProof | { token: string }, signal: AbortSignal) => {
+    const response = await redeemRecoveryProof(proof, signal);
+    await revoked(response.user.id).catch(() => undefined);
+    if (signal.aborted) return;
+    setStep({ kind: "password", token: response.enrollment, access: response });
+  };
   const reset = () => {
     forgetLanding();
     action.clear();
@@ -302,7 +235,8 @@ export function RecoveryPage({
             className="account-stack"
             onSubmit={(event) => {
               event.preventDefault();
-              void sendCode(String(new FormData(event.currentTarget).get("email") ?? ""));
+              const email = String(new FormData(event.currentTarget).get("email") ?? "");
+              void action.run((signal) => sendCode(email, signal, captcha.take()));
             }}
           >
             <p>Enter your verified account email address.</p>
@@ -313,8 +247,9 @@ export function RecoveryPage({
               autoComplete="email"
               required
             />
+            <MailCaptcha captcha={captcha} />
             <AccountProblem message={action.error} />
-            <button type="submit" className="primary" disabled={action.busy}>
+            <button type="submit" className="primary" disabled={action.busy || !captcha.ready}>
               Send Recovery Email
             </button>
           </form>
@@ -323,13 +258,20 @@ export function RecoveryPage({
       );
     case "code":
       return (
-        <RecoveryCodeStep
-          step={step}
-          action={action}
-          sendCode={sendCode}
-          redeem={redeem}
-          reset={reset}
-        />
+        <AccountCard title="Check Your Email">
+          <MailCode
+            key={step.mail.requests[0].request}
+            mail={step.mail}
+            label="Recovery Code"
+            guidance="If the address is eligible, you'll receive a recovery code and link. Enter the code or open the link in your email."
+            action={action}
+            captchaRequired={setup.emailCaptcha}
+            send={sendCode}
+            redeem={redeem}
+            useAnotherAddress={reset}
+          />
+          {back}
+        </AccountCard>
       );
     case "link":
       return (
@@ -342,7 +284,7 @@ export function RecoveryPage({
                 type="button"
                 className="primary"
                 disabled={action.busy}
-                onClick={() => void redeem({ token: step.token })}
+                onClick={() => void action.run((signal) => redeem({ token: step.token }, signal))}
               >
                 Continue
               </button>
@@ -381,7 +323,8 @@ export function RecoveryPage({
                     accountPost(signal),
                     opaque.client,
                     step.token,
-                    password
+                    password,
+                    setup.passwordMinLength
                   );
                   if (signal.aborted) return;
                   forgetLanding();

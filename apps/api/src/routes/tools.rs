@@ -137,9 +137,15 @@ pub(super) async fn open_profile<T>(
     let vault = state.auth.vault();
     let before = vault.status(user).await?;
     let result = vault
-        .open_for(user, reason, |account| async {
-            let retired = state.postgres_records.job_history(user).await?;
-            let keys = job_keys(account, retired)?;
+        .open_for_job(user, reason, async |opened| {
+            let mut tx = state.db.begin().await.map_err(|error| {
+                DomainError::internal("api.tools.vault.transaction-failed", error)
+            })?;
+            let (_, retired) = state.auth.check_job_on(&mut tx, opened).await?;
+            tx.commit().await.map_err(|error| {
+                DomainError::internal("api.tools.vault.transaction-failed", error)
+            })?;
+            let keys = job_keys(opened.key(), retired)?;
             let profile = read_profile(state, user, &keys).await?;
             read(&profile)
         })
@@ -153,7 +159,7 @@ pub(super) async fn open_profile<T>(
 }
 
 fn job_keys(
-    account: AccountKey,
+    account: &AccountKey,
     retired: Vec<rsauth::RetiredKey>,
 ) -> Result<BTreeMap<String, Keys>, HttpError> {
     let mut keys = BTreeMap::new();

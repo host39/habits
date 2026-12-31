@@ -2,7 +2,9 @@ import logo from "@web/assets/images/habits-icon.svg";
 import type { Account } from "@web/auth/AccountGate";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { securityKeysWork, type Unlock as Way } from "@web/habits/vault";
+import { RecoveryStep } from "@web/routes/home/Encryption";
 import type { Encryption } from "@web/routes/home/useHabits";
+import { ReceiveTransfer } from "@web/routes/home/VaultTransfer";
 import { type FormEvent, useState } from "react";
 import "@web/assets/styles/auth.css";
 
@@ -118,7 +120,12 @@ export default function Unlock({ account, encryption }: Props) {
   const { status, slots, access, run } = encryption;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const title = status === "started_over" ? "Account Started Over" : "Unlock Habits";
+  const title =
+    status === "needs_recovery_key"
+      ? "Save Your Recovery Key"
+      : status === "started_over"
+        ? "Account Started Over"
+        : "Unlock Habits";
 
   async function start(work: Parameters<Encryption["run"]>[0]) {
     if (busy) return;
@@ -137,7 +144,19 @@ export default function Unlock({ account, encryption }: Props) {
           Habits
         </div>
         <h1>{title}</h1>
-        {status === "started_over" ? (
+        {status === "needs_recovery_key" ? (
+          <RecoveryStep
+            label="Open Habits"
+            use={(recovery) =>
+              run((store, vault) => store.secure(() => vault.createWithRecovery(recovery)))
+            }
+          >
+            <p>
+              End-to-end encryption is on for new accounts on this server. Save your key before
+              creating your first habit.
+            </p>
+          </RecoveryStep>
+        ) : status === "started_over" ? (
           <>
             <p>This account started over. Its previous habits can no longer be opened.</p>
             <button
@@ -162,9 +181,8 @@ export default function Unlock({ account, encryption }: Props) {
         ) : (
           <>
             <Ways slots={slots} busy={busy} start={start} />
-            {access === "only_my_devices" && (
-              <StartOver account={account} busy={busy} start={start} />
-            )}
+            {access === "end_to_end" && <ReceiveTransfer encryption={encryption} disabled={busy} />}
+            {access === "end_to_end" && <StartOver account={account} busy={busy} start={start} />}
           </>
         )}
         {problem && (

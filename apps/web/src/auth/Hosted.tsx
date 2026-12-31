@@ -3,8 +3,10 @@ import type { Account, AccountProps } from "@web/auth/AccountGate";
 import { Authorize } from "@web/auth/Authorize";
 import {
   AccountError,
+  changePassword,
   confirm,
   confirmAddress,
+  confirmCurrentPassword,
   current,
   request,
   type Session,
@@ -213,15 +215,20 @@ function Credentials({
   );
 }
 
-/** The server asks for a newer sign-in, and the session itself still works. */
-async function onlyOld(response: Response) {
+/** A request can need fresh proof while the session itself still works. */
+async function keepsSession(response: Response, path: string) {
   const error = errorResponseSchema.safeParse(
     await response
       .clone()
       .json()
       .catch(() => null)
   );
-  return error.data?.code === "REAUTH_REQUIRED" || error.data?.code === "STEP_UP_REQUIRED";
+  const code = error.data?.code;
+  return (
+    code === "REAUTH_REQUIRED" ||
+    code === "STEP_UP_REQUIRED" ||
+    (path.startsWith("/api/auth/mfa/") && code === "INVALID_CODE")
+  );
 }
 
 function activePage(account: NonNullable<Account>, children: AccountProps["children"]) {
@@ -423,13 +430,40 @@ function SessionGate({ children }: AccountProps) {
           // It ends by itself if this fails.
           await signOut(old).catch(() => undefined);
         },
+        confirmPassword: (password, signal) =>
+          confirmCurrentPassword(
+            token,
+            user.username,
+            password,
+            AbortSignal.any([lifetime.signal, signal])
+          ),
+        async changePassword(currentPassword, nextPassword, factor, signal) {
+          const key = await changePassword(
+            token,
+            user.username,
+            currentPassword,
+            nextPassword,
+            factor,
+            AbortSignal.any([lifetime.signal, signal])
+          );
+          if (lifetime.signal.aborted) {
+            key.fill(0);
+            return;
+          }
+          wipe(exportKeys);
+          exportKeys.push(key);
+        },
         async request(path, init) {
           const requestedToken = token;
           const signal = init?.signal
             ? AbortSignal.any([lifetime.signal, init.signal])
             : lifetime.signal;
           const response = await request(path, { ...init, signal }, requestedToken);
-          if (response.status === 401 && !(await onlyOld(response)) && requestedToken === token)
+          if (
+            response.status === 401 &&
+            !(await keepsSession(response, path)) &&
+            requestedToken === token
+          )
             expire();
           return response;
         },
@@ -529,6 +563,7 @@ function SignIn({
       <EmailSignIn
         enabled={setup.methods.includes("email")}
         trusted={setup.trusted}
+        captchaRequired={setup.emailCaptcha}
         verify={verify}
         open={async (session, signal) => {
           await open(session, session.user.username, signal);

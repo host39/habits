@@ -17,9 +17,7 @@ trap 'unlink "$dump"' EXIT
 "${restored[@]}" up -d --wait postgres
 "${restored[@]}" exec -T postgres \
   pg_restore -U postgres -d habits --exit-on-error --single-transaction < "$dump"
-"${restored[@]}" exec -T postgres \
-  psql -X -U postgres -d habits -v ON_ERROR_STOP=1 --single-transaction -f - \
-  < scripts/revoke-restored-access.sql
+"${restored[@]}" run -T --rm --no-deps migrate server end-restored-access
 
 # Keep the original URL and deployment keys. Only the restored app may answer the next checks.
 "${original[@]}" stop app

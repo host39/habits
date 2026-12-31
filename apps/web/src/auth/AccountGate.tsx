@@ -20,6 +20,14 @@ export type Account =
       exportKeys: Uint8Array[];
       /** Signs in again with the password, which the server asks for before encryption starts. */
       confirm: (password: string) => Promise<void>;
+      /** Confirms the password within the existing session before enrolling a factor. */
+      confirmPassword: (password: string, signal: AbortSignal) => Promise<void>;
+      changePassword: (
+        current: string,
+        next: string,
+        factor: string | undefined,
+        signal: AbortSignal
+      ) => Promise<void>;
     })
   | null;
 

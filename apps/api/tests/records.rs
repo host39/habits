@@ -45,7 +45,8 @@ async fn register(auth: &RsAuth, setup: Option<&str>) -> SessionToken {
         &UserId::generate().as_uuid().simple().to_string()[..22]
     );
     let opaque = auth.opaque().expect("password provider");
-    let (client, body) = Registration::start(PASSWORD).expect("registration start");
+    let (client, body) = Registration::start(PASSWORD, auth.config().password_min_length())
+        .expect("registration start");
     let registration = opaque
         .register_start(&name, &body)
         .await
@@ -228,7 +229,8 @@ async fn check_reseal(mut settings: HashMap<String, String>) {
     let proof = rsauth::bind_to_server(
         auth.config().public_url(),
         &rsauth::base64url::encode(&login.session_key),
-    );
+    )
+    .expect("bind sign-in to the test server");
     let signed = opaque
         .login_finish(challenge.token.expose(), &login.finalization, &proof, &info)
         .await

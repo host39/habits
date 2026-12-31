@@ -285,22 +285,31 @@ try {
   }
   const connector = await connect(browser, address, password);
   await settings();
-  await page.getByText("The server can open my data", { exact: true }).waitFor();
+  await page
+    .getByText(
+      "Your data is encrypted and the server can open it, so signing in is all you need on a new device.",
+      { exact: true }
+    )
+    .waitFor();
   assert.equal(await button("Use My Password").count(), 0);
 
   async function privatize() {
-    await button("Only My Devices Can Open It").click();
+    await page.getByRole("switch", { name: "Enable End-to-End Encryption" }).click();
     await field("password").fill(password);
     await dialog.getByLabel("Unlock With My Sign-In Password").uncheck();
     await step("Continue").click();
     const output = dialog.getByRole("status", { name: "Recovery Key" });
     await output.getByText(/-/).waitFor();
     const recovery = await output.textContent();
-    assert(await step("Only My Devices Can Open It").isDisabled());
+    assert(await step("Enable End-to-End Encryption").isDisabled());
     await dialog.getByLabel("I Saved My Recovery Key").check();
-    await step("Only My Devices Can Open It").click();
+    await step("Enable End-to-End Encryption").click();
     await dialog.waitFor({ state: "detached" });
-    await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+    await page
+      .getByText("Only your devices can open your data. The server cannot help you get it back.", {
+        exact: true,
+      })
+      .waitFor();
     assert(recovery);
     return recovery;
   }
@@ -309,7 +318,11 @@ try {
 
   // The same browser remains unlocked on reload. Another browser needs its own slot.
   await page.reload();
-  await page.getByText("Only my devices can open it", { exact: true }).waitFor();
+  await page
+    .getByText("Only your devices can open your data. The server cannot help you get it back.", {
+      exact: true,
+    })
+    .waitFor();
   await phone.reload();
   await phone.getByRole("heading", { name: "Unlock Habits" }).waitFor();
   const recoveryField = phone.getByLabel("Recovery Key", { exact: true });
@@ -349,8 +362,13 @@ try {
   assert.equal(sent.length, pullsBefore);
   await page.unroute(vaultUrl, missing);
   await button("Retry Sync").click();
-  await button("The Server Can Open My Data").click();
-  await page.getByText("The server can open my data", { exact: true }).waitFor();
+  await page.getByRole("switch", { name: "Enable End-to-End Encryption" }).click();
+  await page
+    .getByText(
+      "Your data is encrypted and the server can open it, so signing in is all you need on a new device.",
+      { exact: true }
+    )
+    .waitFor();
   await connector.check();
   await button("Disconnect").click();
   await button("Disconnect").waitFor({ state: "detached" });

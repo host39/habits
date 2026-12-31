@@ -33,9 +33,9 @@ random_key() {
 export POSTGRES_PASSWORD="$(random_key)" DB_PASSWORD="$(random_key)"
 export AUTH_PUBLIC_URL=http://127.0.0.1:3001
 export AUTH_ENCRYPTION_KEY="$(random_key)" AUTH_SETUP_TOKEN="$(random_key)"
-export AUTH_OPAQUE_SETUP="$(docker run --rm --log-driver=none habits:local opaque-setup)"
+export AUTH_OPAQUE_KEY="$(docker run --rm --log-driver=none habits:local opaque-setup)"
 export AUTH_METHODS=password,email AUTH_MFA=true AUTH_MFA_KEY="$(random_key)" AUTH_MFA_TOTP_SKEW=2 AUTH_MFA_ADMIN_RESET=true
-export AUTH_EMAIL_SECRET="$(openssl rand -base64 48)" AUTH_EMAIL_TTL_MINUTES=1
+export AUTH_EMAIL_SECRET="$(openssl rand -base64 48)" AUTH_EMAIL_TTL_MINUTES=1 AUTH_EMAIL_CAPTCHA=true
 export AUTH_EMAIL_PER_HOUR=12 AUTH_EMAIL_IP_PER_HOUR=12
 export AUTH_EMAIL_LINK_URL="$AUTH_PUBLIC_URL/auth/email"
 export AUTH_PASSWORD_RECOVERY_URL="$AUTH_PUBLIC_URL/auth/recover"
